@@ -1,0 +1,6 @@
+version=1
+title=Style Framework
+description=[h1]Style Framework[/h1]
+description=A framework for combat styles. Work in progress; see the repo's README.md.
+tags=Build 42;Framework
+visibility=private
