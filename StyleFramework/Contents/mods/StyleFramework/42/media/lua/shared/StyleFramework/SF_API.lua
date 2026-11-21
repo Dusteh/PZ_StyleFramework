@@ -8,7 +8,7 @@
 --       id = "mymod_staff",            -- unique; prefix it with your mod's
 --       name = "UI_MyMod_Style_Staff", -- translation key (or plain text)
 --       group = "UI_MyMod_Group",      -- heading in the style window
---       match = { primary = { categories = { "base:long_blade" } }, twoHanded = true }, -- see SF_Match.lua
+--       match = { primary = { categories = { "base:longblade" } }, twoHanded = true }, -- see SF_Match.lua
 --       matches = function(character, loadout) return true end, -- optional; with match, both must hold
 --       priority = 0,                  -- the default pick among fitting styles; higher wins
 --       known = function(character) return true end, -- optional; false keeps the style out (learning, mastery)

@@ -10,7 +10,7 @@
 -- An item spec names any of these, and every one it names must hold:
 --   types       full types, any of ("Base.Katana")
 --   tags        item tags, any of ("base:crowbar", or a mod's own from ItemTag.register)
---   categories  weapon categories, any of ("base:long_blade"); only weapons have them
+--   categories  weapon categories, any of ("base:longblade"); only weapons have them
 --   ranged      true for ranged weapons, false for anything else
 --   test        function(item) for anything else
 --   location    (worn only) the body location the item is worn at

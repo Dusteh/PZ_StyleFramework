@@ -39,7 +39,7 @@ local function Registry(ids)
     return registry
 end
 ItemTag = Registry({ "base:crowbar", "mymod:focus" })
-WeaponCategory = Registry({ "base:long_blade", "base:spear" })
+WeaponCategory = Registry({ "base:longblade", "base:spear" })
 ResourceLocation = { of = function(id) return { id = id } end }
 
 local nextID = 1
@@ -101,7 +101,7 @@ end
 local SF = require "StyleFramework/SF_API"
 local Match = require "StyleFramework/SF_Match"
 
-local katana = Item("Base.Katana", { weapon = true, categories = { "base:long_blade" } })
+local katana = Item("Base.Katana", { weapon = true, categories = { "base:longblade" } })
 local spear = Item("Base.Spear", { weapon = true, categories = { "base:spear" } })
 local pistol = Item("Base.Pistol", { weapon = true, ranged = true })
 local crowbar = Item("Base.Crowbar", { weapon = true, tags = { "base:crowbar" } })
@@ -139,7 +139,7 @@ do
     p:hold(katana, katana)
     check(matches({ primary = { types = { "Base.Katana" } } }, p), "types match the full type")
     check(not matches({ primary = { types = { "Base.Spear" } } }, p), "types refuse another type")
-    check(matches({ primary = { categories = { "base:long_blade" } } }, p), "categories match")
+    check(matches({ primary = { categories = { "base:longblade" } } }, p), "categories match")
     check(not matches({ primary = { categories = { "base:spear" } } }, p), "categories refuse another category")
     check(matches({ twoHanded = true }, p), "twoHanded = true holds for a two-handed grip")
     check(not matches({ twoHanded = false }, p), "twoHanded = false fails for a two-handed grip")
@@ -160,7 +160,7 @@ do
     check(matches({ primary = { tags = { "base:crowbar" } } }, p), "tags match")
     p:hold(wand, nil)
     check(matches({ primary = { tags = { "mymod:focus" } } }, p), "a mod's own tag matches")
-    check(not matches({ primary = { categories = { "base:long_blade" } } }, p), "a non-weapon has no categories")
+    check(not matches({ primary = { categories = { "base:longblade" } } }, p), "a non-weapon has no categories")
 
     p:hold(nil, nil)
     check(not matches({ worn = { location = "base:right_ringfinger" } }, p), "nothing worn at the location")
@@ -202,9 +202,9 @@ end
 local log = {}
 SF.registerStyle{ id = "fists", match = { emptyHanded = true },
     onActivate = function() log[#log + 1] = "+fists" end, onDeactivate = function() log[#log + 1] = "-fists" end }
-SF.registerStyle{ id = "blade", match = { primary = { categories = { "base:long_blade" } } }, priority = 1,
+SF.registerStyle{ id = "blade", match = { primary = { categories = { "base:longblade" } } }, priority = 1,
     onActivate = function() log[#log + 1] = "+blade" end, onDeactivate = function() log[#log + 1] = "-blade" end }
-SF.registerStyle{ id = "blade2", match = { primary = { categories = { "base:long_blade" } } },
+SF.registerStyle{ id = "blade2", match = { primary = { categories = { "base:longblade" } } },
     onActivate = function() log[#log + 1] = "+blade2" end, onDeactivate = function() log[#log + 1] = "-blade2" end }
 SF.registerStyle{ id = "secret", match = { emptyHanded = true }, priority = 9, known = function(c) return c.knows end }
 local changes = {}

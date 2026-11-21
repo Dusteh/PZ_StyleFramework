@@ -31,9 +31,9 @@ sample{ id = "sf_dev_unarmed", name = "Dev: Unarmed", match = { emptyHanded = tr
 sample{ id = "sf_dev_ringed", name = "Dev: Ringed fist", priority = 5,
     match = { emptyHanded = true, worn = { location = "base:right_ringfinger" } } }
 sample{ id = "sf_dev_blade", name = "Dev: Long blade", priority = 1,
-    match = { primary = { categories = { "base:long_blade" } } } }
+    match = { primary = { categories = { "base:longblade" } } } }
 sample{ id = "sf_dev_blade_twohand", name = "Dev: Long blade, two hands",
-    match = { primary = { categories = { "base:long_blade" } }, twoHanded = true } }
+    match = { primary = { categories = { "base:longblade" } }, twoHanded = true } }
 
 local function player()
     return getSpecificPlayer(0)

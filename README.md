@@ -98,7 +98,7 @@ A clause can name `primary`, `secondary`, `either` (either hand) and `worn` item
 `twoHanded`, `emptyHanded`, `aiming`, `sneaking`, `inVehicle`. Every field it names must hold. An item spec can name
 `types` (full types), `tags` and `categories` (weapon categories), each matching if any listed id does, plus
 `ranged` and a `test(item)` function; a worn spec can add a `location`. Tags, categories and body locations are the
-game's `namespace:path` ids (`base:crowbar`, `base:long_blade`, `base:right_ringfinger`). A mod's own tags are
+game's `namespace:path` ids (`base:crowbar`, `base:longblade`, `base:right_ringfinger`). A mod's own tags are
 registered with `ItemTag.register("mymod:focus")` in its `media/registries.lua`. A misspelt field is an error when
 the style registers, and an unknown tag or category is warned about once and matches nothing. Other fields on the
 definition (`actions`, `resources`, `learn`, ...) are kept on the style for the layers still to come.
