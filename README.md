@@ -203,7 +203,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (62 checks), and `luac5.1 -p` on changed Lua.
+- Offline: `lua5.1 tests/offline.lua` (63 checks), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
   - `SFTest.run()` checks the game's registries and body location ids, a real player's loadout, and the variables.

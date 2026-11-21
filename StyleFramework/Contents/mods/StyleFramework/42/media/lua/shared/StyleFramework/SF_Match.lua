@@ -168,7 +168,13 @@ local function checkClause(clause, where)
     if type(clause) ~= "table" then
         return where .. " must be a table"
     end
-    if next(clause) == nil then
+    -- Not next(clause): in the game's Kahlua it returned nil for a table with fields, so a pairs loop counts them.
+    local empty = true
+    for _ in pairs(clause) do
+        empty = false
+        break
+    end
+    if empty then
         return where .. " is empty; it would match everything"
     end
     for field, value in pairs(clause) do

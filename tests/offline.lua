@@ -309,6 +309,29 @@ do
     check(warnings == 1, "an unknown category is warned about once")
 end
 
+-- Kahlua differences the stubs can't reproduce ---------------------------------------------------------------
+
+-- next() misbehaved in the game's Kahlua (it returned nil for a table with fields), so the mod's Lua must not use it.
+do
+    local root = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/lua"
+    local files = io.popen('find "' .. root .. '" "' .. here .. '/dev" -name "*.lua"')
+    local offenders, scanned = {}, 0
+    for path in files:lines() do
+        scanned = scanned + 1
+        local n = 0
+        for line in io.lines(path) do
+            n = n + 1
+            local code = line:gsub("%-%-.*$", "")
+            if code:find("%f[%w_]next%s*%(") then
+                offenders[#offenders + 1] = path:sub(#here + 2) .. ":" .. n
+            end
+        end
+    end
+    files:close()
+    check(scanned > 0 and #offenders == 0, "no mod Lua calls next() (Kahlua mishandles it): " ..
+        table.concat(offenders, ", "))
+end
+
 print = realPrint
 print(string.format("%d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)
