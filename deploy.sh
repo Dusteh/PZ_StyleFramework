@@ -9,5 +9,7 @@ for mod in "${MODS[@]}"; do
 done
 
 deploy StyleFramework
-echo "Deployed to $HOME/Zomboid/mods/StyleFramework"
+# The dev kit is client Lua: it registers sample styles for the local player.
+devkit StyleFramework --side client SF_DevKit.lua SF_DevKitTest.lua
+deployed StyleFramework
 warn_if_running

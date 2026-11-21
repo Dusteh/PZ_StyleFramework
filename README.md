@@ -11,8 +11,9 @@ that fits, and drives that style's animations and actions. Other mods add styles
 Patch mods for other mods live in this repo next to the framework, the way `photon_sword` keeps its patches. The
 framework itself never depends on them. Users so far: [Awakened](../awakend/README.md), a magic mod.
 
-Status: **planning**. `StyleFramework/` is an empty shell copied from the game's `Workshop/ModTemplate` (its
-example maps removed, rearranged into the B42 layout). Nothing here runs yet. `SF` is the working Lua prefix.
+Status: **in development**. The core is written: the loadout, style registry and matching, the selector, player
+choices and the animation variables (see [The core](#the-core)). It passes its offline tests but is **not yet
+tested in game**. There's no style window or actions layer yet. `SF` is the Lua prefix.
 
 ## Why a framework
 
@@ -39,8 +40,8 @@ should feel. Its styles, animations and clips are its own or come from the mods 
    in a vehicle. Every registered style is asked whether it fits that loadout. The framework then settles on one
    active style per player.
 2. **Declarative matching, code when needed.** A style matches by item type, item tag, weapon category, body
-   location, or two-handed grip, or by a `matches(player, loadout)` function for anything else. Ties are
-   settled by priority first, then by the player's own choice.
+   location, or two-handed grip, or by a `matches(player, loadout)` function for anything else. Among the styles
+   that fit, the player's most recent choice wins; without one, priority picks the default.
 3. **The player chooses.** When several styles fit what's in hand (say, two staff styles, or a spell school
    and a quarterstaff style for the same staff), the player picks one from a single style window. The window
    shows every style the player knows, grouped by what it's used with. Each style is enabled or disabled there.
@@ -61,35 +62,94 @@ should feel. Its styles, animations and clips are its own or come from the mods 
 8. **Safe to build on.** The public API (`SF_API.lua`) stays backward compatible once released. Styles from
    other mods keep working across framework updates.
 
-## First shape of the API (to be settled while building)
+## The core
+
+All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
+
+| File | What |
+|---|---|
+| `shared/StyleFramework/SF_API.lua` | The public API (global `StyleFramework`, or `require "StyleFramework/SF_API"`): the style registry, selection, player choices, the animation variables and change listeners. Its header documents every field. |
+| `shared/StyleFramework/SF_Loadout.lua` | The loadout snapshot: hand items, two-handed and empty-handed, worn items by body location id, aiming, sneaking, in a vehicle, and a signature that changes with any of them. |
+| `shared/StyleFramework/SF_Match.lua` | Compiles a style's declarative `match` into a function, and refuses unknown fields when the style registers. |
+| `client/StyleFramework/SF_Selector.lua` | Keeps each local player's style current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
+
+### Registering a style
 
 ```lua
-StyleFramework.registerStyle{
-    id = "awk_fire",                       -- unique; prefix it with your mod's
-    name = "UI_AWK_Style_Fire",            -- translation key
-    group = "UI_AWK_Group_Magic",          -- heading in the style window
-    match = {                              -- any of these; or matches = function(player, loadout)
-        primary = { tags = { "AwakenedFocus" } },
-        worn = { location = "base:right_ringfinger", tags = { "AwakenedRing" } },
-    },
-    priority = 10,
-    learn = { book = "Awakened.FireGrimoire" },   -- optional progression
-    resources = { "awk_mana" },
-    actions = { ... },                     -- see registerAction
-    onActivate = function(player, loadout) end,
-    onDeactivate = function(player) end,
-}
+local SF = require "StyleFramework/SF_API"
 
+SF.registerStyle{
+    id = "awk_fire",                       -- unique; prefix it with your mod's
+    name = "UI_AWK_Style_Fire",            -- translation key (or plain text)
+    group = "UI_AWK_Group_Magic",          -- heading in the style window (to come)
+    match = {                              -- one clause, or a list of clauses of which any may hold
+        primary = { tags = { "awakened:focus" } },
+        worn = { location = "base:right_ringfinger", tags = { "awakened:ring" } },
+    },
+    matches = function(character, loadout) return true end, -- optional; with match, both must hold
+    priority = 10,                         -- the default among fitting styles; higher wins
+    known = function(character) return true end,            -- optional; false keeps it out (learning, later)
+    onActivate = function(character, loadout) end,
+    onDeactivate = function(character) end,
+}
+```
+
+A clause can name `primary`, `secondary`, `either` (either hand) and `worn` item specs, and the booleans
+`twoHanded`, `emptyHanded`, `aiming`, `sneaking`, `inVehicle`. Every field it names must hold. An item spec can name
+`types` (full types), `tags` and `categories` (weapon categories), each matching if any listed id does, plus
+`ranged` and a `test(item)` function; a worn spec can add a `location`. Tags, categories and body locations are the
+game's `namespace:path` ids (`base:crowbar`, `base:long_blade`, `base:right_ringfinger`). A mod's own tags are
+registered with `ItemTag.register("mymod:focus")` in its `media/registries.lua`. A misspelt field is an error when
+the style registers, and an unknown tag or category is warned about once and matches nothing. Other fields on the
+definition (`actions`, `resources`, `learn`, ...) are kept on the style for the layers still to come.
+
+### Selection
+
+For each local player, the candidates are the registered styles that the player hasn't disabled, that are `known`,
+and that fit the loadout. The player's most recent choice among them wins (`SF.choose`); with none, the highest
+priority, then the earliest registered. With no candidate, no style is active and the game's own combat runs. On a
+change, the old style's `onDeactivate` runs, then the variables change, then the new style's `onActivate`, then the
+`onStyleChanged` listeners. A style function that errors is reported once and counts as "no", so one broken style
+can't stop the others.
+
+Choices persist in the player's modData (`StyleFramework`: `recent` choices, newest first, at most 32, and
+`disabled` styles). Ids of styles not loaded right now are kept, so removing a mod for a while doesn't lose them.
+
+| Call | |
+|---|---|
+| `SF.registerStyle(def)`, `SF.getStyle(id)`, `SF.getStyles()` | the registry |
+| `SF.getLoadout(character)` | a fresh loadout snapshot |
+| `SF.getCandidates(character[, loadout])`, `SF.pick(character[, loadout])` | the fitting styles, best first, and the one the selector would pick |
+| `SF.getActiveStyle(character)` | the active style (local players only for now) |
+| `SF.choose(character, id)`, `SF.setEnabled(character, id, on)`, `SF.isEnabled(character, id)` | the player's choices |
+| `SF.refresh(character)` | re-resolve now, after something a style's `known` or `matches` reads has changed |
+| `SF.onStyleChanged(fn(character, new, old, loadout))` | listen for changes |
+
+### Animation variables
+
+The framework owns these, and only it sets them. Styles' AnimSets read them.
+
+| Variable | |
+|---|---|
+| `SFActive` | true while any style is active |
+| `SFStyle` | the active style's id, `""` with none |
+| `SFMove`, `SFHolding`, `SFBlocking`, `SFCasting` | reserved for the actions layer: set to `""` and false on player creation, so no condition reads an unset variable |
+
+### Still to design: actions
+
+```lua
 StyleFramework.registerAction("awk_fire", {
     id = "fireball", input = "attack", anim = "AWK_CastForward",
     cost = { awk_mana = 15 }, cooldown = 2.0,
     perform = function(player, target) end,
 })
-
-StyleFramework.onStyleChanged(function(player, newStyle, oldStyle) end)
-StyleFramework.getActiveStyle(player)
-StyleFramework.getLoadout(player)
 ```
+
+### Limits for now
+
+- Only local players get a style. Remote players and NPCs need the multiplayer relay (step 4), since animation
+  variables aren't synced.
+- The dev kit doesn't play a clip yet: proving an AnimSet keyed on `SFStyle` comes with the actions layer.
 
 ## Known risks
 
@@ -113,10 +173,10 @@ mod menu does with it is to be checked in game). Its Workshop page and Photon Sw
 
 ## Plan
 
-1. ~~Vendor `tools/common/` from pz_modtools (`sync.py`), and add `deploy.sh` and `release.sh`.~~ Done. Still to
-   add: this repo's `AGENTS.md`.
-2. Core: loadout snapshot and equipment events, style registry and matching, active-style resolution and
-   persistence, and the variable set. A dev kit style that only logs and plays one clip.
+1. ~~Vendor `tools/common/` from pz_modtools (`sync.py`), and add `deploy.sh`, `release.sh` and `AGENTS.md`.~~
+2. ~~Core: loadout snapshot and equipment events, style registry and matching, active-style resolution and
+   persistence, and the variable set.~~ Written and tested offline; to test in game. The dev kit's clip moves to
+   step 4.
 3. The style window: known styles grouped by what they're used with, plus enable/disable and choice.
 4. Actions: input routing, timing, cooldowns, resources, and the multiplayer relay.
 5. Progression (learning, mastery) as opt-in features.
@@ -128,6 +188,9 @@ mod menu does with it is to be checked in game). Its Workshop page and Photon Sw
 
 ```
 StyleFramework/                 Workshop folder: workshop.txt, preview.png, Contents/mods/StyleFramework/
+dev/SF_DevKit.lua               sample styles and SFDevKit commands (dev only, deployed as client Lua)
+dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
+tests/offline.lua               offline tests of the core, with the game stubbed (lua5.1)
 modtools.conf                   the mods this repo builds (read by the scripts below)
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
 release.sh                      checks and builds the Workshop copies into releases/ and ~/Zomboid/Workshop/
@@ -137,6 +200,20 @@ LICENSE                         MIT
 
 `preview.png` and `poster.png` are still the template's images, and must be replaced with our own art before any
 release. `poster.png` is also 512x512, where our mods use 256x256.
+
+## Testing
+
+- Offline: `lua5.1 tests/offline.lua` (62 checks), and `luac5.1 -p` on changed Lua.
+- `python3 -I tools/common/check_mods.py`.
+- In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
+  - `SFTest.run()` checks the game's registries and body location ids, a real player's loadout, and the variables.
+    Results go to `~/Zomboid/Lua/StyleFrameworkTests.log`.
+  - The dev kit registers sample styles: `sf_dev_unarmed` (empty hands), `sf_dev_ringed` (empty hands and a ring on
+    the right ring finger, priority 5), `sf_dev_blade` (a long blade, priority 1) and `sf_dev_blade_twohand` (the
+    same, in two hands). Each prints and shows a halo note when it becomes active.
+  - `SFDevKit.give()` adds a katana and a gold ring. `SFDevKit.status()` prints the loadout, candidates and active
+    style. `SFDevKit.choose("sf_dev_blade_twohand")` shows a choice beating priority. `SFDevKit.toggle(id)` and
+    `SFDevKit.trace()` round it out.
 
 ## License
 
