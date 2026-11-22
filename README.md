@@ -445,10 +445,13 @@ has a fighting style without Senator's mods. Photon Sword Forms, the version bui
   `tools/anim/make_heavy.py` from vanilla's two-handed aim, on `tools/anim/animlib.py` (a copy of photon
   sword's helper, on pzanim). An overhead slam, a wide cleave and a lunging thrust: the weapon's path through
   windup, strike and follow-through, the torso yawing or leaning into the blow, the body sinking into planted
-  feet, both arms solved so the hands keep their grip on the hilt. Where the blade would swing faster than the
-  hands can travel, the grip is drawn toward the shoulders until both hands reach it. The root stays put, as
-  the game's own attack clips do. Re-run after changing its `MOVES`; it prints each clip's hand slip, foot
-  slide, lowest tip and furthest reach.
+  feet, both hands on the hilt. Each arm is a true hinge at the elbow; the hand may turn round the hilt and the
+  elbow swing, and the twist the grip needs is split between the forearm's roll and the wrist, all chosen over
+  the whole move at once (pinned to the aim pose at both ends, never wrapping a twist) to keep the wrist within
+  the range vanilla's own two-handed attacks use. Where the blade would swing faster than the hands can travel,
+  the grip is drawn toward the shoulders until both hands reach it. The root stays put, as the game's own
+  attack clips do. Re-run after changing its `MOVES`; it prints each clip's hand slip, foot slide, lowest tip,
+  furthest reach and worst wrist twist, flexion and deviation.
 - **The stance is the sword's own**: Photon Sword's `PS_Stance.lua` holds between moves for every ignited
   sword, with its beckons and deflecting gunfire; the patch adds nothing to it. The stance, guard and deflect
   as the style's own actions come when the framework grows them.

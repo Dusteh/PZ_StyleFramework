@@ -8,10 +8,10 @@ Starts from vanilla's two-handed aim (Bob_IdleAimBat, frame 0), the pose the swo
 move is a weapon path (where the grip sits and where the blade points, as offsets from the aim pose)
 through windup, strike, follow-through and recovery, with the torso yawing or leaning into the blow
 and the body sinking into planted feet at the impact. Both arms are solved so each hand keeps its
-vanilla grip on the hilt (the blade runs along Prop1's +Y), and Prop2 rides with the off hand. Where
-the blade's turn would bend a wrist past WRIST_LIMIT, or turn it relative to the forearm more than
-WRIST_TWIST_MARGIN past the grip's own turn, the hand's turn blends toward the neutral wrist while
-its place on the hilt holds. The root stays put, as the game's own attack clips do: the power is in
+vanilla grip on the hilt, turned as the grip turns it (the blade runs along Prop1's +Y), and Prop2
+rides with the off hand. The blade's turn is taken by the arm, not the wrist: each frame the elbow
+swings around the shoulder-to-hand line and the forearm rolls about its own (as a real arm takes a
+twist) to keep the wrist as near its aim-pose turn as it can. The root stays put, as the game's own attack clips do: the power is in
 the arc, the torso and the sink, not in root motion.
 
 Writes common/media/anims_X/SFPS/SFPS_Heavy{Slam,Cleave,Thrust}.x (under common/, not 42/: the game
@@ -27,22 +27,44 @@ from pathlib import Path
 import numpy as np
 
 from animlib import xfile
-from animlib import DEFAULT_PZ, Pose, rotation_between, solve_leg, solve_limb, write
+from animlib import DEFAULT_PZ, Pose, ik, rotation_between, solve_leg, write
 from pzanim.rotations import rodrigues
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "StyleFrameworkPhotonSword/Contents/mods/StyleFrameworkPhotonSword/common/media/anims_X/SFPS"
 BASE = "media/anims_X/Bob/Bob_IdleAimBat.x"
+BIND = "media/models_X/Skinned/MaleBody.x"
 TICKS_PER_SECOND = 4800  # the game's clip tick rate (30 frames a second)
 BLADE_LENGTH = 1.0       # grip to tip, for the reach metrics
-WRIST_LIMIT = np.radians(35)  # most bend past the forearm line a wrist may take; the aim pose sits near 12
-WRIST_TWIST_MARGIN = np.radians(35)  # most whole turn past the grip's own hand-to-forearm turn
+# The arm that holds each grip. The hand may turn round the hilt (SPINS) and the elbow swing around the
+# shoulder-to-hand line (SWINGS); the pick is the cheapest, costed in radians: twist past the aim pose's
+# (split FOREARM_SHARE to the forearm's roll, the rest to the wrist; dearer past FREE_TWIST), wrist bend
+# strain past FREE_STRAIN of WRIST_RANGE (a bent wrist reads worse than a turned forearm), how far
+# the hand and elbow moved from their aim-pose places, and how far they moved since the last frame.
+# Vanilla's own two-handed attacks bend the wrist up to about 65 degrees and twist the forearm and
+# wrist about 100 past their aim; the costs keep ours well inside that.
+SPINS = np.radians(np.arange(-120, 121, 10))
+SWINGS = np.radians(np.arange(-80, 81, 10))
+TWIST_STEP = np.radians(15)
+TWISTS = np.arange(-np.pi, np.pi, TWIST_STEP)
+FOREARM_SHARE = 0.5
+# Wrist range from the bind pose (radians): vanilla's own two-handed and spear attacks stay within about
+# this (Bob_Attack2H_Heavy*, Bob_AttackBat03, Bob_AttackSpear*), and the share of it that's free.
+WRIST_RANGE = {"flex": np.radians(45), "extend": np.radians(60), "radial": np.radians(45), "ulnar": np.radians(55)}
+FREE_STRAIN = 0.6
+TWIST_COST = 0.3
+FREE_TWIST = np.radians(120)
+OVER_TWIST_COST = 3.0
+BEND_COST = 2.0
+SPIN_COST = 0.1
+SWING_COST = 0.1
+STEADY_COST = 1.5
 
 # The model's space: +X is the character's left, +Y up, -Z forward.
 UP = np.array([0.0, 1.0, 0.0])
 LEFT = np.array([1.0, 0.0, 0.0])
 FWD = np.array([0.0, 0.0, -1.0])
-ELBOW_POLE = {"R": np.array([-0.4, -1.0, 0.2]), "L": np.array([0.4, -1.0, 0.2])}  # elbows down, a little out
+CHEST = "Bip01_Spine1"  # the frame the elbows' swing is read in
 
 # Each move: seconds, keys, and its path as (fraction, grip offset from the aim, blade direction,
 # torso yaw degrees (positive turns left), torso lean degrees forward, sink). The strike is the
@@ -65,8 +87,8 @@ MOVES = {
     "SFPS_HeavyThrust": (0.9, 27, [
         (0.00, (0.00, 0.00, 0.00), None, 0, 0, 0.00),
         (0.20, (0.00, -0.06, 0.26), (0.0, 0.15, -0.99), 0, -4, 0.00),  # drawn back, blade level
-        (0.50, (0.00, 0.02, -0.46), (0.0, 0.05, -1.00), 0, 12, 0.02),  # lunged out behind the point
-        (0.64, (0.00, 0.02, -0.44), (0.0, 0.05, -1.00), 0, 12, 0.02),  # held extended
+        (0.50, (0.00, 0.00, -0.46), (0.0, 0.05, -1.00), 0, 14, 0.03),  # lunged out behind the point
+        (0.64, (0.00, 0.00, -0.44), (0.0, 0.05, -1.00), 0, 14, 0.03),  # held extended
         (1.00, (0.00, 0.00, 0.00), None, 0, 0, 0.00),
     ]),
 }
@@ -85,43 +107,164 @@ def lerp(a, b, f):
     return tuple(x + (y - x) * f for x, y in zip(a, b))
 
 
-def axis_angle(c):
-    """Axis and angle of a column-vector rotation matrix."""
-    angle = np.arccos(np.clip((np.trace(c) - 1) / 2, -1, 1))
-    if angle < 1e-9:
-        return UP, 0.0
-    axis = np.array([c[2, 1] - c[1, 2], c[0, 2] - c[2, 0], c[1, 0] - c[0, 1]])
-    # Near 180 degrees the skew entries shrink with sin(angle) and lose precision; renormalize so the
-    # axis stays unit, or rodrigues would shear the matrix. At exactly 180 the skew vanishes and the
-    # axis is the widest column of c + I (which is 2 * axis * axis.T there).
-    norm = np.linalg.norm(axis)
-    if norm < 1e-9:
-        axis = (c + np.eye(3))[:, int(np.argmax(np.linalg.norm(c + np.eye(3), axis=0)))]
-        norm = np.linalg.norm(axis)
-    return axis / norm, angle
+def unit_rot(m):
+    """Column-vector rotation of a row-vector world matrix, its row scale removed."""
+    r = m[:3, :3]
+    return (r / np.linalg.norm(r, axis=1)[:, None]).T
 
 
-def wrist_dev(pose, s, axis):
-    """Degrees between the hand's tracking axis and the forearm's line: the wrist's bend."""
-    fore = pose.position(f"Bip01_{s}_Hand") - pose.position(f"Bip01_{s}_Forearm")
-    fore /= np.linalg.norm(fore)
-    hand = pose.world[f"Bip01_{s}_Hand"][axis, :3]
-    hand = hand / np.linalg.norm(hand)
-    return np.arccos(np.clip(np.dot(hand, fore), -1, 1))
+def angle_of(c):
+    return np.arccos(np.clip((np.trace(c) - 1) / 2, -1, 1))
 
 
-def wrist_turn(pose, s):
-    """Degrees of the hand's whole turn relative to the forearm: bend and twist together. The grip
-    itself turns the hand near a right angle (fingers wrap the hilt), so this is read against the aim
-    pose's own turn, not against zero. A whole-angle cap needs no axis to decompose about, which a
-    bend this large makes unreliable."""
-    fore_rot = pose.world[f"Bip01_{s}_Forearm"][:3, :3].T
-    hand_rot = pose.world[f"Bip01_{s}_Hand"][:3, :3].T
-    rel = fore_rot.T @ hand_rot
-    return np.arccos(np.clip((np.trace(rel) - 1) / 2, -1, 1))
+def frame_from(local_a, local_b, world_a, world_b):
+    """The rotation turning local direction a onto world a with local b, as near as it can, onto world b."""
+    def basis(x, y):
+        x = x / np.linalg.norm(x)
+        y = y - x * np.dot(x, y)
+        y /= np.linalg.norm(y)
+        return np.column_stack([x, y, np.cross(x, y)])
+    return basis(world_a, world_b) @ basis(local_a, local_b).T
 
 
-def frame(base, grips, prop2, aim, keys, u, wrists):
+def twist_split(d, axis):
+    """d = Rot(axis, twist) @ swing: the twist (radians) about axis, and the swing's angle."""
+    best = min((angle_of(rodrigues(axis, -r) @ d), r) for r in TWISTS)
+    lo, hi = best[1] - TWIST_STEP, best[1] + TWIST_STEP
+    for _ in range(20):  # golden refinement around the grid's best
+        m1, m2 = lo + (hi - lo) * 0.382, lo + (hi - lo) * 0.618
+        if angle_of(rodrigues(axis, -m1) @ d) < angle_of(rodrigues(axis, -m2) @ d):
+            hi = m2
+        else:
+            lo = m1
+    r = (lo + hi) / 2
+    return r, angle_of(rodrigues(axis, -r) @ d)
+
+
+class Arm:
+    """One arm's structure. The elbow is a hinge, its axis fixed in both bones' frames (read from the
+    aim pose, where the elbow is bent), so a solved arm never twists at the elbow by accident; what
+    twist the grip needs goes, on purpose, FOREARM_SHARE to the forearm's roll (pronation, as a real
+    forearm turns) and the rest to the wrist. The wrist's bend is judged anatomically, from the bind
+    pose (hand straight, palm down): flexion, extension, and deviation toward the thumb or little finger."""
+
+    def __init__(self, base, bind, s):
+        self.s = s
+        self.names = tuple(f"Bip01_{s}_{b}" for b in ("UpperArm", "Forearm", "Hand"))
+        S, E, W = (base.position(n) for n in self.names)
+        U, F, H = (unit_rot(base.world[n]) for n in self.names)
+        self.a, self.b = np.linalg.norm(E - S), np.linalg.norm(W - E)
+        hinge = np.cross(E - S, W - E)
+        hinge /= np.linalg.norm(hinge)
+        self.upper_local = (U.T @ (E - S) / self.a, U.T @ hinge)
+        self.fore_local = (F.T @ (W - E) / self.b, F.T @ hinge)
+        self.fore_axis = self.fore_local[0]   # the forearm's line, in its own frame
+        self.hand_rel = F.T @ H                # the aim pose's hand turn against the forearm
+        # The aim pose's elbow direction off the shoulder-to-hand line, in the chest's frame so it
+        # turns with the torso: swing 0 is the aim pose's own elbow.
+        line = (W - S) / np.linalg.norm(W - S)
+        out = (E - S) - line * np.dot(E - S, line)
+        self.pole_local = unit_rot(base.world[CHEST]).T @ (out / np.linalg.norm(out))
+        # The bind pose's wrist: palm down. Flexion turns about palm x line, deviation about the palm's
+        # normal (toward the thumb is positive on the right hand, negative on the left).
+        Fb, Hb = (unit_rot(bind[n]) for n in self.names[1:])
+        self.bind_rel = Fb.T @ Hb
+        palm = Fb.T @ -UP
+        palm -= self.fore_axis * np.dot(palm, self.fore_axis)
+        self.palm = palm / np.linalg.norm(palm)
+        self.flex_axis = np.cross(self.fore_axis, self.palm)
+        self.radial_sign = 1.0 if s == "R" else -1.0
+
+    def wrist(self, F, H):
+        """(flexion, radial deviation) in radians of hand H on forearm F, twist taken out."""
+        d = (F.T @ H) @ self.bind_rel.T
+        twist, _ = twist_split(d, self.fore_axis)
+        sw = rodrigues(self.fore_axis, -twist) @ d
+        angle = angle_of(sw)
+        if angle < 1e-6:
+            return 0.0, 0.0
+        v = np.array([sw[2, 1] - sw[1, 2], sw[0, 2] - sw[2, 0], sw[1, 0] - sw[0, 1]])
+        v *= angle / np.linalg.norm(v)
+        return float(np.dot(v, self.flex_axis)), float(np.dot(v, self.palm)) * self.radial_sign
+
+    def strain(self, F, H):
+        """How far the wrist is toward its limits: 1 at the edge of WRIST_RANGE."""
+        flex, radial = self.wrist(F, H)
+        f = flex / (WRIST_RANGE["flex"] if flex > 0 else WRIST_RANGE["extend"])
+        r = radial / (WRIST_RANGE["radial"] if radial > 0 else WRIST_RANGE["ulnar"])
+        return np.hypot(f, r)
+
+    def solve(self, pose, target, swing):
+        """The hinge arm reaching target, its elbow swung by swing around the shoulder-to-hand line:
+        (upper, forearm) world rotations and the twist past the aim pose's the grip needs."""
+        S = pose.position(self.names[0])
+        line = (target[3, :3] - S) / np.linalg.norm(target[3, :3] - S)
+        pole = rodrigues(line, swing) @ (unit_rot(pose.world[CHEST]) @ self.pole_local)
+        _, E, W = ik.two_bone(S, target[3, :3], self.a, self.b, pole, (self.a + self.b) * 0.999)
+        hinge = np.cross(E - S, W - E)
+        if np.linalg.norm(hinge) < 1e-6:
+            hinge = np.cross(E - S, pole)
+        U = frame_from(*self.upper_local, E - S, hinge)
+        F = frame_from(*self.fore_local, W - E, hinge)
+        twist, _ = twist_split((F.T @ unit_rot(target)) @ self.hand_rel.T, self.fore_axis)
+        return U, F @ rodrigues(self.fore_axis, twist * FOREARM_SHARE), twist
+
+    def candidates(self, pose, grip, prop):
+        """Every way to hold the grip this frame: the hand turned round the hilt (still wrapped round
+        it, as a real hand regrips) and the elbow swung. Each is (spin, swing, twist, cost, placement)."""
+        out = []
+        for spin in SPINS:
+            target = spun(grip, spin) @ prop
+            H = unit_rot(target)
+            for swing in SWINGS:
+                U, F, twist = self.solve(pose, target, swing)
+                cost = (TWIST_COST * abs(twist) + OVER_TWIST_COST * max(0.0, abs(twist) - FREE_TWIST)
+                        + BEND_COST * max(0.0, self.strain(F, H) - FREE_STRAIN)
+                        + SPIN_COST * abs(spin) + SWING_COST * abs(swing))
+                out.append((spin, swing, twist, cost, (U, F, target)))
+        return out
+
+    def apply(self, pose, placement):
+        U, F, target = placement
+        for name, rot in zip(self.names[:2], (U, F)):
+            world = pose.world[name].copy()
+            world[:3, :3] = rot.T * np.linalg.norm(world[:3, :3], axis=1)[:, None]
+            pose.set_world(name, world)
+        pose.set_world(self.names[2], target)
+
+
+def steadiest(frames):
+    """The cheapest run of candidates through the move (Viterbi), pinned to the aim pose's own arm at
+    the first and last frames, paying STEADY_COST per radian the hand, elbow or twist moves between
+    frames. A twist is never wrapped: a jump across half a turn costs the whole turn."""
+    pinned = lambda c: abs(c[0]) < 1e-9 and abs(c[1]) < 1e-9
+    total = np.array([c[3] if pinned(c) else np.inf for c in frames[0]])
+    back = []
+    for prev, cur in zip(frames, frames[1:]):
+        pv = np.array([[c[0], c[1], c[2]] for c in prev])
+        cv = np.array([[c[0], c[1], c[2]] for c in cur])
+        move = STEADY_COST * np.abs(cv[:, None, :] - pv[None, :, :]).sum(axis=2)
+        step = total[None, :] + move
+        back.append(step.argmin(axis=1))
+        total = step.min(axis=1) + np.array([c[3] for c in cur])
+    total = np.where([pinned(c) for c in frames[-1]], total, np.inf)
+    path = [int(total.argmin())]
+    for b in reversed(back):
+        path.append(int(b[path[-1]]))
+    return [frame[i] for frame, i in zip(frames, reversed(path))]
+
+
+def spun(grip, spin):
+    """A grip turned about the hilt's line (Prop1's +Y through its origin): the hand wrapped round the
+    hilt at another angle, still on it."""
+    c, n = np.cos(spin), np.sin(spin)
+    turn = np.eye(4)
+    turn[0, 0], turn[0, 2], turn[2, 0], turn[2, 2] = c, -n, n, c
+    return grip @ turn
+
+
+def body(base, grips, aim, keys, u):
+    """One frame's body and weapon, arms not yet placed: (pose, Prop1's world)."""
     a, b, f = segment(keys, u)
     offset = lerp(a[0], b[0], f)
     dir_a = np.array(a[1]) if a[1] is not None else aim[1, :3]
@@ -168,43 +311,7 @@ def frame(base, grips, prop2, aim, keys, u, wrists):
             break
         prop[3, :3] += (center - prop[3, :3]) * 0.15
     pose.set_world("Bip01_Prop1", prop)
-    for s in "RL":
-        solve_limb(pose, *(f"Bip01_{s}_{b}" for b in ("UpperArm", "Forearm", "Hand")),
-                   grips[s] @ prop, ELBOW_POLE[s])
-        # The grip turns the hand with the blade, and a blade that whips overhead would bend the wrist
-        # back past what it can take. Past WRIST_LIMIT the hand's turn is blended toward the neutral wrist
-        # (its aim-pose relationship to the forearm), just enough to stay under the limit. The hand keeps
-        # its place on the hilt; only its turn gives way.
-        axis, hand_local, hand_scale, turn_cap = wrists[s]
-        dev = wrist_dev(pose, s, axis)
-        turn = wrist_turn(pose, s)
-        if dev > WRIST_LIMIT or turn > turn_cap:
-            fore_rot = pose.world[f"Bip01_{s}_Forearm"][:3, :3]
-            neutral = (hand_local @ fore_rot).T
-            grip = (pose.world[f"Bip01_{s}_Hand"][:3, :3] / hand_scale[:, None]).T
-            k, angle = axis_angle(grip @ neutral.T)
-
-            def turn(t):
-                turned = rodrigues(k, angle * t) @ neutral
-                world = pose.world[f"Bip01_{s}_Hand"].copy()
-                # The vanilla hand carries a row scale; keep it on the left of the turn (scale @ rotation),
-                # the form the .x keys write exactly. A turn left of the scale would shear the matrix.
-                world[:3, :3] = hand_scale[:, None] * turned.T
-                pose.set_world(f"Bip01_{s}_Hand", world)
-                return max(wrist_dev(pose, s, axis) / WRIST_LIMIT, wrist_turn(pose, s) / turn_cap)
-
-            # Bisect the blend: t=0 is the neutral wrist, which always fits both caps, t=1 the full grip
-            # turn, which does not. Proportional steps stall where bend and twist answer the blend differently.
-            lo, hi = 0.0, 1.0
-            for _ in range(24):
-                mid = (lo + hi) / 2
-                if turn(mid) <= 1:
-                    lo = mid
-                else:
-                    hi = mid
-            turn(lo)
-    pose.set_world("Bip01_Prop2", prop2 @ pose.world["Bip01_L_Hand"])
-    return pose
+    return pose, prop
 
 
 def main():
@@ -218,33 +325,43 @@ def main():
     aim = base.world["Bip01_Prop1"].copy()
     grips = {s: base.world[f"Bip01_{s}_Hand"] @ np.linalg.inv(aim) for s in "RL"}
     prop2 = base.world["Bip01_Prop2"] @ np.linalg.inv(base.world["Bip01_L_Hand"])
-    wrists = {}
-    for s in "RL":
-        fore = base.position(f"Bip01_{s}_Hand") - base.position(f"Bip01_{s}_Forearm")
-        fore /= np.linalg.norm(fore)
-        rot = base.world[f"Bip01_{s}_Hand"][:3, :3]
-        axis = int(np.argmax([abs(np.dot(rot[i], fore)) for i in range(3)]))
-        scale = np.linalg.norm(rot, axis=1)
-        hand_local = (rot / scale[:, None]) @ np.linalg.inv(base.world[f"Bip01_{s}_Forearm"][:3, :3])
-        wrists[s] = (axis, hand_local, scale, wrist_turn(base, s) + WRIST_TWIST_MARGIN)
-    base_turn = {s: np.degrees(wrist_turn(base, s)) for s in "RL"}
-
+    # The bind pose, from the body model's skin offsets: an animation's own offsets are its first frame.
+    bind = {n: np.linalg.inv(o) for n, _, _, o in xfile.XFile(args.pz / BIND).skins}
     for name, (seconds, keys, path) in MOVES.items():
         ticks = round(seconds * TICKS_PER_SECOND)
-        frames = [(round(ticks * i / keys), frame(base, grips, prop2, aim, path, i / keys, wrists))
-                  for i in range(keys + 1)]
-        slip = max(np.linalg.norm((p.world[f"Bip01_{s}_Hand"] @ np.linalg.inv(p.world["Bip01_Prop1"]))[3, :3]
-                                  - grips[s][3, :3]) for _, p in frames for s in "RL")
+        arms = {s: Arm(base, bind, s) for s in "RL"}
+        bodies = [body(base, grips, aim, path, i / keys) for i in range(keys + 1)]
+        for s in "RL":
+            for (pose, _), pick in zip(bodies, steadiest([arms[s].candidates(pose, grips[s], prop)
+                                                          for pose, prop in bodies])):
+                arms[s].apply(pose, pick[4])
+        for pose, _ in bodies:
+            pose.set_world("Bip01_Prop2", prop2 @ pose.world["Bip01_L_Hand"])
+        frames = [(round(ticks * i / keys), pose) for i, (pose, _) in enumerate(bodies)]
+        # A hand may turn round the hilt, so slip is its distance off the hilt's line, not off its grip.
+        def off_line(p, s):
+            rel = (p.world[f"Bip01_{s}_Hand"] @ np.linalg.inv(p.world["Bip01_Prop1"]))[3, :3]
+            return abs(np.hypot(rel[0], rel[2]) - np.hypot(grips[s][3, 0], grips[s][3, 2]))
+        slip = max(off_line(p, s) for _, p in frames for s in "RL")
         slide = max(np.linalg.norm(p.position(f"Bip01_{s}_Foot") - base.position(f"Bip01_{s}_Foot"))
                     for _, p in frames for s in "RL")
         tips = [p.position("Bip01_Prop1") + p.world["Bip01_Prop1"][1, :3] * BLADE_LENGTH for _, p in frames]
         low = min(t[1] for t in tips)
         reach = max(-t[2] for t in tips)
-        bend = max(np.degrees(wrist_dev(p, s, wrists[s][0])) for _, p in frames for s in "RL")
-        turn = max(np.degrees(wrist_turn(p, s)) - base_turn[s] for _, p in frames for s in "RL")
+        worst = {}
+        for _, p in frames:
+            for s in "RL":
+                arm = arms[s]
+                F, H = (unit_rot(p.world[n]) for n in arm.names[1:])
+                twist, _ = twist_split((F.T @ H) @ arm.hand_rel.T, arm.fore_axis)
+                flex, radial = arm.wrist(F, H)
+                w = worst.setdefault(s, [0.0, 0.0, 0.0])
+                w[0] = max(w[0], abs(np.degrees(twist)))
+                w[1] = max(w[1], abs(np.degrees(flex)))
+                w[2] = max(w[2], abs(np.degrees(radial)))
+        wrist = ", ".join(f"{s} twist {w[0]:.0f} flex {w[1]:.0f} dev {w[2]:.0f}" for s, w in worst.items())
         print(f"{name}: {keys + 1} keys over {seconds}s; hands slip {slip:.2g}, feet slide {slide:.2g}, "
-              f"lowest tip {low:.3f}, furthest reach {reach:.3f}, wrist bend {bend:.1f} deg, "
-              f"turn +{turn:.1f} deg over the grip's own")
+              f"lowest tip {low:.3f}, furthest reach {reach:.3f}; wrists (deg): {wrist}")
         write(clip, frames, args.out / f"{name}.x", name)
 
 
