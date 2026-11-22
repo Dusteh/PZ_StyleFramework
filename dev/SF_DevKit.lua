@@ -62,6 +62,14 @@ function SFDevKit.status()
     if #candidates == 0 then
         say("  no candidates")
     end
+    -- The saved choices, read straight from modData (the dev kit may; other mods use SF.choose / SF.isEnabled).
+    local saved = character:getModData().StyleFramework or {}
+    local disabled = {}
+    for id in pairs(saved.disabled or {}) do
+        disabled[#disabled + 1] = id
+    end
+    say("  choices (newest first): " .. (saved.recent and #saved.recent > 0 and table.concat(saved.recent, ", ")
+        or "none") .. "; disabled: " .. (#disabled > 0 and table.concat(disabled, ", ") or "none"))
     local active = SF.getActiveStyle(character)
     say("active: " .. (active and active.id or "none") .. "; SFStyle=" ..
         tostring(character:getVariableString("SFStyle")))
