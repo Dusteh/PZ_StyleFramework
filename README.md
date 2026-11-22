@@ -447,8 +447,10 @@ has a fighting style without Senator's mods. Photon Sword Forms, the version bui
   windup, strike and follow-through, the torso yawing or leaning into the blow, the body sinking into planted
   feet, both hands on the hilt. Each arm is a true hinge at the elbow; the hand may turn round the hilt and the
   elbow swing, and the twist the grip needs is split between the forearm's roll and the wrist, all chosen over
-  the whole move at once (pinned to the aim pose at both ends, never wrapping a twist) to keep the wrist within
-  the range vanilla's own two-handed attacks use. Where the blade would swing faster than the hands can travel,
+  the whole move at once (pinned to the aim pose at both ends, never wrapping a twist, no forearm or hand
+  snapping round faster than the blade's own swing can hide) to keep the wrist within the range vanilla's own
+  two-handed attacks use. The slam's blade, which strikes nearly opposite the aim, has its roll carried along
+  its arc (parallel transport) instead of turned straight from the aim, and its recovery retraces the chop. Where the blade would swing faster than the hands can travel,
   the grip is drawn toward the shoulders until both hands reach it. The root stays put, as the game's own
   attack clips do. Re-run after changing its `MOVES`; it prints each clip's hand slip, foot slide, lowest tip,
   furthest reach and worst wrist twist, flexion and deviation.
