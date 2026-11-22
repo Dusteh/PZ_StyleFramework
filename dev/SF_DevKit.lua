@@ -5,7 +5,7 @@
 --   SFDevKit.choose(id)      pick a style (it wins whenever it fits)
 --   SFDevKit.toggle(id)      enable / disable a style
 --   SFDevKit.trace(on)       the framework's own trace lines
---   SFDevKit.give()          a katana and a ring, to try the sample styles
+--   SFDevKit.give()          a katana, a gold ring and a flashlight, to try the sample styles
 local SF = require "StyleFramework/SF_API"
 
 SFDevKit = {}
@@ -26,7 +26,8 @@ local function sample(definition)
     SF.registerStyle(definition)
 end
 
--- Two styles share the long blade, so choose() has something to do.
+-- Three styles fit a long blade (any grip, two hands, one hand), so choose() has something to do; the off-hand
+-- style fits a free off-hand item (a torch, a second weapon).
 sample{ id = "sf_dev_unarmed", name = "Dev: Unarmed", match = { emptyHanded = true } }
 sample{ id = "sf_dev_ringed", name = "Dev: Ringed fist", priority = 5,
     match = { emptyHanded = true, worn = { location = "base:right_ringfinger" } } }
@@ -34,6 +35,9 @@ sample{ id = "sf_dev_blade", name = "Dev: Long blade", priority = 1,
     match = { primary = { categories = { "base:longblade" } } } }
 sample{ id = "sf_dev_blade_twohand", name = "Dev: Long blade, two hands",
     match = { primary = { categories = { "base:longblade" } }, twoHanded = true } }
+sample{ id = "sf_dev_blade_onehand", name = "Dev: Long blade, one hand",
+    match = { primary = { categories = { "base:longblade" } }, oneHanded = true } }
+sample{ id = "sf_dev_offhand", name = "Dev: Something in the off hand", priority = 2, match = { offHanded = true } }
 
 local function player()
     return getSpecificPlayer(0)
@@ -46,7 +50,8 @@ function SFDevKit.status()
         return item and item:getFullType() or "-"
     end
     say("primary " .. name(loadout.primary) .. ", secondary " .. name(loadout.secondary) ..
-        (loadout.twoHanded and " (two hands)" or "") .. (loadout.aiming and ", aiming" or ""))
+        " (" .. (loadout.twoHanded and "two hands" or loadout.oneHanded and "one hand" or
+        loadout.offHanded and "off hand in use" or "empty hands") .. ")" .. (loadout.aiming and ", aiming" or ""))
     for location, item in pairs(loadout.worn) do
         say("  worn " .. location .. ": " .. item:getFullType())
     end
@@ -81,5 +86,6 @@ function SFDevKit.give()
     local inventory = player():getInventory()
     inventory:AddItem("Base.Katana")
     inventory:AddItem("Base.Ring_Right_RingFinger_Gold")
-    say("added a katana and a gold ring")
+    inventory:AddItem("Base.HandTorch")
+    say("added a katana, a gold ring and a flashlight")
 end

@@ -24,7 +24,8 @@ function SFTest.run()
     local okTag, tag = pcall(function() return ItemTag.get(ResourceLocation.of("base:crowbar")) end)
     check(okTag and tag ~= nil and tostring(tag) == "base:crowbar", "ItemTag base:crowbar resolves and prints its id")
     local okCat, category = pcall(function() return WeaponCategory.get(ResourceLocation.of("base:longblade")) end)
-    check(okCat and category ~= nil and tostring(category) == "base:longblade", "WeaponCategory base:longblade resolves")
+    check(okCat and category ~= nil and tostring(category) == "base:longblade",
+        "WeaponCategory base:longblade resolves")
     local okMissing, missing = pcall(function() return ItemTag.get(ResourceLocation.of("sftest:nothing")) end)
     check(not okMissing or missing == nil, "an unknown tag gives nil or an error (both mean no match)")
 

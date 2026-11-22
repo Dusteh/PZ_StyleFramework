@@ -118,11 +118,21 @@ end
 
 do
     local p = Player(0)
-    local l = SF.getLoadout(p)
-    check(l.emptyHanded and not l.twoHanded, "empty hands are emptyHanded, not twoHanded")
+    local function grip(l)
+        return (l.emptyHanded and "E" or "") .. (l.oneHanded and "1" or "") .. (l.twoHanded and "2" or "") ..
+            (l.offHanded and "O" or "")
+    end
+    check(grip(SF.getLoadout(p)) == "E", "empty hands are emptyHanded only")
     p:hold(katana, katana)
-    l = SF.getLoadout(p)
-    check(l.twoHanded and not l.emptyHanded, "the same item in both hands is twoHanded")
+    check(grip(SF.getLoadout(p)) == "2", "the same item in both hands is twoHanded only")
+    p:hold(katana, nil)
+    check(grip(SF.getLoadout(p)) == "1", "a main-hand item alone is oneHanded only")
+    p:hold(katana, crowbar)
+    check(grip(SF.getLoadout(p)) == "O", "two different items are offHanded, not oneHanded")
+    p:hold(nil, crowbar)
+    check(grip(SF.getLoadout(p)) == "O", "an off-hand item alone is offHanded only")
+    p:hold(katana, katana)
+    local l
     p:wear("base:right_ringfinger", ring)
     local before = SF.getLoadout(p).signature
     check(SF.getLoadout(p).worn["base:right_ringfinger"] == ring, "worn items are keyed by location id")
@@ -142,6 +152,13 @@ do
     check(matches({ primary = { categories = { "base:longblade" } } }, p), "categories match")
     check(not matches({ primary = { categories = { "base:spear" } } }, p), "categories refuse another category")
     check(matches({ twoHanded = true }, p), "twoHanded = true holds for a two-handed grip")
+    check(not matches({ oneHanded = true }, p), "a two-handed grip isn't oneHanded")
+    p:hold(katana, nil)
+    check(matches({ primary = { types = { "Base.Katana" } }, oneHanded = true }, p), "oneHanded matches one hand")
+    p:hold(katana, crowbar)
+    check(matches({ primary = { categories = { "base:longblade" } }, secondary = { tags = { "base:crowbar" } },
+        offHanded = true }, p), "dual wielding: a primary spec, a secondary spec and offHanded")
+    p:hold(katana, katana)
     check(not matches({ twoHanded = false }, p), "twoHanded = false fails for a two-handed grip")
     check(matches({ either = { types = { "Base.Katana" } } }, p), "either looks at both hands")
     check(matches({ primary = { ranged = false } }, p), "a katana isn't ranged")

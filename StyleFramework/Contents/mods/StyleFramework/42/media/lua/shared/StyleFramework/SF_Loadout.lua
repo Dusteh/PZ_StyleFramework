@@ -4,6 +4,9 @@
 -- A loadout is a plain table:
 --   primary, secondary   the hand items (nil when empty); a two-handed grip has the same item in both
 --   twoHanded            both hands hold the same item
+--   oneHanded            something in the main hand, nothing in the off hand
+--   offHanded            an item of its own in the off hand (a torch, a second weapon; with nothing in the main
+--                        hand too)
 --   emptyHanded          nothing in either hand
 --   worn                 { ["base:right_ringfinger"] = item, ... }: worn items by body location id
 --   aiming, sneaking, inVehicle
@@ -24,6 +27,8 @@ function Loadout.take(character)
         primary = primary,
         secondary = secondary,
         twoHanded = primary ~= nil and primary == secondary,
+        oneHanded = primary ~= nil and secondary == nil,
+        offHanded = secondary ~= nil and secondary ~= primary,
         emptyHanded = primary == nil and secondary == nil,
         worn = {},
         aiming = character:isAiming() == true,

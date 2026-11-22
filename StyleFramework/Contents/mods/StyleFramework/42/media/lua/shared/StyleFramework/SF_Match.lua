@@ -5,7 +5,8 @@
 --   either               an item spec that either hand item meets
 --   worn                 an item spec (with an optional `location`, e.g. "base:right_ringfinger") that a worn item
 --                        meets, or a list of them that must all be met
---   twoHanded, emptyHanded, aiming, sneaking, inVehicle   booleans the loadout must equal
+--   twoHanded, oneHanded, offHanded, emptyHanded   the grip (SF_Loadout.lua); booleans the loadout must equal
+--   aiming, sneaking, inVehicle                      booleans the loadout must equal
 --
 -- An item spec names any of these, and every one it names must hold:
 --   types       full types, any of ("Base.Katana")
@@ -20,7 +21,8 @@ local Match = {}
 
 local CLAUSE_FIELDS = {
     primary = "spec", secondary = "spec", either = "spec", worn = "worn",
-    twoHanded = "boolean", emptyHanded = "boolean", aiming = "boolean", sneaking = "boolean", inVehicle = "boolean",
+    twoHanded = "boolean", oneHanded = "boolean", offHanded = "boolean", emptyHanded = "boolean",
+    aiming = "boolean", sneaking = "boolean", inVehicle = "boolean",
 }
 local SPEC_FIELDS = { types = "list", tags = "list", categories = "list", ranged = "boolean", test = "function" }
 

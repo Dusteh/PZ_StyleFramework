@@ -69,7 +69,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | File | What |
 |---|---|
 | `shared/StyleFramework/SF_API.lua` | The public API (global `StyleFramework`, or `require "StyleFramework/SF_API"`): the style registry, selection, player choices, the animation variables and change listeners. Its header documents every field. |
-| `shared/StyleFramework/SF_Loadout.lua` | The loadout snapshot: hand items, two-handed and empty-handed, worn items by body location id, aiming, sneaking, in a vehicle, and a signature that changes with any of them. |
+| `shared/StyleFramework/SF_Loadout.lua` | The loadout snapshot: hand items, the grip (two-handed, one-handed, off-handed, empty-handed), worn items by body location id, aiming, sneaking, in a vehicle, and a signature that changes with any of them. |
 | `shared/StyleFramework/SF_Match.lua` | Compiles a style's declarative `match` into a function, and refuses unknown fields when the style registers. |
 | `client/StyleFramework/SF_Selector.lua` | Keeps each local player's style current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
 
@@ -95,7 +95,15 @@ SF.registerStyle{
 ```
 
 A clause can name `primary`, `secondary`, `either` (either hand) and `worn` item specs, and the booleans
-`twoHanded`, `emptyHanded`, `aiming`, `sneaking`, `inVehicle`. Every field it names must hold. An item spec can name
+`aiming`, `sneaking`, `inVehicle` and the grip. Every field it names must hold. The grip:
+
+| | holds when |
+|---|---|
+| `twoHanded` | the same item is in both hands |
+| `oneHanded` | something is in the main hand and nothing in the off hand |
+| `offHanded` | an item of its own is in the off hand: a torch or a second weapon beside the main hand, or the off hand alone. With `primary` and `secondary` specs it matches dual wielding. |
+| `emptyHanded` | nothing is in either hand |
+ An item spec can name
 `types` (full types), `tags` and `categories` (weapon categories), each matching if any listed id does, plus
 `ranged` and a `test(item)` function; a worn spec can add a `location`. Tags, categories and body locations are the
 game's `namespace:path` ids (`base:crowbar`, `base:longblade`, `base:right_ringfinger`). A mod's own tags are
@@ -203,15 +211,16 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (63 checks), and `luac5.1 -p` on changed Lua.
+- Offline: `lua5.1 tests/offline.lua` (69 checks), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
   - `SFTest.run()` checks the game's registries and body location ids, a real player's loadout, and the variables.
     Results go to `~/Zomboid/Lua/StyleFrameworkTests.log`.
   - The dev kit registers sample styles: `sf_dev_unarmed` (empty hands), `sf_dev_ringed` (empty hands and a ring on
-    the right ring finger, priority 5), `sf_dev_blade` (a long blade, priority 1) and `sf_dev_blade_twohand` (the
-    same, in two hands). Each prints and shows a halo note when it becomes active.
-  - `SFDevKit.give()` adds a katana and a gold ring. `SFDevKit.status()` prints the loadout, candidates and active
+    the right ring finger, priority 5), `sf_dev_blade` (a long blade, priority 1), `sf_dev_blade_twohand` and
+    `sf_dev_blade_onehand` (the same, in two hands or one), and `sf_dev_offhand` (anything of its own in the off hand,
+    priority 2). Each prints and shows a halo note when it becomes active.
+  - `SFDevKit.give()` adds a katana, a gold ring and a flashlight. `SFDevKit.status()` prints the loadout, candidates and active
     style. `SFDevKit.choose("sf_dev_blade_twohand")` shows a choice beating priority. `SFDevKit.toggle(id)` and
     `SFDevKit.trace()` round it out.
 
