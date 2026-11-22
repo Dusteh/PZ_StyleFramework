@@ -6,7 +6,8 @@
 --   SFDevKit.toggle(id)          enable / disable a style
 --   SFDevKit.trace(on)           the framework's own trace lines
 --   SFDevKit.give()              a katana, a nightstick and a flashlight, to try the sample styles
-local SF = require "StyleFramework/SF_API"
+--   SFDevKit.attacks()           the attacking style, the next move, heavy mode, endurance and fatigue
+local SF = require "StyleFramework/SF_Attacks"
 
 SFDevKit = {}
 
@@ -37,6 +38,22 @@ sample{ id = "sf_dev_blade_both", slot = "both", name = "Dev: Two-handed blade",
     description = "A sword in both hands. Priority 1: the default." }
 sample{ id = "sf_dev_blade_both_alt", slot = "both", name = "Dev: Two-handed blade (alt)", items = SWORDS,
     description = "A sword in both hands. Enable it to pick it over the default." }
+
+-- The katana in both hands, with attacks: a three-cut chain and a heavy cut. Its moves are the AnimSet nodes in
+-- dev/AnimSets/player/melee/2handed, which extend the game's own swing and name the game's clips (stand-ins until
+-- the style has its own). Priority 2: the default for a katana in both hands.
+sample{ id = "sf_dev_katana", slot = "both", name = "Dev: Katana", items = { "Base.Katana" }, priority = 2,
+    description = "Swing in a chain of three cuts. Heavy attacks on (Caps Lock): a heavy cut that costs stamina " ..
+        "and tires you.",
+    attacks = {
+        combo = { "cut1", "cut2", "cut3" },
+        window = 1.0,
+        heavy = { move = "heavy", endurance = 0.08, fatigue = 0.004 },
+        onSwing = function(character, slot, move)
+            say("swing: " .. move .. " (" .. slot .. ")")
+        end,
+    },
+}
 
 -- Main hand: two sword styles, and an empty main hand (when the off hand holds something).
 sample{ id = "sf_dev_blade_main", slot = "primary", name = "Dev: One-handed blade", items = SWORDS,
@@ -106,6 +123,16 @@ function SFDevKit.toggle(id)
     local character = player()
     SF.setEnabled(character, id, not SF.isEnabled(character, id))
     say(id .. (SF.isEnabled(character, id) and " enabled" or " disabled"))
+end
+
+function SFDevKit.attacks()
+    local character = player()
+    local style, slot = SF.getAttackStyle(character)
+    local stats = character:getStats()
+    say("attacking style: " .. (style and (style.id .. " (" .. slot .. ")") or "none") .. "; next move: " ..
+        SF.getNextMove(character) .. "; heavy " .. (SF.isHeavyMode(character) and "on" or "off") ..
+        "; endurance " .. string.format("%.3f", stats:get(CharacterStat.ENDURANCE)) .. ", fatigue " ..
+        string.format("%.3f", stats:get(CharacterStat.FATIGUE)))
 end
 
 function SFDevKit.trace(on)

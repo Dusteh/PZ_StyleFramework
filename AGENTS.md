@@ -25,7 +25,15 @@ character window) is written; actions are next.
 - Worn items (rings, gloves, amulets, the rest of the clothing and body locations) never make up a slot or a style:
   they're conditions a style can add on top of what a slot holds (`match.worn`), not things held.
 - The framework owns the animation variables it sets (`SFActive`, `SFPrimaryStyle`, `SFSecondaryStyle`,
-  `SFBothStyle`); styles' AnimSets only read them.
+  `SFBothStyle`, `SFMove`, `SFHeavy`); styles' AnimSets only read them.
+- Attacks ride on the game's own melee attack: the game keeps the hit, damage and floor attacks, and styles only
+  choose the animation through `SFMove`. AnimSet nodes, ours and the dev kit's, are our own complete nodes that
+  name the game's clips (`x_extends` can't reach the game's nodes from a mod, and a mod `fileGuidTable.xml`
+  replaces the game's). Never copy the game's nodes or clips, or anything from another mod, into this repo.
+- Every feature ships with its multiplayer relay (see the README's Multiplayer relay): anything other players need
+  to see is sent client -> server -> clients, the server checks it and trusts only the sending player object, and
+  offline tests cover it with the network stubbed. We don't test real multiplayer, so say "prepared for
+  multiplayer but untested".
 - Functions other mods hand the framework (`matches`, `known`, `onActivate`, listeners) run under `pcall`: a failing
   one is reported once and treated as "no", never allowed to stop the selector.
 - The Styles page uses only the public API (`SF.describe`, `SF.choose`, ...): what it needs, other mods' UIs can use

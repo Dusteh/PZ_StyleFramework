@@ -82,6 +82,17 @@ local function Player(num)
     function p:getVehicle() return self.vehicle end
     function p:getModData() return self.modData end
     function p:setVariable(name, value) self.vars[name] = value end
+    function p:getVariableBoolean(name) return self.vars[name] == true end
+    function p:isDoShove() return self.shove == true end
+    p.stats = { ENDURANCE = 1, FATIGUE = 0 }
+    function p:getStats()
+        local stats = self.stats
+        return {
+            get = function(_, stat) return stats[stat] end,
+            add = function(_, stat, v) stats[stat] = stats[stat] + v end,
+            remove = function(_, stat, v) stats[stat] = stats[stat] - v end,
+        }
+    end
     function p:isLocalPlayer() return true end
     function p:getPlayerNum() return self.num end
     function p:getWornItems()
@@ -121,15 +132,28 @@ tostring = function(value)
 end
 
 -- Events and item scripts, for the check of accepted item types at game start.
-local onGameStart = {}
-Events = { OnGameStart = { Add = function(fn) onGameStart[#onGameStart + 1] = fn end } }
+-- Events: every Events.X.Add(fn) is kept, so tests can fire them (fire("OnGameStart", ...)).
+Events = setmetatable({}, { __index = function(t, name)
+    local event = { fns = {} }
+    function event.Add(fn) event.fns[#event.fns + 1] = fn end
+    rawset(t, name, event)
+    return event
+end })
+local function fire(name, ...)
+    for _, fn in ipairs(Events[name].fns) do fn(...) end
+end
 local knownScripts = { ["Base.Katana"] = true, ["Base.Crowbar"] = true, ["Base.Spear"] = true,
     ["Base.Pistol"] = true, ["MyMod.Wand"] = true }
 getScriptManager = function()
     return { FindItem = function(_, key) return knownScripts[key] and {} or nil end }
 end
 
+local clock = 0
+getTimestampMs = function() return clock end
+CharacterStat = { ENDURANCE = "ENDURANCE", FATIGUE = "FATIGUE" }
+
 local SF = require "StyleFramework/SF_API"
+require "StyleFramework/SF_Attacks"
 local Match = require "StyleFramework/SF_Match"
 
 local katana = Item("Base.Katana", { weapon = true, twoHand = true, categories = { "base:longblade" } })
@@ -306,7 +330,7 @@ do
         return n
     end
     check(warnings() == 0, "no warning before the game starts")
-    for _, fn in ipairs(onGameStart) do fn() end
+    fire("OnGameStart")
     check(warnings() == 1, "an unknown type is warned about once at game start")
     local others = 0
     for _, line in ipairs(printed) do
@@ -564,6 +588,214 @@ do
         if e.key == "Base.HandTorch" then check(grips(e) == "secondary=0", "catalogue: a mod can replace gripsFor") end
     end
     SF.gripsFor = old
+end
+
+-- Attacks ------------------------------------------------------------------------------------------------------
+
+do
+    local function refusedStyle(attacks, why)
+        check(not pcall(SF.registerStyle, { id = "atk_bad", slot = "both", items = { "Base.Spear" },
+            attacks = attacks }), "attacks refused: " .. why)
+    end
+    refusedStyle({}, "no combo")
+    refusedStyle({ combo = { "cut 1" } }, "a move name with a space")
+    refusedStyle({ combo = { "cut1" }, heavy = "heavy" }, "heavy given as a string")
+    refusedStyle({ combo = { "cut1" }, heavy = { move = "heavy", endurance = 2 } }, "a cost above 1")
+    refusedStyle({ combo = { "cut1" }, heavy = { move = "heavy", stamina = 0.1 } }, "an unknown heavy field")
+    refusedStyle({ combo = { "cut1" }, chain = true }, "an unknown attacks field")
+    check(not pcall(SF.registerStyle, { id = "atk_off", slot = "secondary", items = { "Base.Spear" },
+        attacks = { combo = { "cut1" } } }), "attacks refused on the off hand")
+
+    local swings = {}
+    SF.registerStyle{ id = "atk_spear", slot = "both", items = { "Base.Spear" }, priority = 100,
+        attacks = { combo = { "s1", "s2", "s3" }, window = 1.0,
+            heavy = { move = "big", endurance = 0.1, fatigue = 0.01 },
+            onSwing = function(_, slot, move) swings[#swings + 1] = slot .. ":" .. move end } }
+    local p = Player(8)
+    SF.initVariables(p)
+    check(p.vars.SFMove == "" and p.vars.SFHeavy == false, "initVariables sets SFMove and SFHeavy")
+    p:hold(spear, spear)
+    p.aiming = true
+    SF.update(p)
+    SF.attackTick(p)
+    check(SF.getAttackStyle(p) and SF.getAttackStyle(p).id == "atk_spear", "the attacking style is both hands'")
+    check(p.vars.SFMove == "s1", "aiming: the chain's first move is ready")
+
+    local function swing(opts)
+        opts = opts or {}
+        SF.attackSwing(p, spear)
+        p.vars.AimFloorAnim = opts.floor == true
+        p.shove = opts.shove == true
+        clock = clock + 100
+        SF.attackTick(p)
+        clock = clock + 400
+        SF.attackFinished(p, spear)
+        p.vars.AimFloorAnim, p.shove = false, false
+        return p.vars.SFMove
+    end
+    local before = p.vars.SFMove
+    SF.attackSwing(p, spear)
+    clock = clock + 100
+    SF.attackTick(p)
+    check(p.vars.SFMove == before, "SFMove doesn't change during a swing")
+    clock = clock + 400
+    SF.attackFinished(p, spear)
+    check(p.vars.SFMove == "s2", "after a swing, the next move is ready at once")
+    check(swing() == "s3" and swing() == "s1", "the chain runs through and starts over")
+    check(table.concat(swings, ",") == "both:s1,both:s2,both:s3", "onSwing gets each counted swing")
+
+    swing()
+    clock = clock + 1500
+    SF.attackTick(p)
+    check(p.vars.SFMove == "s1", "no swing within the window: the chain starts over")
+    swing()
+    p.aiming = false
+    SF.attackTick(p)
+    check(p.vars.SFMove == "s1", "letting go of aim starts the chain over")
+    p.aiming = true
+
+    swing()
+    check(swing({ floor = true }) == "s2", "a floor attack isn't counted")
+    check(swing({ shove = true }) == "s2", "a shove isn't counted")
+
+    SF.setHeavyMode(p, true)
+    check(p.vars.SFMove == "big" and p.vars.SFHeavy == true and SF.isHeavyMode(p), "heavy on: the heavy move")
+    local endurance, fatigue = p.stats.ENDURANCE, p.stats.FATIGUE
+    swing()
+    check(math.abs(p.stats.ENDURANCE - (endurance - 0.1)) < 1e-9 and math.abs(p.stats.FATIGUE - (fatigue + 0.01))
+        < 1e-9, "a heavy swing costs endurance and adds fatigue")
+    swing({ floor = true })
+    check(math.abs(p.stats.ENDURANCE - (endurance - 0.1)) < 1e-9, "a floor attack with heavy on costs nothing")
+    SF.setHeavyMode(p, false)
+    check(p.vars.SFMove == "s1" and p.vars.SFHeavy == false, "heavy off: back to the chain, from its start")
+
+    -- Heavy turned on mid-swing doesn't change that swing's cost.
+    SF.attackSwing(p, spear)
+    SF.setHeavyMode(p, true)
+    clock = clock + 100
+    SF.attackTick(p)
+    SF.attackFinished(p, spear)
+    check(math.abs(p.stats.ENDURANCE - (endurance - 0.1)) < 1e-9, "heavy turned on mid-swing doesn't charge it")
+    SF.setHeavyMode(p, false)
+
+    -- An interrupted swing (never finishes) stops counting after a while.
+    local was = p.vars.SFMove
+    SF.attackSwing(p, spear)
+    clock = clock + 6000
+    SF.attackTick(p)
+    check(p.vars.SFMove ~= was and p.vars.SFMove ~= "",
+        "a swing that never finishes is counted, then times out so the next move is set")
+
+    -- A loadout without an attacking style clears SFMove.
+    p:hold(katana, nil)
+    SF.update(p)
+    SF.attackTick(p)
+    check(p.vars.SFMove == "" and SF.getAttackStyle(p) == nil, "no attacking style: SFMove is empty")
+    p:hold(spear, spear)
+    SF.update(p)
+    SF.attackTick(p)
+    check(p.vars.SFMove == "s1", "back to the spear: its chain from the start")
+    SF.setHeavyMode({ isPlayer = false }, true)
+    check(not SF.isHeavyMode({ isPlayer = false }), "a non-player has no heavy mode")
+    p:hold(nil, nil)
+    SF.update(p)
+end
+
+-- Multiplayer relay ------------------------------------------------------------------------------------------------
+
+do
+    local Relay = require "StyleFramework/SF_Relay"
+    check(Relay.clean({ primary = "a b" }) == nil, "relay: a malformed id is refused")
+    check(Relay.clean({ move = string.rep("x", 65) }) == nil, "relay: an overlong value is refused")
+    check(Relay.clean({ id = "7" }) == nil, "relay: a non-number id is refused")
+    check(Relay.clean("nope") == nil, "relay: a non-table is refused")
+    local c = Relay.clean({ both = "sf_dev_katana", move = "cut1", heavy = "yes" })
+    check(c and c.primary == "" and c.heavy == false, "relay: missing fields are empty, heavy only true when true")
+
+    -- One server and two clients, in one Lua state: the network calls are stubbed, and each side's handlers are
+    -- loaded from the mod's own files.
+    local lua = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/lua/"
+    local mode = "client"
+    isClient = function() return mode == "client" end
+    isServer = function() return mode == "server" end
+    local toServer, toClients = {}, {}
+    sendClientCommand = function(player, module, command, args)
+        toServer[#toServer + 1] = { player = player, module = module, command = command, args = args }
+    end
+    sendServerCommand = function(a, b, c, d)
+        if type(a) == "string" then
+            toClients[#toClients + 1] = { module = a, command = b, args = c }
+        else
+            toClients[#toClients + 1] = { to = a, module = b, command = c, args = d }
+        end
+    end
+    local byOnlineID = {}
+    getPlayerByOnlineID = function(id) return byOnlineID[id] end
+    dofile(lua .. "server/StyleFramework/SF_RelayServer.lua")
+    dofile(lua .. "client/StyleFramework/SF_RelayClient.lua")
+
+    local me = Player(9)
+    function me:getOnlineID() return 42 end
+    me:hold(spear, spear)
+    me.aiming = true
+    SF.update(me)
+    SF.attackTick(me)
+    fire("OnPlayerUpdate", me)
+    check(#toServer == 1 and toServer[1].command == "state" and toServer[1].args.both == "atk_spear" and
+        toServer[1].args.move == "s1", "relay: a local player's state goes to the server")
+    fire("OnPlayerUpdate", me)
+    check(#toServer == 1, "relay: an unchanged state isn't sent again")
+    SF.setHeavyMode(me, true)
+    fire("OnPlayerUpdate", me)
+    check(#toServer == 2 and toServer[2].args.heavy == true and toServer[2].args.move == "big",
+        "relay: a change is sent")
+
+    -- The server stamps the sender's id and passes it on; ids claimed in the message are ignored.
+    mode = "server"
+    toServer[2].args.id = 999
+    fire("OnClientCommand", toServer[2].module, toServer[2].command, me, toServer[2].args)
+    check(#toClients == 1 and toClients[1].to == nil and toClients[1].args.id == 42,
+        "relay: the server passes the state to every client, with the sender's own id")
+    fire("OnClientCommand", Relay.MODULE, "state", me, { both = "bad id!" })
+    check(#toClients == 1, "relay: the server drops a malformed state")
+
+    -- Another client: the remote player gets the variables, and they're set again later.
+    mode = "client"
+    local other = Player(10)
+    function other:isLocalPlayer() return false end
+    byOnlineID[42] = other
+    fire("OnServerCommand", toClients[1].module, toClients[1].command, toClients[1].args)
+    check(other.vars.SFBothStyle == "atk_spear" and other.vars.SFMove == "big" and other.vars.SFHeavy == true and
+        other.vars.SFActive == true and other.vars.SFPrimaryStyle == "", "relay: the remote player's variables")
+    other.vars.SFMove = "lost"
+    for _ = 1, 30 do fire("OnTick") end
+    check(other.vars.SFMove == "big", "relay: remote states are set again every 30 ticks")
+    byOnlineID[42] = me
+    me.vars.SFMove = "mine"
+    fire("OnServerCommand", toClients[1].module, toClients[1].command, toClients[1].args)
+    check(me.vars.SFMove == "mine", "relay: a local player's own variables are never overwritten")
+
+    -- A client joining says hello, and gets every state the server holds, just for it.
+    local joiner = Player(11)
+    fire("OnCreatePlayer", 0, joiner)
+    check(toServer[#toServer].command == "hello", "relay: a new local player says hello")
+    mode = "server"
+    local before = #toClients
+    fire("OnClientCommand", Relay.MODULE, "hello", joiner, {})
+    check(#toClients == before + 1 and toClients[#toClients].to == joiner and toClients[#toClients].args.id == 42,
+        "relay: hello is answered with every state, to that client only")
+
+    -- Single player: nothing is sent, and the server side does nothing.
+    mode = "single"
+    local count = #toServer
+    SF.setHeavyMode(me, false)
+    fire("OnPlayerUpdate", me)
+    check(#toServer == count, "relay: single player sends nothing")
+    local clients = #toClients
+    fire("OnClientCommand", Relay.MODULE, "state", me, { both = "x" })
+    check(#toClients == clients, "relay: the server side does nothing outside a server")
+    me:hold(nil, nil)
+    SF.update(me)
 end
 
 -- Failing styles -----------------------------------------------------------------------------------------------

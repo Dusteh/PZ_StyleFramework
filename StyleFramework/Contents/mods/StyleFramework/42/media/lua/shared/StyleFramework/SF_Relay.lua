@@ -1,0 +1,80 @@
+-- The multiplayer relay: animation variables aren't synced by the game, so each client sends its local players'
+-- style state, the server checks it and passes it on, and every other client sets it on that player.
+--
+--   client (SF_RelayClient.lua)  --"state"-->  server (SF_RelayServer.lua)  --"state" + id-->  every client
+--   a client joining sends "hello", and the server answers with every state it holds.
+--
+-- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy) }; the server adds
+-- the sender's online id. Untested in real multiplayer so far.
+local SF = require "StyleFramework/SF_API"
+
+local Relay = {}
+Relay.MODULE = "StyleFramework"
+
+local STRING_FIELDS = { "primary", "secondary", "both", "move" }
+local MAX_LENGTH = 64
+local ID_PATTERN = "^[%w_%.%-]*$"
+
+-- The state of a local player, as it's sent.
+function Relay.snapshot(character)
+    local state = { move = SF.getNextMove and SF.getNextMove(character) or "",
+        heavy = SF.isHeavyMode and SF.isHeavyMode(character) or false }
+    for _, slot in ipairs(SF.SLOTS) do
+        local style = SF.getActiveStyle(character, slot)
+        state[slot] = style and style.id or ""
+    end
+    return state
+end
+
+-- clean(args): a checked copy of a received state, or nil. Ids are only checked for shape, not looked up: the
+-- server may not have every client's styles (a client-only mod, the dev kit).
+function Relay.clean(args)
+    if type(args) ~= "table" then
+        return nil
+    end
+    local state = {}
+    for _, field in ipairs(STRING_FIELDS) do
+        local value = args[field]
+        if value == nil then
+            value = ""
+        end
+        if type(value) ~= "string" or #value > MAX_LENGTH or not value:find(ID_PATTERN) then
+            return nil
+        end
+        state[field] = value
+    end
+    state.heavy = args.heavy == true
+    if args.id ~= nil then
+        if type(args.id) ~= "number" then
+            return nil
+        end
+        state.id = args.id
+    end
+    return state
+end
+
+function Relay.same(a, b)
+    if a == nil or b == nil then
+        return false
+    end
+    for _, field in ipairs(STRING_FIELDS) do
+        if a[field] ~= b[field] then
+            return false
+        end
+    end
+    return a.heavy == b.heavy
+end
+
+-- apply(character, state): sets a remote player's variables from a state.
+function Relay.apply(character, state)
+    local any = false
+    for _, slot in ipairs(SF.SLOTS) do
+        character:setVariable(SF.VARIABLES[slot], state[slot])
+        any = any or state[slot] ~= ""
+    end
+    character:setVariable(SF.VARIABLES.active, any)
+    character:setVariable(SF.VARIABLES.move, state.move)
+    character:setVariable(SF.VARIABLES.heavy, state.heavy)
+end
+
+return Relay

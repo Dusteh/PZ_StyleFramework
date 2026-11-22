@@ -9,6 +9,10 @@ if not SFO.openKey then
     -- tab of the character window is always there.
     SFO.openKey = options:addKeyBind("openKey", getText("UI_SF_Options_OpenKey"), Keyboard.KEY_NONE,
         "UI_SF_Options_OpenKey_tooltip")
+    -- Caps Lock: nothing in the game uses it, and it sits by the movement keys. The game can't read the keyboard's
+    -- Caps Lock light, so the framework keeps its own on/off state, flipped by each press.
+    SFO.heavyKey = options:addKeyBind("heavyKey", getText("UI_SF_Options_HeavyKey"), Keyboard.KEY_CAPITAL,
+        "UI_SF_Options_HeavyKey_tooltip")
 end
 
 return SFO

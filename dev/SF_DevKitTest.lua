@@ -3,7 +3,7 @@
 -- variables on a real character.
 --
 --   SFTest.run()     results in ~/Zomboid/Lua/StyleFrameworkTests.log and the console
-local SF = require "StyleFramework/SF_API"
+local SF = require "StyleFramework/SF_Attacks"
 local Match = require "StyleFramework/SF_Match"
 
 SFTest = {}
@@ -65,6 +65,22 @@ function SFTest.run()
         local script = getScriptManager():FindItem(key)
         check(script ~= nil, key .. " is an item" .. (script and (": " .. script:getDisplayName()) or ""))
     end
+
+    -- Attacks: the stat calls heavy costs use, on the real character (restored after), and the dev katana.
+    local stats = player:getStats()
+    local endurance, fatigue = stats:get(CharacterStat.ENDURANCE), stats:get(CharacterStat.FATIGUE)
+    stats:remove(CharacterStat.ENDURANCE, 0.01)
+    stats:add(CharacterStat.FATIGUE, 0.01)
+    local lowered = stats:get(CharacterStat.ENDURANCE) < endurance or endurance <= 0
+    local raised = stats:get(CharacterStat.FATIGUE) > fatigue or fatigue >= 1
+    stats:set(CharacterStat.ENDURANCE, endurance)
+    stats:set(CharacterStat.FATIGUE, fatigue)
+    check(lowered, "removing endurance lowers it")
+    check(raised, "adding fatigue raises it")
+    local katanaStyle = SF.getStyle("sf_dev_katana")
+    check(katanaStyle ~= nil and katanaStyle.attacks ~= nil and katanaStyle.attacks.heavy ~= nil,
+        "the dev katana style has a chain and a heavy move")
+    check(type(SF.getNextMove(player)) == "string", "the next move reads (" .. tostring(SF.getNextMove(player)) .. ")")
 
     -- The real player's loadout, with a ring worn at its location.
     local ring = inventory:AddItem("Base.Ring_Right_RingFinger_Gold")

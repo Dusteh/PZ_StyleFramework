@@ -29,6 +29,13 @@
 --       known = function(character) return true end, -- optional; false keeps the style out (learning, mastery)
 --       onActivate = function(character, slot, item, loadout) end,
 --       onDeactivate = function(character, slot) end,
+--       attacks = {                    -- optional, main hand or both hands only (the hand that attacks); see
+--           combo = { "cut1", "cut2", "cut3" }, -- SF_Attacks.lua. The moves a run of swings goes through
+--           window = 1.0,              -- seconds after a swing ends that the next one continues the chain
+--           heavy = { move = "heavy", endurance = 0.08, fatigue = 0.004 }, -- with heavy attacks on (Caps Lock):
+--                                      -- the move, and what it costs (endurance and fatigue, 0-1)
+--           onSwing = function(character, slot, move, weapon) end, -- optional, after each counted swing
+--       },
 --   }
 --
 -- Fields the framework doesn't know yet (actions, resources, learn, ...) are kept on the style untouched.
@@ -44,6 +51,8 @@
 --   SFPrimaryStyle     the main-hand style's id, "" with none
 --   SFSecondaryStyle   the off-hand style's id, "" with none
 --   SFBothStyle        the both-hands style's id, "" with none
+--   SFMove             the move the attacking hand's style plays on its next (or current) swing, "" with none
+--   SFHeavy            true while heavy attacks are on
 --
 -- Player picks and disabled styles persist in the player's modData under "StyleFramework".
 local Loadout = require "StyleFramework/SF_Loadout"
@@ -57,6 +66,7 @@ SF.trace = SF.trace or false
 SF.SLOTS = { "primary", "secondary", "both" }
 SF.VARIABLES = {
     active = "SFActive", primary = "SFPrimaryStyle", secondary = "SFSecondaryStyle", both = "SFBothStyle",
+    move = "SFMove", heavy = "SFHeavy",
 }
 
 local SLOT_SET = { primary = true, secondary = true, both = true }
@@ -106,6 +116,54 @@ local function checkItems(items)
     for i, key in ipairs(items) do
         if type(key) ~= "string" or (key ~= "empty" and not key:find("^[^%.%s]+%.[^%.%s]+$")) then
             return "items[" .. i .. "] must be a full type (\"Module.Type\") or \"empty\", not " .. tostring(key)
+        end
+    end
+    return nil
+end
+
+-- Validation of a style's attacks: nil, or a message naming what's wrong.
+local MOVE_PATTERN = "^[%w_]+$"
+local function checkAttacks(attacks, slot)
+    if attacks == nil then
+        return nil
+    end
+    if type(attacks) ~= "table" then
+        return "attacks must be a table"
+    end
+    if slot == "secondary" then
+        return "attacks are for the attacking hand: slot \"primary\" or \"both\""
+    end
+    for field in pairs(attacks) do
+        if field ~= "combo" and field ~= "window" and field ~= "heavy" and field ~= "onSwing" then
+            return "attacks has an unknown field '" .. tostring(field) .. "'"
+        end
+    end
+    if type(attacks.combo) ~= "table" or #attacks.combo == 0 then
+        return "attacks.combo must be a non-empty list of move names"
+    end
+    for i, move in ipairs(attacks.combo) do
+        if type(move) ~= "string" or not move:find(MOVE_PATTERN) then
+            return "attacks.combo[" .. i .. "] must be a move name (letters, digits, _)"
+        end
+    end
+    if attacks.window ~= nil and (type(attacks.window) ~= "number" or attacks.window < 0) then
+        return "attacks.window must be a number of seconds"
+    end
+    if attacks.onSwing ~= nil and type(attacks.onSwing) ~= "function" then
+        return "attacks.onSwing must be a function"
+    end
+    local heavy = attacks.heavy
+    if heavy ~= nil then
+        if type(heavy) ~= "table" or type(heavy.move) ~= "string" or not heavy.move:find(MOVE_PATTERN) then
+            return "attacks.heavy must be { move = name, endurance = n, fatigue = n }"
+        end
+        for field, value in pairs(heavy) do
+            if field ~= "move" and field ~= "endurance" and field ~= "fatigue" then
+                return "attacks.heavy has an unknown field '" .. tostring(field) .. "'"
+            end
+            if field ~= "move" and (type(value) ~= "number" or value < 0 or value > 1) then
+                return "attacks.heavy." .. field .. " must be a number from 0 to 1"
+            end
         end
     end
     return nil
@@ -188,6 +246,10 @@ function SF.registerStyle(definition)
             "(or \"empty\")", 2)
     end
     local problem = checkItems(definition.items)
+    if problem then
+        error("StyleFramework.registerStyle(" .. id .. "): " .. problem, 2)
+    end
+    problem = checkAttacks(definition.attacks, definition.slot)
     if problem then
         error("StyleFramework.registerStyle(" .. id .. "): " .. problem, 2)
     end
@@ -448,7 +510,8 @@ local function stateOf(character)
     return state
 end
 
--- The active style in a slot for a local player, or nil. Other players' styles come with the multiplayer relay.
+-- The active style in a slot for a local player, or nil. Other players' styles reach this client only as animation
+-- variables, through the multiplayer relay (SF_Relay.lua).
 function SF.getActiveStyle(character, slot)
     local state = isLocal(character) and players[character:getPlayerNum()]
     local id = state and state.active[slot]
@@ -727,6 +790,12 @@ end
 -- Initial values for the variables, so AnimSet conditions never read an unset one.
 function SF.initVariables(character)
     setVariables(character, {})
+    character:setVariable(SF.VARIABLES.move, "")
+    character:setVariable(SF.VARIABLES.heavy, false)
 end
+
+-- For the framework's own modules (SF_Attacks.lua): call a style's function the way the selector does. Not part of
+-- the public API.
+SF._callStyle = call
 
 return SF

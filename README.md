@@ -94,7 +94,10 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `client/StyleFramework/SF_Selector.lua` | Keeps each local player's slots current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
 | `client/StyleFramework/SF_StylePage.lua` | The Styles page: everything the player carries that can be held, each with its grips and the styles they know for it, with Enable / Disable. Built only on the public API. |
 | `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, and opens it with the Open Styles key. |
-| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default. |
+| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default, and the Heavy attacks on/off key, Caps Lock by default. |
+| `shared/StyleFramework/SF_Attacks.lua` | [Attacks](#attacks): the combo chain, heavy attacks and their costs, keeping `SFMove` current. |
+| `shared/StyleFramework/SF_Relay.lua`, `client/StyleFramework/SF_RelayClient.lua`, `server/StyleFramework/SF_RelayServer.lua` | The [multiplayer relay](#multiplayer-relay): other players' styles and moves. |
+| `client/StyleFramework/SF_AttackInput.lua` | Wires attacks to the game: every player update, the game's swing events, and the Heavy attacks key. |
 | `shared/Translate/EN/UI.json` | The window's text. |
 
 ### Registering a style
@@ -156,12 +159,13 @@ layers still to come.
 ### Selection
 
 For each local player and live slot, the candidates are the slot's styles that the player hasn't disabled, that are
-`known`, and that fit (the slot's item is in `items`, then `match` and `matches`). The player's pick for the item in that slot wins (`SF.choose`);
-with none, the highest priority, then the earliest registered. A slot with no candidate has no style, and the game's
-own behavior runs for it. On a change, every outgoing style's `onDeactivate` runs first (so `both` giving way is
-cleared before the single hands take over, and the other way round), then the variables change, then every
-incoming style's `onActivate`, then the `onStyleChanged` listeners, once per slot that changed. A style function
-that errors is reported once and counts as "no", so one broken style can't stop the others.
+`known`, and that fit (the slot's item is in `items`, then `match` and `matches`). The player's pick for the item in
+that slot wins (`SF.choose`); with none, the highest priority, then the earliest registered. A slot with no
+candidate has no style, and the game's own behavior runs for it. On a change, every outgoing style's `onDeactivate`
+runs first (so `both` giving way is cleared before the single hands take over, and the other way round), then the
+variables change, then every incoming style's `onActivate`, then the `onStyleChanged` listeners, once per slot that
+changed. A style function that errors is reported once and counts as "no", so one broken style can't stop the
+others.
 
 Picks and disabled styles persist in the player's modData (`StyleFramework`: `picks[slot][fullType or "empty"]`
 and `disabled`). Picks of styles not loaded right now are kept, so removing a mod for a while doesn't lose them.
@@ -240,23 +244,96 @@ The framework owns these, and only it sets them. Styles' AnimSets read them.
 | `SFSecondaryStyle` | the off-hand style's id, `""` with none |
 | `SFBothStyle` | the both-hands style's id, `""` with none |
 
-The actions layer will add per-slot variables for moves, blocking and casting.
+| `SFMove` | the move the attacking hand's style plays on its next (or current) swing, `""` with none (see [Attacks](#attacks)) |
+| `SFHeavy` | true while heavy attacks are on |
 
-### Still to design: actions
+## Attacks
+
+A style can take over the look of the game's own melee attack. The game still does the attack: aim (right mouse),
+click (left mouse), and its own hit, damage, reach and hit reactions. The style adds a **combo chain** and a
+**heavy attack**, each move with its own animation.
 
 ```lua
-StyleFramework.registerAction("awk_fire_staff", {
-    id = "fireball", input = "attack", anim = "AWK_CastForward",
-    cost = { awk_mana = 15 }, cooldown = 2.0,
-    perform = function(player, target) end,
-})
+attacks = {
+    combo = { "cut1", "cut2", "cut3" },   -- the moves a run of swings goes through
+    window = 1.0,                          -- seconds after a swing ends that the next one continues the chain
+    heavy = { move = "heavy", endurance = 0.08, fatigue = 0.004 }, -- with heavy attacks on; its cost (0-1)
+    onSwing = function(character, slot, move, weapon) end,         -- optional, after each counted swing
+},
 ```
+
+- **The attacking hand** is both hands when that slot is live, else the main hand; an off-hand style can't have
+  attacks.
+- **The chain:** each swing moves to the next move, then back to the first. Holding the attack button keeps
+  swinging, so it runs through the chain too. The chain starts over when the player stops aiming, or doesn't swing
+  again within `window` seconds of the last swing ending.
+- **Heavy attacks** are turned on and off with the **Heavy attacks on/off** key (Options > Mods > Style
+  Framework; Caps Lock by default, which nothing in the game uses). While on, every swing is the style's heavy move,
+  costs its `endurance` (stamina) and adds its `fatigue` (tiredness), and starts the chain over. The game can't read
+  the keyboard's Caps Lock light, so the framework keeps its own state, flipped by each press and shown as a note
+  above the character; it starts off each session.
+- **Floor attacks and shoves stay the game's own.** They aren't counted in the chain and cost nothing. A style's
+  nodes need `AimFloorAnim` false, as the game's own swing nodes do, so the game's floor animations play. (The
+  game's Manual floor attack key, Left Alt, always makes the swing a floor attack, which is why heavy attacks have
+  their own key.)
+- **How the animation follows:** while the player aims, `SFMove` holds the move the next swing will play. It only
+  changes between swings, never during one, so a playing swing keeps its animation. A style ships AnimSet nodes
+  that need its slot variable (`SFBothStyle` or `SFPrimaryStyle`) and `SFMove`, at a higher priority than the
+  game's own. A node is the style's own, complete node (as Photon Sword Forms' are): it names a clip, the game's
+  or the mod's own, and carries the game's attack events, so the game's hit check, sounds and melee delay run on
+  it. `AimFloorAnim` false leaves floor attacks to the game. The game's swing nodes are all priority 4.
+
+```xml
+<animNode>
+	<m_Name>MyModKatanaCut1</m_Name>
+	<m_Priority>10</m_Priority>
+	<m_AnimName>MyMod_Katana_Cut1</m_AnimName>
+	<m_Looped>false</m_Looped>
+	<m_SpeedScale>CombatSpeed</m_SpeedScale>
+	<m_Conditions><m_Name>SFBothStyle</m_Name><m_Type>STRING</m_Type><m_Value>mymod_katana</m_Value></m_Conditions>
+	<m_Conditions><m_Name>SFMove</m_Name><m_Type>STRING</m_Type><m_Value>cut1</m_Value></m_Conditions>
+	<m_Conditions><m_Name>AimFloorAnim</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>
+	<m_Events><m_EventName>AttackAnim</m_EventName><m_Time>Start</m_Time><m_ParameterValue>TRUE</m_ParameterValue></m_Events>
+	<m_Events><m_EventName>PlaySwingSound</m_EventName><m_Time>Start</m_Time><m_ParameterValue /></m_Events>
+	<m_Events><m_EventName>PlayerVoiceSound</m_EventName><m_Time>Start</m_Time><m_ParameterValue>MeleeAttack</m_ParameterValue></m_Events>
+	<m_Events><m_EventName>BlockMovement</m_EventName><m_TimePc>0.1</m_TimePc><m_ParameterValue>TRUE</m_ParameterValue></m_Events>
+	<m_Events><m_EventName>AttackCollisionCheck</m_EventName><m_TimePc>0.25</m_TimePc><m_ParameterValue>MeleeSwing</m_ParameterValue></m_Events>
+	<m_Events><m_EventName>BlockMovement</m_EventName><m_Time>End</m_Time><m_ParameterValue>FALSE</m_ParameterValue></m_Events>
+	<m_Events><m_EventName>AttackAnim</m_EventName><m_Time>End</m_Time><m_ParameterValue>FALSE</m_ParameterValue></m_Events>
+	<m_Events><m_EventName>SetMeleeDelay</m_EventName><m_Time>End</m_Time><m_ParameterValue>12</m_ParameterValue></m_Events>
+</animNode>
+```
+
+  `AttackCollisionCheck` is when the hit lands, as a fraction of the clip; match it to the clip. The dev katana's
+  nodes (`dev/AnimSets`) are full examples. Don't extend the game's nodes with `x_extends`: from a mod the game
+  looks for the parent next to the mod's file, and a mod's `media/fileGuidTable.xml` replaces the game's own table
+  (and loads after the animations), so neither path nor GUID reaches the game's node.
+  Nodes **reference** clips by name; they never copy the game's or another mod's nodes or clips.
+- Calls: `SF.getAttackStyle(character)` (the attacking style and slot), `SF.getNextMove(character)`,
+  `SF.isHeavyMode(character)`, `SF.setHeavyMode(character, on)`.
+- Still to come: actions that aren't swings (stances, special techniques, spells), blocking, and dodging.
 
 ### Limits for now
 
-- Only local players get styles. Remote players and NPCs need the multiplayer relay (step 4), since animation
-  variables aren't synced.
-- The dev kit doesn't play a clip yet: proving AnimSets keyed on the slot variables comes with the actions layer.
+- Styles are chosen only for local players. In multiplayer, other players' styles and moves reach every client
+  through the [relay](#multiplayer-relay), so their animations show; NPCs get no style.
+- The relay is **prepared for multiplayer but untested** in a real multiplayer game.
+
+## Multiplayer relay
+
+The game doesn't sync animation variables, so the framework does. Every feature ships with its relay, tested
+offline with the network stubbed.
+
+- Each client sends its local players' state when it changes: the style in each slot, `SFMove` and `SFHeavy`
+  (`sendClientCommand`, module `StyleFramework`, command `state`). Single player sends nothing.
+- The server (`server/StyleFramework/SF_RelayServer.lua`) checks the state's shape (ids of letters, digits, `_`
+  `.` `-`, at most 64 characters), stamps it with the sending player's own online id (never one named in the
+  message), keeps the latest per player, and passes it to every client.
+- Every other client sets it on that player (`getPlayerByOnlineID`), and sets it again every 30 ticks, since
+  players stream in and characters are rebuilt. A client never overwrites its own local players.
+- A joining client says `hello`, and the server answers it alone with every state it holds.
+- Ids aren't looked up on the server: it may not have every client's styles (a client-only mod, the dev kit).
+- Costs (endurance, fatigue) apply to the local player on its own client, where the game keeps those stats.
 
 ## Known risks
 
@@ -264,7 +341,7 @@ StyleFramework.registerAction("awk_fire_staff", {
   while a style is active, and leave vanilla combat untouched otherwise.
 - AnimSets from several mods all load into the same states. A shared variable namespace and condition rules have
   to keep a style's nodes from outranking each other or vanilla's.
-- Multiplayer: the server approves an action and relays it so other players see it. Until that's tested, it's
+- Multiplayer: the relay is built and tested offline, not in a real multiplayer game. Until it is, it's
   "Prepared for multiplayer but untested."
 
 ## Photon Sword patch (planned)
@@ -275,8 +352,9 @@ lets a lit photon sword have fighting styles without Senator's mods. Photon Swor
 Senator's mods, stays in `photon_sword` unchanged.
 
 The two are **incompatible**: each takes over the same sword, so a player runs one or the other. The patch's
-`mod.info` says so with `incompatible=\PhotonSwordForms` (the game's `ChooseGameInfo` reads the field; what the
-mod menu does with it is to be checked in game). Its Workshop page and Photon Sword Forms' page both name the other as incompatible.
+`mod.info` says so with `incompatible=\PhotonSwordForms` (the game's `ChooseGameInfo` reads the field; what the mod
+menu does with it is to be checked in game). Its Workshop page and Photon Sword Forms' page both name the other as
+incompatible.
 
 ## Plan
 
@@ -285,9 +363,14 @@ mod menu does with it is to be checked in game). Its Workshop page and Photon Sw
    persistence, and the variable set.~~ Tested in game. The dev kit's clip moves to step 4.
 3. ~~The style window: known styles, plus enable/disable and choice.~~ Tested in game. Gamepad navigation still to
    do.
-   - ~~Hand slots: main hand, off hand and both hands, each with its own style and per-item picks.~~ Written and
-     tested offline; to test in game.
-4. Actions: input routing, timing, cooldowns, resources, and the multiplayer relay.
+   - ~~Hand slots: main hand, off hand and both hands, each with its own style and per-item picks.~~ Tested in
+     game, with explicit acceptance lists and the item-first Styles tab.
+4. Actions:
+   - ~~Attacks: a combo chain and heavy attacks on the game's own swing (`SFMove`), with the dev katana.~~ Works
+     in game: three cuts in a chain, and the heavy swing with heavy attacks on.
+   - ~~The multiplayer relay for styles and moves.~~ Tested offline; untested in real multiplayer.
+   - Then: actions that aren't swings (stances, techniques, spells), blocking, dodging, cooldowns and resources,
+     each with its relay.
 5. Progression (learning, mastery) as opt-in features.
 6. Prove the API with Awakened's first school, and fix anything in the framework it shows to be missing.
 7. The Photon Sword patch.
@@ -312,9 +395,9 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (150 checks: the loadout and slots, matching, validation, acceptance lists,
-  selection and picks, the catalogue, and a smoke test of the Styles page against stubbed UI classes, which shows
-  its code runs but not that it looks right), and `luac5.1 -p` on changed Lua.
+- Offline: `lua5.1 tests/offline.lua` (194 checks: the loadout and slots, matching, validation, acceptance lists,
+  selection and picks, attacks, the relay, the catalogue, and a smoke test of the Styles page against stubbed UI
+  classes, which shows its code runs but not that it looks right), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
   - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's
@@ -331,6 +414,11 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
     - The sword styles list the katana and machete themselves. A block written as if from another mod adds the
       simple, scrap and plain swords to them with `SF.acceptItems`, and adds the nightstick to `sf_dev_baton`
       before that style registers. The baton style also lists an item that doesn't exist, so the log shows the warning.
+  - `sf_dev_katana` (a katana in both hands, priority 2) has attacks: a three-cut chain and a heavy cut. Its moves
+    are the AnimSet nodes in `dev/AnimSets/player/melee/2handed`, which extend the game's two-handed swing and name
+    the game's bat and sledgehammer clips as stand-ins; `./deploy.sh` copies them in, `--release` leaves them out.
+    Each counted swing prints `swing: <move>`. `SFDevKit.attacks()` prints the attacking style, the next move,
+    heavy mode, endurance and fatigue.
   - `SFDevKit.give()` adds a katana, a nightstick and a flashlight. `SFDevKit.status()` prints each slot: what it
     holds, its candidates, its pick and its active style. `SFDevKit.choose("primary", "sf_dev_blade_main_alt")`
     picks a style for what the main hand holds. `SFDevKit.toggle(id)` and `SFDevKit.trace()` round it out.
