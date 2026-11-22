@@ -8,6 +8,12 @@
 --   offHanded            an item of its own in the off hand (a torch, a second weapon; with nothing in the main
 --                        hand too)
 --   emptyHanded          nothing in either hand
+--   slots                the hand slots styles belong to, each { live = bool, item = item or nil }:
+--                          both        live when one item fills both hands, or both hands are empty
+--                          primary     the main hand; live otherwise (holding an item, or empty)
+--                          secondary   the off hand; live otherwise (holding an item, or empty)
+--                        Either both is live, or primary and secondary are. A live slot with item nil is an
+--                        empty hand (or two).
 --   worn                 { ["base:right_ringfinger"] = item, ... }: worn items by body location id
 --   aiming, sneaking, inVehicle
 --   signature            a string that changes whenever any of the above does
@@ -34,6 +40,12 @@ function Loadout.take(character)
         aiming = character:isAiming() == true,
         sneaking = character:isSneaking() == true,
         inVehicle = character:getVehicle() ~= nil,
+    }
+    local bothLive = loadout.twoHanded or loadout.emptyHanded
+    loadout.slots = {
+        both = { live = bothLive, item = loadout.twoHanded and primary or nil },
+        primary = { live = not bothLive, item = not bothLive and primary or nil },
+        secondary = { live = not bothLive, item = not bothLive and secondary or nil },
     }
     -- The signature lists worn items in the game's own order, which is stable while nothing changes.
     local parts = { itemKey(primary), itemKey(secondary) }

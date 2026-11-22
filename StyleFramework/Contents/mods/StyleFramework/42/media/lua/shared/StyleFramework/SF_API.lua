@@ -2,51 +2,70 @@
 --
 --   local SF = require "StyleFramework/SF_API"
 --
--- A style is registered once, when its mod's Lua loads:
+-- Hand slots. Everything a character holds is in one of three slots (SF_Loadout.lua):
+--   "both"        one item in both hands, or both hands empty
+--   "primary"     the main hand, when both isn't in use (an item, or empty)
+--   "secondary"   the off hand, when both isn't in use (an item, or empty)
+-- Either both is live, or primary and secondary are. Each live slot has its own active style, so a main-hand style
+-- and an off-hand style run at the same time.
+--
+-- A style belongs to one slot, and is registered once, when its mod's Lua loads:
 --
 --   SF.registerStyle{
 --       id = "mymod_staff",            -- unique; prefix it with your mod's
+--       slot = "both",                 -- "primary", "secondary" or "both"
+--       items = { "Base.Spear", "Base.SpearCrafted" }, -- required: the acceptance filter, the items the style is
+--                                      -- for, in its slot: full types, or "empty" for an empty hand. Explicit on
+--                                      -- purpose: what's accepted is exactly what's listed, and other mods add their
+--                                      -- items with SF.acceptItems. There are no catch-all styles: an item no style
+--                                      -- accepts gets the game's default behavior
+--       match = { aiming = true },     -- optional: more conditions on the whole loadout (worn items, the other
+--                                      -- hand, aiming...), see SF_Match.lua
+--       matches = function(character, loadout, item) return true end, -- optional; with match, both must hold
 --       name = "UI_MyMod_Style_Staff", -- translation key (or plain text)
---       group = "UI_MyMod_Group",      -- heading in the style window
---       match = { primary = { categories = { "base:longblade" } }, twoHanded = true }, -- see SF_Match.lua
---       matches = function(character, loadout) return true end, -- optional; with match, both must hold
---       priority = 0,                  -- the default pick among fitting styles; higher wins
+--       group = "UI_MyMod_Group",      -- optional label shown with the name
+--       description = "UI_MyMod_Style_Staff_Desc", -- optional; shown in the style window
+--       priority = 0,                  -- the default among the slot's fitting styles; higher wins
 --       known = function(character) return true end, -- optional; false keeps the style out (learning, mastery)
---       onActivate = function(character, loadout) end,
---       onDeactivate = function(character) end,
+--       onActivate = function(character, slot, item, loadout) end,
+--       onDeactivate = function(character, slot) end,
 --   }
 --
 -- Fields the framework doesn't know yet (actions, resources, learn, ...) are kept on the style untouched.
 --
--- Selection: for each local player, whenever the loadout changes, the styles that are registered, known, enabled
--- and fit the loadout are the candidates. The player's most recent choice among them wins (SF.choose); with none,
--- the highest priority, then the earliest registered. With no candidate, no style is active and the game's own
--- combat runs.
+-- Selection, per local player and live slot, whenever the loadout changes: the candidates are the slot's styles
+-- that are enabled, known and fit (the slot's item is accepted, then match and matches). The player's pick for
+-- the item in that slot wins (SF.choose: "katana in the main hand uses this style"); with none, the highest
+-- priority, then the earliest registered. With no candidate the slot has no style, and the game's own behavior
+-- runs for it.
 --
 -- Animation variables the framework owns (styles' AnimSets read them; only the framework sets them):
---   SFActive   true while any style is active
---   SFStyle    the active style's id, "" with none
--- Reserved for the actions layer, false until then: SFMove (""), SFHolding, SFBlocking, SFCasting.
+--   SFActive           true while any slot has a style
+--   SFPrimaryStyle     the main-hand style's id, "" with none
+--   SFSecondaryStyle   the off-hand style's id, "" with none
+--   SFBothStyle        the both-hands style's id, "" with none
 --
--- Player choices persist in the player's modData under "StyleFramework".
+-- Player picks and disabled styles persist in the player's modData under "StyleFramework".
 local Loadout = require "StyleFramework/SF_Loadout"
 local Match = require "StyleFramework/SF_Match"
 
 local SF = StyleFramework or {}
 StyleFramework = SF
 
-SF.VERSION = 1
+SF.VERSION = 2
 SF.trace = SF.trace or false
+SF.SLOTS = { "primary", "secondary", "both" }
+SF.VARIABLES = {
+    active = "SFActive", primary = "SFPrimaryStyle", secondary = "SFSecondaryStyle", both = "SFBothStyle",
+}
 
+local SLOT_SET = { primary = true, secondary = true, both = true }
 local styles = {}       -- id -> style
 local order = {}        -- ids, in registration order
 local listeners = {}    -- onStyleChanged functions
-local players = {}      -- playerNum -> { active = id or nil, signature = string, dirty = bool }
+local players = {}      -- playerNum -> { active = { slot = id }, signature = string, dirty = bool }
 
 local MODDATA = "StyleFramework"
-local RECENT_LIMIT = 32
-SF.VARIABLES = { active = "SFActive", style = "SFStyle" }
-SF.RESERVED_VARIABLES = { move = "SFMove", holding = "SFHolding", blocking = "SFBlocking", casting = "SFCasting" }
 
 local function trace(message)
     if SF.trace then
@@ -70,7 +89,77 @@ local function call(style, phase, fn, ...)
     return result
 end
 
+-- The key a pick is stored under: the item's full type, or "empty" for an empty hand.
+function SF.itemKey(item)
+    return item and item:getFullType() or "empty"
+end
+
 -- Registry ----------------------------------------------------------------------------------------------------
+
+local pending = {}  -- style id -> item keys accepted before the style registered
+
+-- Validation of an acceptance list: nil, or a message naming what's wrong.
+local function checkItems(items)
+    if type(items) ~= "table" or #items == 0 then
+        return "items must be a non-empty list of full types (\"Base.Katana\") or \"empty\""
+    end
+    for i, key in ipairs(items) do
+        if type(key) ~= "string" or (key ~= "empty" and not key:find("^[^%.%s]+%.[^%.%s]+$")) then
+            return "items[" .. i .. "] must be a full type (\"Module.Type\") or \"empty\", not " .. tostring(key)
+        end
+    end
+    return nil
+end
+
+-- A type no item script has is warned about once (a typo, or a mod that isn't loaded); it's kept, and matches
+-- nothing until the item exists. Styles register while Lua loads, maybe before the item scripts, so the check
+-- waits for the game to start.
+local checkedTypes, uncheckedTypes, scriptsReady = {}, {}, false
+local function checkType(key)
+    if checkedTypes[key] then
+        return
+    end
+    checkedTypes[key] = true
+    local ok, script = pcall(function() return getScriptManager():FindItem(key) end)
+    if ok and script == nil then
+        print("[StyleFramework] no item " .. key .. " (a typo, or its mod isn't loaded); styles accepting it " ..
+            "match nothing for it")
+    end
+end
+local function warnIfUnknown(key)
+    if key == "empty" then
+        return
+    end
+    if scriptsReady then
+        checkType(key)
+    else
+        uncheckedTypes[#uncheckedTypes + 1] = key
+    end
+end
+if Events and Events.OnGameStart then
+    Events.OnGameStart.Add(function()
+        scriptsReady = getScriptManager ~= nil
+        if scriptsReady then
+            for _, key in ipairs(uncheckedTypes) do
+                checkType(key)
+            end
+        end
+        uncheckedTypes = {}
+    end)
+end
+
+local function addAccepted(style, items)
+    for _, key in ipairs(items) do
+        style.accepts[key] = true
+        warnIfUnknown(key)
+    end
+end
+
+local function markAllDirty()
+    for _, state in pairs(players) do
+        state.dirty = true
+    end
+end
 
 function SF.registerStyle(definition)
     if type(definition) ~= "table" then
@@ -83,8 +172,8 @@ function SF.registerStyle(definition)
     if styles[id] then
         error("StyleFramework.registerStyle: a style '" .. id .. "' is already registered", 2)
     end
-    if definition.match == nil and definition.matches == nil then
-        error("StyleFramework.registerStyle(" .. id .. "): needs match, matches, or both", 2)
+    if not SLOT_SET[definition.slot] then
+        error("StyleFramework.registerStyle(" .. id .. "): slot must be \"primary\", \"secondary\" or \"both\"", 2)
     end
     for _, field in ipairs({ "matches", "known", "onActivate", "onDeactivate" }) do
         if definition[field] ~= nil and type(definition[field]) ~= "function" then
@@ -94,9 +183,16 @@ function SF.registerStyle(definition)
     if definition.priority ~= nil and type(definition.priority) ~= "number" then
         error("StyleFramework.registerStyle(" .. id .. "): priority must be a number", 2)
     end
+    if definition.item ~= nil then
+        error("StyleFramework.registerStyle(" .. id .. "): `item` is replaced by `items`, a list of full types " ..
+            "(or \"empty\")", 2)
+    end
+    local problem = checkItems(definition.items)
+    if problem then
+        error("StyleFramework.registerStyle(" .. id .. "): " .. problem, 2)
+    end
     local compiled
     if definition.match ~= nil then
-        local problem
         compiled, problem = Match.compile(definition.match)
         if not compiled then
             error("StyleFramework.registerStyle(" .. id .. "): " .. problem, 2)
@@ -110,13 +206,19 @@ function SF.registerStyle(definition)
     style.priority = style.priority or 0
     style.index = #order + 1
     style.compiledMatch = compiled
+    style.items = nil
+    style.accepts = {}
     styles[id] = style
     order[#order + 1] = id
-    -- A style registered after players exist (a mod loading late) gets a chance at them.
-    for _, state in pairs(players) do
-        state.dirty = true
+    addAccepted(style, definition.items)
+    -- Items other mods accepted for this style before it registered.
+    if pending[id] then
+        addAccepted(style, pending[id])
+        pending[id] = nil
     end
-    trace("registered " .. id)
+    -- A style registered after players exist (a mod loading late) gets a chance at them.
+    markAllDirty()
+    trace("registered " .. id .. " (" .. style.slot .. ")")
     return style
 end
 
@@ -124,11 +226,56 @@ function SF.getStyle(id)
     return styles[id]
 end
 
--- All styles, in registration order.
-function SF.getStyles()
+-- acceptItems(id, items): adds items (full types, or "empty") to a style's acceptance filter, so the style fits
+-- them and the style window lists it under them. For mods that add items to another mod's style: "my new sword uses
+-- Kenjutsu". It works before the style registers (the items wait for it), so load order doesn't matter.
+function SF.acceptItems(id, items)
+    if type(id) ~= "string" or id == "" then
+        error("StyleFramework.acceptItems: expected a style id", 2)
+    end
+    local problem = checkItems(items)
+    if problem then
+        error("StyleFramework.acceptItems(" .. id .. "): " .. problem, 2)
+    end
+    local style = styles[id]
+    if style then
+        addAccepted(style, items)
+        markAllDirty()
+    else
+        local waiting = pending[id] or {}
+        for _, key in ipairs(items) do
+            waiting[#waiting + 1] = key
+        end
+        pending[id] = waiting
+    end
+    trace("accepted " .. table.concat(items, ", ") .. " for " .. id)
+end
+
+-- getAcceptedItems(id): the style's acceptance filter, sorted; empty for an unknown style.
+function SF.getAcceptedItems(id)
     local list = {}
-    for i, id in ipairs(order) do
-        list[i] = styles[id]
+    local style = styles[id]
+    for key in pairs(style and style.accepts or {}) do
+        list[#list + 1] = key
+    end
+    table.sort(list)
+    return list
+end
+
+-- accepts(id, item): whether the style accepts the item (an item, a full type, or nil / "empty" for an empty hand).
+function SF.accepts(id, item)
+    local style = styles[id]
+    local key = type(item) == "string" and item or SF.itemKey(item)
+    return style ~= nil and style.accepts[key] == true
+end
+
+-- All styles, in registration order; with a slot, just that slot's.
+function SF.getStyles(slot)
+    local list = {}
+    for _, id in ipairs(order) do
+        if not slot or styles[id].slot == slot then
+            list[#list + 1] = styles[id]
+        end
     end
     return list
 end
@@ -142,9 +289,18 @@ local function choices(character)
         mine = {}
         data[MODDATA] = mine
     end
-    mine.version = mine.version or 1
-    if type(mine.recent) ~= "table" then
-        mine.recent = {}
+    -- Version 1 kept one list of recent choices for all styles; picks are per slot and item since version 2.
+    if mine.version ~= 2 then
+        mine.version = 2
+        mine.recent = nil
+    end
+    if type(mine.picks) ~= "table" then
+        mine.picks = {}
+    end
+    for slot in pairs(SLOT_SET) do
+        if type(mine.picks[slot]) ~= "table" then
+            mine.picks[slot] = {}
+        end
     end
     if type(mine.disabled) ~= "table" then
         mine.disabled = {}
@@ -161,49 +317,91 @@ function SF.setEnabled(character, id, enabled)
     SF.refresh(character)
 end
 
--- choose: makes id the player's pick whenever it fits. Ids of styles not loaded right now are kept, so removing a
--- mod for a while doesn't lose the choice.
-function SF.choose(character, id)
-    if not styles[id] then
+-- The item key a pick is for: an explicit key (a full type, or "empty"), an item, or what the slot holds now.
+local function keyFor(character, slot, item)
+    if type(item) == "string" then
+        return item
+    end
+    if item ~= nil then
+        return SF.itemKey(item)
+    end
+    local held = Loadout.take(character).slots[slot]
+    if not held.live then
+        return nil
+    end
+    return SF.itemKey(held.item)
+end
+
+-- choose: makes id the player's pick for an item in its slot, so it wins whenever it fits that item there. `item`
+-- is an item, a full type ("Base.Katana") or "empty"; omitted, what the slot holds now. Picks of styles not loaded
+-- right now are kept, so removing a mod for a while doesn't lose them.
+function SF.choose(character, slot, id, item)
+    local style = styles[id]
+    if not style then
         error("StyleFramework.choose: no style '" .. tostring(id) .. "'", 2)
     end
-    local recent = choices(character).recent
-    for i = #recent, 1, -1 do
-        if recent[i] == id then
-            table.remove(recent, i)
-        end
+    if style.slot ~= slot then
+        error("StyleFramework.choose: style '" .. id .. "' is for the " .. style.slot .. " slot, not " ..
+            tostring(slot), 2)
     end
-    table.insert(recent, 1, id)
-    while #recent > RECENT_LIMIT do
-        table.remove(recent)
+    local key = keyFor(character, slot, item)
+    if not key then
+        error("StyleFramework.choose: the " .. slot .. " slot isn't in use; name the item", 2)
+    end
+    choices(character).picks[slot][key] = id
+    SF.refresh(character)
+end
+
+-- forget: drops the pick for an item in a slot (same `item` as choose), so priority picks again.
+function SF.forget(character, slot, item)
+    local key = keyFor(character, slot, item)
+    if key then
+        choices(character).picks[slot][key] = nil
     end
     SF.refresh(character)
 end
 
+-- getPick: the id picked for an item in a slot (same `item` as choose), or nil.
+function SF.getPick(character, slot, item)
+    local key = keyFor(character, slot, item)
+    return key and choices(character).picks[slot][key] or nil
+end
+
 -- Selection ---------------------------------------------------------------------------------------------------
 
-local function fits(style, character, loadout)
-    if style.known and not call(style, "known", style.known, character) then
+local function knownBy(style, character)
+    return not style.known or call(style, "known", style.known, character) and true or false
+end
+
+-- Whether the style fits its slot in this loadout (live, item, match, matches), whatever the player knows or has
+-- disabled.
+local function fitsSlot(style, character, loadout)
+    local held = loadout.slots[style.slot]
+    if not held.live then
+        return false
+    end
+    if not style.accepts[SF.itemKey(held.item)] then
         return false
     end
     if style.compiledMatch and not call(style, "match", style.compiledMatch, character, loadout) then
         return false
     end
-    if style.matches and not call(style, "matches", style.matches, character, loadout) then
+    if style.matches and not call(style, "matches", style.matches, character, loadout, held.item) then
         return false
     end
     return true
 end
 
--- getCandidates: the styles that could be active with this loadout (all enabled, known and fitting ones), best
--- first by priority then registration. The selector's pick is SF.pick.
-function SF.getCandidates(character, loadout)
+-- getCandidates: the slot's styles that could be active with this loadout (enabled, known and fitting), best first
+-- by priority then registration. The selector's pick is SF.pick.
+function SF.getCandidates(character, slot, loadout)
     loadout = loadout or Loadout.take(character)
     local mine = choices(character)
     local list = {}
     for _, id in ipairs(order) do
         local style = styles[id]
-        if not mine.disabled[id] and fits(style, character, loadout) then
+        if style.slot == slot and not mine.disabled[id] and knownBy(style, character) and
+            fitsSlot(style, character, loadout) then
             list[#list + 1] = style
         end
     end
@@ -216,18 +414,13 @@ function SF.getCandidates(character, loadout)
     return list
 end
 
-function SF.pick(character, loadout)
-    local candidates = SF.getCandidates(character, loadout)
-    if #candidates == 0 then
-        return nil
-    end
-    local byId = {}
+function SF.pick(character, slot, loadout)
+    loadout = loadout or Loadout.take(character)
+    local candidates = SF.getCandidates(character, slot, loadout)
+    local picked = choices(character).picks[slot][SF.itemKey(loadout.slots[slot].item)]
     for _, style in ipairs(candidates) do
-        byId[style.id] = style
-    end
-    for _, id in ipairs(choices(character).recent) do
-        if byId[id] then
-            return byId[id]
+        if style.id == picked then
+            return style
         end
     end
     return candidates[1]
@@ -249,18 +442,190 @@ local function stateOf(character)
     local num = character:getPlayerNum()
     local state = players[num]
     if not state then
-        state = { dirty = true }
+        state = { dirty = true, active = {} }
         players[num] = state
     end
     return state
 end
 
--- The active style of a local player, or nil. Other players' styles come with the multiplayer relay (later).
-function SF.getActiveStyle(character)
+-- The active style in a slot for a local player, or nil. Other players' styles come with the multiplayer relay.
+function SF.getActiveStyle(character, slot)
     local state = isLocal(character) and players[character:getPlayerNum()]
-    return state and state.active and styles[state.active] or nil
+    local id = state and state.active[slot]
+    return id and styles[id] or nil
 end
 
+-- { primary = style, secondary = style, both = style }, each nil when that slot has no style.
+function SF.getActiveStyles(character)
+    local active = {}
+    for _, slot in ipairs(SF.SLOTS) do
+        active[slot] = SF.getActiveStyle(character, slot)
+    end
+    return active
+end
+
+-- describe: for a style window or any other UI. A list of the three slots, each
+--   { slot, live, item (what the slot holds, nil when empty), active (its style or nil), entries }
+-- where entries are the slot's styles in registration order, each
+--   { style, known, fits (fits the loadout), enabled, active, picked (the player's pick for the slot's item) }.
+function SF.describe(character, loadout)
+    loadout = loadout or Loadout.take(character)
+    local mine = choices(character)
+    local list = {}
+    for _, slot in ipairs(SF.SLOTS) do
+        local held = loadout.slots[slot]
+        local active = SF.getActiveStyle(character, slot)
+        local picked = held.live and mine.picks[slot][SF.itemKey(held.item)] or nil
+        local entries = {}
+        for _, id in ipairs(order) do
+            local style = styles[id]
+            if style.slot == slot then
+                entries[#entries + 1] = {
+                    style = style,
+                    known = knownBy(style, character),
+                    fits = fitsSlot(style, character, loadout),
+                    enabled = not mine.disabled[id],
+                    active = active == style,
+                    picked = picked == id,
+                }
+            end
+        end
+        list[#list + 1] = { slot = slot, live = held.live, item = held.item, active = active, entries = entries }
+    end
+    return list
+end
+
+-- Every item in a character's inventory, bags included (a few levels deep).
+local MAX_DEPTH = 4
+local function walkInventory(container, visit, depth)
+    local items = container and container:getItems()
+    if not items or depth > MAX_DEPTH then
+        return
+    end
+    for i = 0, items:size() - 1 do
+        local item = items:get(i)
+        visit(item)
+        if instanceof(item, "InventoryContainer") then
+            walkInventory(item:getInventory(), visit, depth + 1)
+        end
+    end
+end
+
+-- gripsFor(item): the slots an item can be held in, in SF.SLOTS order; nil is empty hands (all three). It follows
+-- the game's own equip rules, read from the item, so items from any mod work without being listed anywhere:
+-- clothing and edible food aren't held; an item that requires both hands is held only in both; a two-handed weapon
+-- can be held in either hand or both; anything else in either hand. A mod with items the game treats differently
+-- may replace it (wrap the previous function, and return a list of slot names).
+function SF.gripsFor(item)
+    if item == nil then
+        return { "primary", "secondary", "both" }
+    end
+    local category = item:getCategory()
+    if category == "Clothing" then
+        return {}
+    end
+    if category == "Food" then
+        local script = item:getScriptItem()
+        local edible = not (script and script:isCantEat() and not script:getOpeningRecipe())
+        if edible then
+            return {}
+        end
+    end
+    if item:isRequiresEquippedBothHands() then
+        return { "both" }
+    end
+    if item:isTwoHandWeapon() then
+        return { "primary", "secondary", "both" }
+    end
+    return { "primary", "secondary" }
+end
+
+-- catalogue: everything a character carries that can be held, and the styles for it, for a style window organised
+-- by item. A list, one per item type in the inventory (bags included) that can be held, and one for empty hands
+-- (key "empty"), each
+--   { key (SF.itemKey), item (an example of it; nil for empty hands), name, held = { slot = true } (the slots
+--     holding it now), grips }
+-- where grips are the slots it can be held in (SF.gripsFor, plus any slot holding it now), in SF.SLOTS order, each
+--   { slot, held (this slot holds it now), entries }
+-- and entries are the styles for the item in that slot, in registration order (none: the game's default behavior),
+-- each
+--   { style, known, enabled, picked (the player's pick for this item in this slot), active, fits (fits the
+--     loadout now; only when the slot holds it) }.
+-- The acceptance filter alone decides which styles are listed; `match` and `matches` (worn items, aiming...) count in
+-- `fits`. Order: what's held, then empty hands, then by name. `held` for empty hands names only the slots empty
+-- hands have styles for: an empty off hand beside a katana isn't what the player is fighting with.
+function SF.catalogue(character, loadout)
+    loadout = loadout or Loadout.take(character)
+    local mine = choices(character)
+    local seen, list, rank = {}, {}, {}
+    local function add(item)
+        local key = SF.itemKey(item)
+        if seen[key] then
+            return
+        end
+        seen[key] = true
+        local ok, grips = pcall(SF.gripsFor, item)
+        if not ok or type(grips) ~= "table" then
+            grips = {}
+        end
+        local canHold = {}
+        for _, slot in ipairs(grips) do
+            canHold[slot] = true
+        end
+        local entry = { key = key, item = item, held = {}, grips = {},
+            name = item and item:getDisplayName() or "" }
+        for _, slot in ipairs(SF.SLOTS) do
+            local held = loadout.slots[slot]
+            local holdsIt = held.live and SF.itemKey(held.item) == key
+            if canHold[slot] or holdsIt then
+                local active = holdsIt and SF.getActiveStyle(character, slot) or nil
+                local entries = {}
+                for _, id in ipairs(order) do
+                    local style = styles[id]
+                    if style.slot == slot and style.accepts[key] then
+                        entries[#entries + 1] = {
+                            style = style,
+                            known = knownBy(style, character),
+                            enabled = not mine.disabled[id],
+                            picked = mine.picks[slot][key] == id,
+                            active = active == style,
+                            fits = holdsIt and fitsSlot(style, character, loadout) or false,
+                        }
+                    end
+                end
+                if holdsIt and (key ~= "empty" or #entries > 0) then
+                    entry.held[slot] = true
+                end
+                entry.grips[#entry.grips + 1] = { slot = slot, held = holdsIt, entries = entries }
+            end
+        end
+        if #entry.grips > 0 then
+            local held = false
+            for _ in pairs(entry.held) do
+                held = true
+            end
+            rank[entry] = held and (#list + 1) or (key == "empty" and 1000) or 2000
+            list[#list + 1] = entry
+        end
+    end
+    for _, slot in ipairs(SF.SLOTS) do
+        local held = loadout.slots[slot]
+        if held.live then
+            add(held.item)
+        end
+    end
+    add(nil)
+    walkInventory(character:getInventory(), add, 1)
+    table.sort(list, function(a, b)
+        if rank[a] ~= rank[b] then
+            return rank[a] < rank[b]
+        end
+        return a.name < b.name
+    end)
+    return list
+end
+
+-- onStyleChanged(fn(character, slot, newStyle, oldStyle, loadout)): called for each slot whose style changes.
 function SF.onStyleChanged(fn)
     if type(fn) ~= "function" then
         error("StyleFramework.onStyleChanged: expected a function", 2)
@@ -268,36 +633,57 @@ function SF.onStyleChanged(fn)
     listeners[#listeners + 1] = fn
 end
 
-local function setVariables(character, style)
-    character:setVariable(SF.VARIABLES.active, style ~= nil)
-    character:setVariable(SF.VARIABLES.style, style and style.id or "")
+local function setVariables(character, active)
+    local any = false
+    for _, slot in ipairs(SF.SLOTS) do
+        character:setVariable(SF.VARIABLES[slot], active[slot] or "")
+        any = any or active[slot] ~= nil
+    end
+    character:setVariable(SF.VARIABLES.active, any)
 end
 
--- Switches the active style: the old one's onDeactivate, the variables, the new one's onActivate, then listeners.
-local function activate(character, state, style, loadout)
-    local old = state.active and styles[state.active] or nil
-    if old == style then
+-- Switches each slot's style: every outgoing style's onDeactivate first (so a slot giving way is cleared before
+-- another takes over), then the variables, then every incoming style's onActivate, then the listeners.
+local function activate(character, state, picks, loadout)
+    local changes = {}
+    for _, slot in ipairs(SF.SLOTS) do
+        local old = state.active[slot] and styles[state.active[slot]] or nil
+        local new = picks[slot]
+        if old ~= new then
+            changes[#changes + 1] = { slot = slot, old = old, new = new }
+        end
+    end
+    if #changes == 0 then
         return
     end
-    if old and old.onDeactivate then
-        call(old, "onDeactivate", old.onDeactivate, character)
+    for _, change in ipairs(changes) do
+        if change.old and change.old.onDeactivate then
+            call(change.old, "onDeactivate", change.old.onDeactivate, character, change.slot)
+        end
     end
-    state.active = style and style.id or nil
-    setVariables(character, style)
-    if style and style.onActivate then
-        call(style, "onActivate", style.onActivate, character, loadout)
+    for _, change in ipairs(changes) do
+        state.active[change.slot] = change.new and change.new.id or nil
     end
-    trace("player " .. character:getPlayerNum() .. ": " .. (old and old.id or "none") .. " -> " ..
-        (style and style.id or "none"))
-    for _, fn in ipairs(listeners) do
-        local ok, problem = pcall(fn, character, style, old, loadout)
-        if not ok then
-            print("[StyleFramework] an onStyleChanged listener failed: " .. tostring(problem))
+    setVariables(character, state.active)
+    for _, change in ipairs(changes) do
+        if change.new and change.new.onActivate then
+            call(change.new, "onActivate", change.new.onActivate, character, change.slot,
+                loadout.slots[change.slot].item, loadout)
+        end
+    end
+    for _, change in ipairs(changes) do
+        trace("player " .. character:getPlayerNum() .. " " .. change.slot .. ": " ..
+            (change.old and change.old.id or "none") .. " -> " .. (change.new and change.new.id or "none"))
+        for _, fn in ipairs(listeners) do
+            local ok, problem = pcall(fn, character, change.slot, change.new, change.old, loadout)
+            if not ok then
+                print("[StyleFramework] an onStyleChanged listener failed: " .. tostring(problem))
+            end
         end
     end
 end
 
--- update: re-resolves a local player's style if the loadout changed (or something marked it dirty). Called by the
+-- update: re-resolves a local player's slots if the loadout changed (or something marked it dirty). Called by the
 -- client's per-player update; `force` re-resolves regardless.
 function SF.update(character, force)
     local state = stateOf(character)
@@ -310,15 +696,19 @@ function SF.update(character, force)
     end
     state.signature = loadout.signature
     state.dirty = false
-    activate(character, state, SF.pick(character, loadout), loadout)
+    local picks = {}
+    for _, slot in ipairs(SF.SLOTS) do
+        picks[slot] = SF.pick(character, slot, loadout)
+    end
+    activate(character, state, picks, loadout)
 end
 
--- refresh: re-resolve now (after a choice, an enable/disable, or a change a style's `known` depends on).
+-- refresh: re-resolve now (after a pick, an enable/disable, or a change a style's `known` depends on).
 function SF.refresh(character)
     SF.update(character, true)
 end
 
--- reset: forgets a local player's active style without calling onDeactivate (the character is gone: death, a new
+-- reset: forgets a local player's active styles without calling onDeactivate (the character is gone: death, a new
 -- character in the same slot).
 function SF.reset(character)
     if isLocal(character) then
@@ -336,11 +726,7 @@ end
 
 -- Initial values for the variables, so AnimSet conditions never read an unset one.
 function SF.initVariables(character)
-    setVariables(character, nil)
-    character:setVariable(SF.RESERVED_VARIABLES.move, "")
-    character:setVariable(SF.RESERVED_VARIABLES.holding, false)
-    character:setVariable(SF.RESERVED_VARIABLES.blocking, false)
-    character:setVariable(SF.RESERVED_VARIABLES.casting, false)
+    setVariables(character, {})
 end
 
 return SF

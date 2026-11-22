@@ -11,9 +11,10 @@ that fits, and drives that style's animations and actions. Other mods add styles
 Patch mods for other mods live in this repo next to the framework, the way `photon_sword` keeps its patches. The
 framework itself never depends on them. Users so far: [Awakened](../awakend/README.md), a magic mod.
 
-Status: **in development**. The core is written: the loadout, style registry and matching, the selector, player
-choices and the animation variables (see [The core](#the-core)). It passes its offline tests but is **not yet
-tested in game**. There's no style window or actions layer yet. `SF` is the Lua prefix.
+Status: **in development**. The core and the style window worked in game with one active style per player. They
+are now reworked around [hand slots](#hand-slots) (main hand, off hand, both hands, each with its own style and
+per-item picks), which passes the offline tests but is **not yet tested in game**. There's no actions layer yet.
+`SF` is the Lua prefix.
 
 ## Why a framework
 
@@ -34,22 +35,23 @@ should feel. Its styles, animations and clips are its own or come from the mods 
 
 ## Goals
 
-1. **One selector driven by the loadout.** On every equipment change (and on load, respawn and sync), the
-   framework takes a *loadout* snapshot: primary and secondary hand items, two-handed or not, and worn items by body
-   location (gloves, rings, amulets, wraps, belts). It also records a few states styles care about: aiming, sneaking,
-   in a vehicle. Every registered style is asked whether it fits that loadout. The framework then settles on one
-   active style per player.
-2. **Declarative matching, code when needed.** A style matches by item type, item tag, weapon category, body
-   location, or two-handed grip, or by a `matches(player, loadout)` function for anything else. Among the styles
-   that fit, the player's most recent choice wins; without one, priority picks the default.
-3. **The player chooses.** When several styles fit what's in hand (say, two staff styles, or a spell school
-   and a quarterstaff style for the same staff), the player picks one from a single style window. The window
-   shows every style the player knows, grouped by what it's used with. Each style is enabled or disabled there.
-   A disabled style, or no fitting style at all, falls back to the game's own combat.
+1. **One selector driven by the loadout, by hand slot.** On every equipment change (and on load, respawn and
+   sync), the framework takes a *loadout* snapshot: the hand items, worn items by body location (gloves, rings,
+   amulets, wraps, belts), and a few states styles care about (aiming, sneaking, in a vehicle). Whatever is held is
+   in one of three hand slots: the main hand, the off hand, or both hands (see [Hand slots](#hand-slots)). Each live
+   slot settles on its own active style.
+2. **Declarative matching, code when needed.** A style belongs to a slot and names what that slot must hold (item
+   type, tag, weapon category, or an empty hand), plus any conditions on the rest of the loadout (worn items, the
+   other hand, aiming), or a `matches` function for anything else. Among a slot's fitting styles, the player's pick
+   for that item wins; without one, priority picks the default.
+3. **The player chooses, per item and slot.** When several styles fit (say, two staff styles, or a spell school and
+   a quarterstaff style for the same staff in both hands), the player picks one for that item held that way, from a
+   single style window organised by slot. Each style is enabled or disabled there. A disabled style, or no fitting
+   style at all, leaves that hand to the game's own behavior.
 4. **No closed lists.** Every registry (styles, moves, actions, item matchers, UI tabs, settings) is open.
    Registering a style is one call, and nothing is keyed by a hard-coded prefix.
 5. **Styles bring animations; the framework owns the switches.** The framework sets a small, fixed set of
-   animation variables: the active style's id, the current move, holding, blocking and casting flags. A style's
+   animation variables: each slot's active style, and (with actions) its move, blocking and casting flags. A style's
    AnimSets key on those variables. Two styles therefore never fight over variables, and a style doesn't need to
    wrap another style to take over.
 6. **Actions, not just attacks.** A style defines actions: attacks and combos, blocks, dodges, and special
@@ -62,16 +64,38 @@ should feel. Its styles, animations and clips are its own or come from the mods 
 8. **Safe to build on.** The public API (`SF_API.lua`) stays backward compatible once released. Styles from
    other mods keep working across framework updates.
 
+## Hand slots
+
+Everything a character holds is in one of three **hand slots**, and every style belongs to one of them:
+
+| Slot | Live when | Holds |
+|---|---|---|
+| `both` | one item fills both hands, or both hands are empty | that item, or nothing (unarmed) |
+| `primary` (main hand) | `both` isn't live | an item, or nothing |
+| `secondary` (off hand) | `both` isn't live | an item, or nothing |
+
+Either `both` is live, or `primary` and `secondary` are. Each live slot has its **own active style** and its own
+animation variable, so a sword style in the main hand and a torch style in the off hand run at the same time. An
+empty hand is a slot like any other: an off-hand unarmed style can run beside a torch, and both hands empty is
+`both` empty, for full unarmed styles.
+
+The player's **picks are per item, per slot**: "katana in the main hand uses style A; katana in both hands uses
+style B". With no pick for what a slot holds, priority decides.
+
 ## The core
 
 All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 
 | File | What |
 |---|---|
-| `shared/StyleFramework/SF_API.lua` | The public API (global `StyleFramework`, or `require "StyleFramework/SF_API"`): the style registry, selection, player choices, the animation variables and change listeners. Its header documents every field. |
-| `shared/StyleFramework/SF_Loadout.lua` | The loadout snapshot: hand items, the grip (two-handed, one-handed, off-handed, empty-handed), worn items by body location id, aiming, sneaking, in a vehicle, and a signature that changes with any of them. |
-| `shared/StyleFramework/SF_Match.lua` | Compiles a style's declarative `match` into a function, and refuses unknown fields when the style registers. |
-| `client/StyleFramework/SF_Selector.lua` | Keeps each local player's style current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
+| `shared/StyleFramework/SF_API.lua` | The public API (global `StyleFramework`, or `require "StyleFramework/SF_API"`): slots, the style registry, selection, player picks, the animation variables and change listeners. Its header documents every field. |
+| `shared/StyleFramework/SF_Loadout.lua` | The loadout snapshot: hand items, the slots (which are live and what each holds), the grip (two-handed, one-handed, off-handed, empty-handed), worn items by body location id, aiming, sneaking, in a vehicle, and a signature that changes with any of them. |
+| `shared/StyleFramework/SF_Match.lua` | Compiles a style's `item` spec and its declarative `match`, and refuses unknown fields when the style registers. |
+| `client/StyleFramework/SF_Selector.lua` | Keeps each local player's slots current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
+| `client/StyleFramework/SF_StylePage.lua` | The Styles page: everything the player carries that can be held, each with its grips and the styles they know for it, with Enable / Disable. Built only on the public API. |
+| `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, and opens it with the Open Styles key. |
+| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default. |
+| `shared/Translate/EN/UI.json` | The window's text. |
 
 ### Registering a style
 
@@ -79,59 +103,131 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 local SF = require "StyleFramework/SF_API"
 
 SF.registerStyle{
-    id = "awk_fire",                       -- unique; prefix it with your mod's
-    name = "UI_AWK_Style_Fire",            -- translation key (or plain text)
-    group = "UI_AWK_Group_Magic",          -- heading in the style window (to come)
-    match = {                              -- one clause, or a list of clauses of which any may hold
-        primary = { tags = { "awakened:focus" } },
-        worn = { location = "base:right_ringfinger", tags = { "awakened:ring" } },
-    },
-    matches = function(character, loadout) return true end, -- optional; with match, both must hold
-    priority = 10,                         -- the default among fitting styles; higher wins
-    known = function(character) return true end,            -- optional; false keeps it out (learning, later)
-    onActivate = function(character, loadout) end,
-    onDeactivate = function(character) end,
+    id = "awk_fire_staff",                 -- unique; prefix it with your mod's
+    slot = "both",                         -- "primary", "secondary" or "both"
+    items = { "Awakened.FireStaff", "Awakened.OakStaff" }, -- required: the acceptance filter, full types or "empty"
+    match = { aiming = true },             -- optional: more conditions on the whole loadout
+    matches = function(character, loadout, item) return true end, -- optional; with match, both must hold
+    name = "UI_AWK_Style_FireStaff",       -- translation key (or plain text)
+    group = "UI_AWK_Group_Magic",          -- optional label shown with the name
+    description = "UI_AWK_Style_FireStaff_Desc", -- optional; shown in the style window
+    priority = 10,                         -- the default among the slot's fitting styles; higher wins
+    known = function(character) return true end, -- optional; false keeps it out (learning, later)
+    onActivate = function(character, slot, item, loadout) end,
+    onDeactivate = function(character, slot) end,
 }
 ```
 
-A clause can name `primary`, `secondary`, `either` (either hand) and `worn` item specs, and the booleans
-`aiming`, `sneaking`, `inVehicle` and the grip. Every field it names must hold. The grip:
+Every style has an **acceptance filter**, `items`: the full types it's for (`"Base.Katana"`), or `"empty"` for an
+empty hand. It's explicit on purpose: a style fits exactly the items listed, nothing is matched by tag or category,
+and the style window lists the style under each of them. There are no catch-all styles ("anything in the off
+hand"): an item no style accepts gets the game's default behavior.
+
+Other mods add their items to any style with **`SF.acceptItems(styleId, items)`** ("my new sword uses Kenjutsu"),
+from their own Lua. It works before the style registers too (the items wait for it), so load order doesn't matter,
+and players are re-resolved at once. A type no item script has (a typo, or a mod that isn't loaded) is warned about
+once when the game starts, and matches nothing.
+
+```lua
+-- In a mod that depends on Style Framework and adds a sword:
+StyleFramework.acceptItems("mymartial_kenjutsu_2h", { "MySwords.Nodachi" })
+```
+
+`match` adds conditions beyond the item: one clause, or a list of clauses of which any may hold. A clause can name
+`primary`, `secondary`, `either` (either hand) and `worn` item specs (a worn spec can add a `location`), and the
+booleans `aiming`, `sneaking`, `inVehicle` and the grip. Every field it names must hold. The grip:
 
 | | holds when |
 |---|---|
 | `twoHanded` | the same item is in both hands |
 | `oneHanded` | something is in the main hand and nothing in the off hand |
-| `offHanded` | an item of its own is in the off hand: a torch or a second weapon beside the main hand, or the off hand alone. With `primary` and `secondary` specs it matches dual wielding. |
+| `offHanded` | an item of its own is in the off hand: a torch or a second weapon beside the main hand, or the off hand alone |
 | `emptyHanded` | nothing is in either hand |
- An item spec can name
-`types` (full types), `tags` and `categories` (weapon categories), each matching if any listed id does, plus
-`ranged` and a `test(item)` function; a worn spec can add a `location`. Tags, categories and body locations are the
-game's `namespace:path` ids (`base:crowbar`, `base:longblade`, `base:right_ringfinger`). A mod's own tags are
-registered with `ItemTag.register("mymod:focus")` in its `media/registries.lua`. A misspelt field is an error when
-the style registers, and an unknown tag or category is warned about once and matches nothing. Other fields on the
-definition (`actions`, `resources`, `learn`, ...) are kept on the style for the layers still to come.
+
+An item spec in `match` can name `types` (full types), `tags` and `categories` (weapon categories), each matching
+if any listed id does, plus `ranged`, a `test(item)` function, and `empty`. These are conditions only, such as "an
+amulet worn" or "a shield in the other hand"; which items a style is for is always its `items`. Tags, categories
+and body locations are the game's `namespace:path` ids (`base:crowbar`, `base:longblade`, `base:neck`).
+
+A misspelt field is an error when the style registers, and an unknown tag or category is warned about once and
+matches nothing. Other fields on the definition (`actions`, `resources`, `learn`, ...) are kept on the style for the
+layers still to come.
 
 ### Selection
 
-For each local player, the candidates are the registered styles that the player hasn't disabled, that are `known`,
-and that fit the loadout. The player's most recent choice among them wins (`SF.choose`); with none, the highest
-priority, then the earliest registered. With no candidate, no style is active and the game's own combat runs. On a
-change, the old style's `onDeactivate` runs, then the variables change, then the new style's `onActivate`, then the
-`onStyleChanged` listeners. A style function that errors is reported once and counts as "no", so one broken style
-can't stop the others.
+For each local player and live slot, the candidates are the slot's styles that the player hasn't disabled, that are
+`known`, and that fit (the slot's item is in `items`, then `match` and `matches`). The player's pick for the item in that slot wins (`SF.choose`);
+with none, the highest priority, then the earliest registered. A slot with no candidate has no style, and the game's
+own behavior runs for it. On a change, every outgoing style's `onDeactivate` runs first (so `both` giving way is
+cleared before the single hands take over, and the other way round), then the variables change, then every
+incoming style's `onActivate`, then the `onStyleChanged` listeners, once per slot that changed. A style function
+that errors is reported once and counts as "no", so one broken style can't stop the others.
 
-Choices persist in the player's modData (`StyleFramework`: `recent` choices, newest first, at most 32, and
-`disabled` styles). Ids of styles not loaded right now are kept, so removing a mod for a while doesn't lose them.
+Picks and disabled styles persist in the player's modData (`StyleFramework`: `picks[slot][fullType or "empty"]`
+and `disabled`). Picks of styles not loaded right now are kept, so removing a mod for a while doesn't lose them.
+Version 1's single list of recent choices is dropped on load.
 
 | Call | |
 |---|---|
-| `SF.registerStyle(def)`, `SF.getStyle(id)`, `SF.getStyles()` | the registry |
-| `SF.getLoadout(character)` | a fresh loadout snapshot |
-| `SF.getCandidates(character[, loadout])`, `SF.pick(character[, loadout])` | the fitting styles, best first, and the one the selector would pick |
-| `SF.getActiveStyle(character)` | the active style (local players only for now) |
-| `SF.choose(character, id)`, `SF.setEnabled(character, id, on)`, `SF.isEnabled(character, id)` | the player's choices |
+| `SF.SLOTS`, `SF.registerStyle(def)`, `SF.getStyle(id)`, `SF.getStyles([slot])` | the slots and the registry |
+| `SF.acceptItems(id, items)`, `SF.getAcceptedItems(id)`, `SF.accepts(id, item)` | a style's acceptance filter: add to it (from any mod, before or after the style registers), read it, test an item, a full type or an empty hand |
+| `SF.getLoadout(character)` | a fresh loadout snapshot (`loadout.slots[slot]` is `{ live, item }`) |
+| `SF.getCandidates(character, slot[, loadout])`, `SF.pick(character, slot[, loadout])` | a slot's fitting styles, best first, and the one the selector would pick |
+| `SF.getActiveStyle(character, slot)`, `SF.getActiveStyles(character)` | the active styles (local players only for now) |
+| `SF.choose(character, slot, id[, item])`, `SF.forget(character, slot[, item])`, `SF.getPick(character, slot[, item])` | the player's pick for an item in a slot; `item` is an item, a full type or `"empty"`, and omitted means what the slot holds now |
+| `SF.setEnabled(character, id, on)`, `SF.isEnabled(character, id)` | disabled styles are never picked |
+| `SF.itemKey(item)` | the key picks are stored under: the full type, or `"empty"` |
+| `SF.describe(character[, loadout])` | each slot (`live`, `item`, `active`) with its styles' state (`known`, `fits`, `enabled`, `active`, `picked`) |
+| `SF.catalogue(character[, loadout])` | everything the character carries that can be held (bags included) and empty hands, each with its grips and their styles' state, for a style window organised by item; see its comment in `SF_API.lua` |
+| `SF.gripsFor(item)` | the slots an item can be held in, from the game's own equip rules: clothing and edible food aren't held, an item requiring both hands only in both, a two-handed weapon in either hand or both, anything else in either hand. A mod whose items the game treats differently may replace it (wrapping the previous one) |
 | `SF.refresh(character)` | re-resolve now, after something a style's `known` or `matches` reads has changed |
-| `SF.onStyleChanged(fn(character, new, old, loadout))` | listen for changes |
+| `SF.onStyleChanged(fn(character, slot, new, old, loadout))` | listen for changes |
+
+## The style window
+
+A **Styles** tab in the character window, after the game's own tabs. Like any tab it can be dragged out into a
+window of its own, and the page widens its window to fit every tab. The Open Styles key (Options > Mods > Style
+Framework, unbound by default) opens it.
+
+The menu is organised **by item**, from what the player carries and the styles they've learned:
+
+```
+Main hand: Katana   Off hand: empty
+Fighting with: One-handed blade (Main hand)
+- Katana                              in hand: Main hand
+    Main hand
+      One-handed blade                Active
+      One-handed blade (alt)
+    Both hands
+      Two-handed blade                Your pick
+    Off hand
+      No style learned: as in the base game
++ Empty hands
++ Flashlight
++ Nightstick
+```
+
+- At the top: what each live slot holds, and the styles in use, or "no style (as in the base game)".
+- The list: every item type the player carries that can be held (bags included), plus **Empty hands**. Under each
+  item are the ways it can be held (Main hand, Off hand, Both hands), and under each of those the styles the player
+  knows (`known`) for it, with their `group` beside the name; a grip with none says it works as in the base game.
+  Items in hand come first and start expanded; the rest follow by name, collapsed. Clicking an item expands or
+  collapses it.
+- Nothing is listed by hand: the ways an item can be held come from the item itself (`SF.gripsFor`, below), so
+  items from any mod show up, and its styles are the ones whose acceptance filter lists it.
+- Each style's state is on the right: **Active**, **Your pick** (the pick for that item held that way), or
+  **Disabled**.
+- Below the list: the selected style's `description` and what its state means for that item and grip, wrapped to
+  the page, four lines at most; the state always shows.
+- Two buttons:
+  - **Enable** turns the style on and makes it the pick for that item held that way (`SF.setEnabled`, then
+    `SF.choose` with the item's type), whether or not it's in hand now. Offered unless it's on and already the pick.
+  - **Disable** turns the style off, for every item (`SF.setEnabled(false)`). Without another style, the game's
+    default behavior runs. Offered for an enabled style.
+
+The page re-reads the inventory and styles every 20 frames while it's shown, and rebuilds its rows only when
+something changed, keeping the selection, what's expanded and the scroll. Names, groups and descriptions are
+translation keys or plain text. Gamepad navigation of the page isn't done yet.
 
 ### Animation variables
 
@@ -139,14 +235,17 @@ The framework owns these, and only it sets them. Styles' AnimSets read them.
 
 | Variable | |
 |---|---|
-| `SFActive` | true while any style is active |
-| `SFStyle` | the active style's id, `""` with none |
-| `SFMove`, `SFHolding`, `SFBlocking`, `SFCasting` | reserved for the actions layer: set to `""` and false on player creation, so no condition reads an unset variable |
+| `SFActive` | true while any slot has a style |
+| `SFPrimaryStyle` | the main-hand style's id, `""` with none |
+| `SFSecondaryStyle` | the off-hand style's id, `""` with none |
+| `SFBothStyle` | the both-hands style's id, `""` with none |
+
+The actions layer will add per-slot variables for moves, blocking and casting.
 
 ### Still to design: actions
 
 ```lua
-StyleFramework.registerAction("awk_fire", {
+StyleFramework.registerAction("awk_fire_staff", {
     id = "fireball", input = "attack", anim = "AWK_CastForward",
     cost = { awk_mana = 15 }, cooldown = 2.0,
     perform = function(player, target) end,
@@ -155,9 +254,9 @@ StyleFramework.registerAction("awk_fire", {
 
 ### Limits for now
 
-- Only local players get a style. Remote players and NPCs need the multiplayer relay (step 4), since animation
+- Only local players get styles. Remote players and NPCs need the multiplayer relay (step 4), since animation
   variables aren't synced.
-- The dev kit doesn't play a clip yet: proving an AnimSet keyed on `SFStyle` comes with the actions layer.
+- The dev kit doesn't play a clip yet: proving AnimSets keyed on the slot variables comes with the actions layer.
 
 ## Known risks
 
@@ -183,9 +282,11 @@ mod menu does with it is to be checked in game). Its Workshop page and Photon Sw
 
 1. ~~Vendor `tools/common/` from pz_modtools (`sync.py`), and add `deploy.sh`, `release.sh` and `AGENTS.md`.~~
 2. ~~Core: loadout snapshot and equipment events, style registry and matching, active-style resolution and
-   persistence, and the variable set.~~ Written and tested offline; to test in game. The dev kit's clip moves to
-   step 4.
-3. The style window: known styles grouped by what they're used with, plus enable/disable and choice.
+   persistence, and the variable set.~~ Tested in game. The dev kit's clip moves to step 4.
+3. ~~The style window: known styles, plus enable/disable and choice.~~ Tested in game. Gamepad navigation still to
+   do.
+   - ~~Hand slots: main hand, off hand and both hands, each with its own style and per-item picks.~~ Written and
+     tested offline; to test in game.
 4. Actions: input routing, timing, cooldowns, resources, and the multiplayer relay.
 5. Progression (learning, mastery) as opt-in features.
 6. Prove the API with Awakened's first school, and fix anything in the framework it shows to be missing.
@@ -211,18 +312,28 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (69 checks), and `luac5.1 -p` on changed Lua.
+- Offline: `lua5.1 tests/offline.lua` (150 checks: the loadout and slots, matching, validation, acceptance lists,
+  selection and picks, the catalogue, and a smoke test of the Styles page against stubbed UI classes, which shows
+  its code runs but not that it looks right), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
-  - `SFTest.run()` checks the game's registries and body location ids, a real player's loadout, and the variables.
-    Results go to `~/Zomboid/Lua/StyleFrameworkTests.log`.
-  - The dev kit registers sample styles: `sf_dev_unarmed` (empty hands), `sf_dev_ringed` (empty hands and a ring on
-    the right ring finger, priority 5), `sf_dev_blade` (a long blade, priority 1), `sf_dev_blade_twohand` and
-    `sf_dev_blade_onehand` (the same, in two hands or one), and `sf_dev_offhand` (anything of its own in the off hand,
-    priority 2). Each prints and shows a halo note when it becomes active.
-  - `SFDevKit.give()` adds a katana, a gold ring and a flashlight. `SFDevKit.status()` prints the loadout, candidates and active
-    style. `SFDevKit.choose("sf_dev_blade_twohand")` shows a choice beating priority. `SFDevKit.toggle(id)` and
-    `SFDevKit.trace()` round it out.
+  - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's
+    acceptance lists and the item scripts they name, the catalogue on the real inventory, a real player's loadout,
+    and the variables. Results go to `~/Zomboid/Lua/StyleFrameworkTests.log`.
+  - The dev kit registers sample styles for each slot, all under the group Dev kit. Each prints and shows a halo
+    note when it becomes active.
+    - Both hands: `sf_dev_unarmed` (empty), `sf_dev_blade_both` (a sword, priority 1) and
+      `sf_dev_blade_both_alt`.
+    - Main hand: `sf_dev_blade_main` (a sword, priority 1), `sf_dev_blade_main_alt`, `sf_dev_baton`, and
+      `sf_dev_main_empty`.
+    - Off hand: `sf_dev_torch` (a flashlight) and `sf_dev_off_empty`. Anything else in the off hand gets the
+      game's default behavior.
+    - The sword styles list the katana and machete themselves. A block written as if from another mod adds the
+      simple, scrap and plain swords to them with `SF.acceptItems`, and adds the nightstick to `sf_dev_baton`
+      before that style registers. The baton style also lists an item that doesn't exist, so the log shows the warning.
+  - `SFDevKit.give()` adds a katana, a nightstick and a flashlight. `SFDevKit.status()` prints each slot: what it
+    holds, its candidates, its pick and its active style. `SFDevKit.choose("primary", "sf_dev_blade_main_alt")`
+    picks a style for what the main hand holds. `SFDevKit.toggle(id)` and `SFDevKit.trace()` round it out.
 
 ## License
 

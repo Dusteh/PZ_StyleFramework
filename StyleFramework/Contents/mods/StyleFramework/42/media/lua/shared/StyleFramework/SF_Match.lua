@@ -1,4 +1,5 @@
--- Declarative matching: turns a style's `match` into a function of (character, loadout).
+-- Declarative matching: turns a style's `match` (conditions on the loadout beyond the item its slot holds, which
+-- the style's acceptance list decides) into a function of (character, loadout).
 --
 -- match is one clause, or a list of clauses of which any may hold. Every field a clause names must hold:
 --   primary, secondary   an item spec the hand item meets
@@ -14,7 +15,9 @@
 --   categories  weapon categories, any of ("base:longblade"); only weapons have them
 --   ranged      true for ranged weapons, false for anything else
 --   test        function(item) for anything else
---   location    (worn only) the body location the item is worn at
+--   empty       true: the hand (or body location) must be empty, and no other field may be named; false: it must
+--               hold something
+--   location    (worn only) the body location the item is worn at; `empty` needs it
 --
 -- Unknown fields are refused when the style registers, so a typo fails loudly instead of never matching.
 local Match = {}
@@ -24,7 +27,9 @@ local CLAUSE_FIELDS = {
     twoHanded = "boolean", oneHanded = "boolean", offHanded = "boolean", emptyHanded = "boolean",
     aiming = "boolean", sneaking = "boolean", inVehicle = "boolean",
 }
-local SPEC_FIELDS = { types = "list", tags = "list", categories = "list", ranged = "boolean", test = "function" }
+local SPEC_FIELDS = {
+    types = "list", tags = "list", categories = "list", ranged = "boolean", test = "function", empty = "boolean",
+}
 
 -- Registry lookups, by id. Only found objects are cached: a mod may register its tag after a style names it.
 local registryCache = {}
@@ -66,6 +71,9 @@ local function anyOf(list, test)
 end
 
 local function itemMeets(spec, item)
+    if spec.empty == true then
+        return item == nil
+    end
     if not item then
         return false
     end
@@ -161,6 +169,16 @@ local function checkSpec(spec, where, allowLocation)
             end
         elseif type(value) ~= kind then
             return where .. "." .. field .. " must be a " .. kind
+        end
+    end
+    if spec.empty == true then
+        for field in pairs(spec) do
+            if field ~= "empty" and field ~= "location" then
+                return where .. ": empty = true can't be combined with " .. field
+            end
+        end
+        if allowLocation and not spec.location then
+            return where .. ": empty = true needs a location"
         end
     end
     return nil

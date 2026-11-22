@@ -41,6 +41,31 @@ function SFTest.run()
     check(fits({ primary = { tags = { "base:crowbar" } } }, crowbar), "a crowbar has the base:crowbar tag")
     check(fits({ primary = { ranged = false } }, katana), "a katana isn't ranged")
 
+    -- Grips follow the game's equip rules, on real items.
+    local function grips(fullType)
+        local list = SF.gripsFor(instanceItem(fullType))
+        return table.concat(list, ",")
+    end
+    check(grips("Base.Katana") == "primary,secondary,both", "a katana: either hand or both (" ..
+        grips("Base.Katana") .. ")")
+    check(grips("Base.Nightstick") == "primary,secondary", "a nightstick: either hand (" ..
+        grips("Base.Nightstick") .. ")")
+    check(grips("Base.HandTorch") == "primary,secondary", "a flashlight: either hand")
+    check(grips("Base.Tshirt_DefaultTEXTURE") == "", "a T-shirt isn't held (" ..
+        grips("Base.Tshirt_DefaultTEXTURE") .. ")")
+    check(grips("Base.Apple") == "", "an apple isn't held (" .. grips("Base.Apple") .. ")")
+    local okCat = pcall(function() return SF.catalogue(player) end)
+    check(okCat, "the catalogue builds from the real inventory")
+
+    -- Acceptance lists: the dev kit's added items, and the item scripts they name.
+    check(SF.accepts("sf_dev_baton", "Base.Nightstick"), "acceptItems before registering reached the baton style")
+    check(SF.accepts("sf_dev_blade_main", "Base.CrudeSword"), "acceptItems added the crude sword to a blade style")
+    for _, key in ipairs({ "Base.Katana", "Base.Machete", "Base.CrudeSword", "Base.Sword", "Base.Sword_Scrap",
+        "Base.Nightstick" }) do
+        local script = getScriptManager():FindItem(key)
+        check(script ~= nil, key .. " is an item" .. (script and (": " .. script:getDisplayName()) or ""))
+    end
+
     -- The real player's loadout, with a ring worn at its location.
     local ring = inventory:AddItem("Base.Ring_Right_RingFinger_Gold")
     local location = ring:getBodyLocation()
@@ -52,10 +77,21 @@ function SFTest.run()
     inventory:Remove(ring)
 
     -- Variables round-trip on the real character.
+    -- The slots follow what's held: one live set (both, or primary and secondary).
+    local slots = SF.getLoadout(player).slots
+    check(slots.both.live ~= slots.primary.live and slots.primary.live == slots.secondary.live,
+        "either both hands or the two single hands are live")
+
+    -- Each slot's variable round-trips on the real character.
     SF.refresh(player)
-    local active = SF.getActiveStyle(player)
-    check(player:getVariableString("SFStyle") == (active and active.id or ""), "SFStyle matches the active style")
-    check(player:getVariableBoolean("SFActive") == (active ~= nil), "SFActive matches")
+    local any = false
+    for _, slot in ipairs(SF.SLOTS) do
+        local active = SF.getActiveStyle(player, slot)
+        any = any or active ~= nil
+        check(player:getVariableString(SF.VARIABLES[slot]) == (active and active.id or ""),
+            SF.VARIABLES[slot] .. " matches the " .. slot .. " style")
+    end
+    check(player:getVariableBoolean("SFActive") == any, "SFActive matches")
 
     lines[#lines + 1] = string.format("%d checks, %d failed", checks, fails)
     local writer = getFileWriter("StyleFrameworkTests.log", true, false)

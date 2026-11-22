@@ -5,7 +5,8 @@ Read `tools/common/AGENTS.md` first: the conventions all our mod repos share. Th
 Style Framework (`StyleFramework`, Lua prefix `SF`) is a standalone framework for combat styles: it reads a
 character's loadout (what's held and worn), picks the style that fits, and drives that style's animations and
 actions. Other mods register styles with it. The README holds the goals, the API and the plan. The core
-(registry, matching, selector, choices, variables) is written; the style window and actions are next.
+(registry, matching, selector, choices, variables) works in game; the style window (a Styles tab of the
+character window) is written; actions are next.
 
 - Independent of Senator's martial arts mods: never require, load or wrap them, and never copy their code or clips.
   Senator's system is only the model for how choosing a style should feel.
@@ -15,16 +16,27 @@ actions. Other mods register styles with it. The README holds the goals, the API
 - No closed lists: every registry is open to other mods, and nothing is keyed by a hard-coded prefix.
 - The public API (`shared/StyleFramework/SF_API.lua`) is what other mods build on: keep it backward compatible after the
   first release. Awakened (`../awakend`) uses only that API, so a feature it needs belongs here.
-- The framework owns the animation variables it sets (`SFActive`, `SFStyle`, the reserved `SFMove`...); styles'
-  AnimSets only read them.
+- Every style belongs to one hand slot (`primary`, `secondary`, `both`); each live slot has its own active style,
+  and picks are per item, per slot. Keep new features per slot too.
+- Which items a style is for is always explicit: its `items` acceptance list (full types, or "empty"), extended by
+  other mods with `SF.acceptItems`. Never match a style to items by tag, category or a catch-all, and never keep a
+  list of the game's items in the framework: holdable items and their grips come from the items themselves
+  (`SF.gripsFor`).
+- Worn items (rings, gloves, amulets, the rest of the clothing and body locations) never make up a slot or a style:
+  they're conditions a style can add on top of what a slot holds (`match.worn`), not things held.
+- The framework owns the animation variables it sets (`SFActive`, `SFPrimaryStyle`, `SFSecondaryStyle`,
+  `SFBothStyle`); styles' AnimSets only read them.
 - Functions other mods hand the framework (`matches`, `known`, `onActivate`, listeners) run under `pcall`: a failing
   one is reported once and treated as "no", never allowed to stop the selector.
+- The Styles page uses only the public API (`SF.describe`, `SF.choose`, ...): what it needs, other mods' UIs can use
+  too. Its text is in `shared/Translate/EN/UI.json`.
 - Keep the README's API tables and the header of `SF_API.lua` in step with the code, and add offline tests for any
   change to the core.
 
 ## Commands
 
-- `lua5.1 tests/offline.lua`: offline tests of the core, with the game stubbed.
+- `lua5.1 tests/offline.lua`: offline tests of the core, and a smoke test of the Styles page, with the game
+  stubbed.
 - `./deploy.sh` installs the mods with the dev kit as client Lua (`--release` without).
 - In game: `SFTest.run()` (results in `~/Zomboid/Lua/StyleFrameworkTests.log`); `SFDevKit.give()`,
   `SFDevKit.status()`, `SFDevKit.choose(id)`, `SFDevKit.toggle(id)`, `SFDevKit.trace()`.

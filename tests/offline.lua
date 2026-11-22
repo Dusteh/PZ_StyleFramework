@@ -11,7 +11,8 @@ local function check(ok, msg)
     checks = checks + 1
     if not ok then
         fails = fails + 1
-        print("FAIL: " .. msg)
+        -- io.write, not print: print is replaced below to capture what the framework prints.
+        io.write("FAIL: " .. msg .. "\n")
     end
 end
 
@@ -55,10 +56,18 @@ local function Item(fullType, options)
     function item:hasTag(tag) return self.tags[tag.id] == true end
     function item:isOfWeaponCategory(category) return self.categories[category.id] == true end
     function item:isRanged() return self.ranged == true end
+    function item:getDisplayName() return options.name or fullType:match("[^.]+$") end
+    function item:getCategory() return options.category or (options.weapon and "Weapon" or "Item") end
+    function item:getScriptItem()
+        return { isCantEat = function() return options.cantEat == true end, getOpeningRecipe = function() end }
+    end
+    function item:isRequiresEquippedBothHands() return options.bothHandsOnly == true end
+    function item:isTwoHandWeapon() return options.twoHand == true end
     return item
 end
 
 function instanceof(object, class)
+    if class == "InventoryContainer" then return type(object) == "table" and object.bagItems ~= nil end
     if class == "HandWeapon" then return type(object) == "table" and object.weapon == true end
     if class == "IsoPlayer" then return type(object) == "table" and object.isPlayer == true end
     return false
@@ -88,6 +97,19 @@ local function Player(num)
     end
     function p:wear(location, item) self.worn[#self.worn + 1] = { location = location, item = item } end
     function p:hold(primary, secondary) self.primary, self.secondary = primary, secondary end
+    -- The inventory: a list of items; a bag is { bag = true, items = {...} }.
+    p.carried = {}
+    local function container(list)
+        return { getItems = function()
+            return { size = function() return #list end, get = function(_, i)
+                local entry = list[i + 1]
+                return entry
+            end }
+        end }
+    end
+    function p:getInventory() return container(self.carried) end
+    function p:carry(...) for _, item in ipairs({ ... }) do self.carried[#self.carried + 1] = item end end
+    p.container = container
     return p
 end
 
@@ -98,10 +120,19 @@ tostring = function(value)
     return realTostring(value)
 end
 
+-- Events and item scripts, for the check of accepted item types at game start.
+local onGameStart = {}
+Events = { OnGameStart = { Add = function(fn) onGameStart[#onGameStart + 1] = fn end } }
+local knownScripts = { ["Base.Katana"] = true, ["Base.Crowbar"] = true, ["Base.Spear"] = true,
+    ["Base.Pistol"] = true, ["MyMod.Wand"] = true }
+getScriptManager = function()
+    return { FindItem = function(_, key) return knownScripts[key] and {} or nil end }
+end
+
 local SF = require "StyleFramework/SF_API"
 local Match = require "StyleFramework/SF_Match"
 
-local katana = Item("Base.Katana", { weapon = true, categories = { "base:longblade" } })
+local katana = Item("Base.Katana", { weapon = true, twoHand = true, categories = { "base:longblade" } })
 local spear = Item("Base.Spear", { weapon = true, categories = { "base:spear" } })
 local pistol = Item("Base.Pistol", { weapon = true, ranged = true })
 local crowbar = Item("Base.Crowbar", { weapon = true, tags = { "base:crowbar" } })
@@ -131,8 +162,24 @@ do
     check(grip(SF.getLoadout(p)) == "O", "two different items are offHanded, not oneHanded")
     p:hold(nil, crowbar)
     check(grip(SF.getLoadout(p)) == "O", "an off-hand item alone is offHanded only")
+    -- The slots: both hands, or the two single hands.
+    local function live(l)
+        return (l.slots.both.live and "B" or "") .. (l.slots.primary.live and "P" or "") ..
+            (l.slots.secondary.live and "S" or "")
+    end
+    p:hold(nil, nil)
+    check(live(SF.getLoadout(p)) == "B" and SF.getLoadout(p).slots.both.item == nil, "empty hands: both, empty")
     p:hold(katana, katana)
-    local l
+    check(live(SF.getLoadout(p)) == "B" and SF.getLoadout(p).slots.both.item == katana, "two hands: both")
+    p:hold(katana, nil)
+    local l = SF.getLoadout(p)
+    check(live(l) == "PS" and l.slots.primary.item == katana and l.slots.secondary.item == nil,
+        "one hand: the two single hands, the off hand empty")
+    p:hold(nil, crowbar)
+    l = SF.getLoadout(p)
+    check(live(l) == "PS" and l.slots.primary.item == nil and l.slots.secondary.item == crowbar,
+        "off hand only: the two single hands, the main hand empty")
+    p:hold(katana, katana)
     p:wear("base:right_ringfinger", ring)
     local before = SF.getLoadout(p).signature
     check(SF.getLoadout(p).worn["base:right_ringfinger"] == ring, "worn items are keyed by location id")
@@ -203,119 +250,337 @@ do
     refused({ twoHanded = "yes" }, "a non-boolean state")
     refused({}, "an empty clause")
     refused({ primary = { location = "base:neck" } }, "location outside worn")
+    refused({ primary = { empty = true, types = { "Base.Katana" } } }, "empty = true with another field")
+    refused({ worn = { empty = true } }, "a worn empty = true without a location")
+    check(Match.compile({ worn = { empty = true, location = "base:neck" } }) ~= nil, "nothing worn at a location")
 
-    local ok = pcall(SF.registerStyle, { id = "bad", match = { primry = {} } })
-    check(not ok, "registerStyle refuses a bad match")
-    ok = pcall(SF.registerStyle, { id = "nomatch" })
-    check(not ok, "registerStyle refuses a style without match or matches")
-    ok = pcall(SF.registerStyle, { match = { emptyHanded = true } })
-    check(not ok, "registerStyle refuses a style without id")
-    ok = pcall(SF.registerStyle, { id = "badprio", match = { emptyHanded = true }, priority = "high" })
-    check(not ok, "registerStyle refuses a non-number priority")
+    local function refusedStyle(def, why)
+        check(not pcall(SF.registerStyle, def), "registerStyle refuses " .. why)
+    end
+    refusedStyle({ id = "bad", slot = "both", match = { primry = {} } }, "a bad match")
+    refusedStyle({ id = "oldItem", slot = "both", item = { types = { "Base.Katana" } } }, "the old item spec")
+    refusedStyle({ id = "noItems", slot = "secondary" }, "a catch-all style with no items")
+    refusedStyle({ id = "emptyItems", slot = "secondary", items = {} }, "an empty acceptance list")
+    refusedStyle({ id = "badKey", slot = "secondary", items = { "Katana" } }, "an item that isn't a full type")
+    refusedStyle({ id = "badKey2", slot = "secondary", items = { "Base.Katana", 5 } }, "a non-string item")
+    refusedStyle({ id = "noslot", items = { "empty" } }, "a style without a slot")
+    refusedStyle({ id = "badslot", slot = "left", items = { "empty" } }, "an unknown slot")
+    refusedStyle({ slot = "both", items = { "empty" } }, "a style without id")
+    refusedStyle({ id = "badprio", slot = "both", priority = "high" }, "a non-number priority")
+end
+
+-- Acceptance lists ---------------------------------------------------------------------------------------------
+
+do
+    check(not pcall(SF.acceptItems, "x", { "nope" }), "acceptItems refuses an item that isn't a full type")
+    check(not pcall(SF.acceptItems, nil, { "Base.Katana" }), "acceptItems needs a style id")
+    -- Before the style exists: the items wait for it.
+    SF.acceptItems("late_style", { "Base.Spear" })
+    check(#SF.getAcceptedItems("late_style") == 0, "nothing is accepted for a style not registered yet")
+    SF.registerStyle{ id = "late_style", slot = "both", items = { "MyMod.Wand" } }
+    check(table.concat(SF.getAcceptedItems("late_style"), ",") == "Base.Spear,MyMod.Wand",
+        "items accepted before registering join the style's own")
+    SF.acceptItems("late_style", { "Base.Pistol" })
+    check(SF.accepts("late_style", pistol) and SF.accepts("late_style", "Base.Spear") and
+        not SF.accepts("late_style", katana) and not SF.accepts("late_style", nil),
+        "accepts, for an item, a full type and an empty hand")
+    check(not SF.accepts("no_such_style", katana), "an unknown style accepts nothing")
+
+    -- Accepting an item later re-resolves players at once.
+    local p = Player(7)
+    p:hold(crowbar, crowbar)
+    SF.update(p)
+    check(SF.getActiveStyle(p, "both") == nil, "nothing accepts a crowbar in both hands yet")
+    SF.acceptItems("late_style", { "Base.Crowbar" })
+    SF.update(p)
+    check(SF.getActiveStyle(p, "both") and SF.getActiveStyle(p, "both").id == "late_style",
+        "after acceptItems, the crowbar in both hands gets the style")
+
+    -- Unknown types are warned about once the game starts (item scripts are loaded by then), once each.
+    SF.acceptItems("late_style", { "Base.Missing", "Base.Missing" })
+    local function warnings()
+        local n = 0
+        for _, line in ipairs(printed) do
+            if line:find("no item Base.Missing", 1, true) then n = n + 1 end
+        end
+        return n
+    end
+    check(warnings() == 0, "no warning before the game starts")
+    for _, fn in ipairs(onGameStart) do fn() end
+    check(warnings() == 1, "an unknown type is warned about once at game start")
+    local others = 0
+    for _, line in ipairs(printed) do
+        if line:find("no item ", 1, true) and not line:find("Base.Missing", 1, true) then others = others + 1 end
+    end
+    check(others == 0, "known types aren't warned about")
+    SF.acceptItems("late_style", { "Base.Missing2" })
+    local after = 0
+    for _, line in ipairs(printed) do
+        if line:find("no item Base.Missing2", 1, true) then after = after + 1 end
+    end
+    check(after == 1, "after game start, an unknown type is warned about at once")
 end
 
 -- Selection ----------------------------------------------------------------------------------------------------
 
 local log = {}
-SF.registerStyle{ id = "fists", match = { emptyHanded = true },
-    onActivate = function() log[#log + 1] = "+fists" end, onDeactivate = function() log[#log + 1] = "-fists" end }
-SF.registerStyle{ id = "blade", match = { primary = { categories = { "base:longblade" } } }, priority = 1,
-    onActivate = function() log[#log + 1] = "+blade" end, onDeactivate = function() log[#log + 1] = "-blade" end }
-SF.registerStyle{ id = "blade2", match = { primary = { categories = { "base:longblade" } } },
-    onActivate = function() log[#log + 1] = "+blade2" end, onDeactivate = function() log[#log + 1] = "-blade2" end }
-SF.registerStyle{ id = "secret", match = { emptyHanded = true }, priority = 9, known = function(c) return c.knows end }
+local function logged(id)
+    return function(_, slot) log[#log + 1] = "+" .. id .. "@" .. slot end,
+        function(_, slot) log[#log + 1] = "-" .. id .. "@" .. slot end
+end
+local function style(def)
+    def.onActivate, def.onDeactivate = logged(def.id)
+    SF.registerStyle(def)
+end
+local BLADE = { "Base.Katana" }
+style{ id = "fists", slot = "both", items = { "empty" } }
+style{ id = "secret", slot = "both", items = { "empty" }, priority = 9, known = function(c) return c.knows end }
+style{ id = "blade2h", slot = "both", items = BLADE, priority = 1 }
+style{ id = "blade2h_alt", slot = "both", items = BLADE }
+style{ id = "blade", slot = "primary", items = BLADE, priority = 1 }
+style{ id = "blade_alt", slot = "primary", items = BLADE }
+style{ id = "freemain", slot = "primary", items = { "empty" } }
+style{ id = "crowbar_off", slot = "secondary", items = { "Base.Crowbar" }, priority = 1 }
+style{ id = "off_aiming", slot = "secondary", items = { "Base.Crowbar" }, match = { aiming = true },
+    priority = 5 }
 local changes = {}
-SF.onStyleChanged(function(_, new, old)
-    changes[#changes + 1] = (old and old.id or "none") .. ">" .. (new and new.id or "none")
+SF.onStyleChanged(function(_, slot, new, old)
+    changes[#changes + 1] = slot .. ":" .. (old and old.id or "none") .. ">" .. (new and new.id or "none")
 end)
 
+local function active(p, slot)
+    local s = SF.getActiveStyle(p, slot)
+    return s and s.id or nil
+end
+
 do
-    local ok = pcall(SF.registerStyle, { id = "fists", match = { emptyHanded = true } })
-    check(not ok, "a duplicate id is refused")
+    check(not pcall(SF.registerStyle, { id = "fists", slot = "both", items = { "empty" } }),
+        "a duplicate id is refused")
 
     local p = Player(1)
     SF.initVariables(p)
-    check(p.vars.SFActive == false and p.vars.SFStyle == "" and p.vars.SFMove == "" and p.vars.SFCasting == false,
-        "initVariables sets every variable")
+    check(p.vars.SFActive == false and p.vars.SFPrimaryStyle == "" and p.vars.SFSecondaryStyle == "" and
+        p.vars.SFBothStyle == "", "initVariables sets every variable")
+
     SF.update(p)
-    check(SF.getActiveStyle(p) and SF.getActiveStyle(p).id == "fists", "empty hands pick fists")
-    check(p.vars.SFActive == true and p.vars.SFStyle == "fists", "variables follow the active style")
+    check(active(p, "both") == "fists" and not active(p, "primary") and not active(p, "secondary"),
+        "empty hands: the both slot's unarmed style, nothing in the single hands")
+    check(p.vars.SFActive == true and p.vars.SFBothStyle == "fists" and p.vars.SFPrimaryStyle == "",
+        "variables follow the slots")
 
     p:hold(katana, katana)
     SF.update(p)
-    check(SF.getActiveStyle(p).id == "blade", "priority picks blade over blade2")
-    check(log[#log - 1] == "-fists" and log[#log] == "+blade", "the old style deactivates before the new activates")
-    local candidates = SF.getCandidates(p)
-    check(#candidates == 2 and candidates[1].id == "blade" and candidates[2].id == "blade2",
-        "candidates are best first")
+    check(active(p, "both") == "blade2h", "a katana in both hands: the both slot, priority picks blade2h")
+    check(log[#log - 1] == "-fists@both" and log[#log] == "+blade2h@both", "the old style deactivates first")
 
-    SF.choose(p, "blade2")
-    check(SF.getActiveStyle(p).id == "blade2", "the player's choice wins over priority")
-    p:hold(nil, nil)
+    log = {}
+    p:hold(katana, nil)
     SF.update(p)
-    check(SF.getActiveStyle(p).id == "fists", "a choice that doesn't fit is passed over")
+    check(not active(p, "both") and active(p, "primary") == "blade" and not active(p, "secondary"),
+        "a katana in one hand: the main hand's style; the empty off hand has none that fits")
+    check(log[1] == "-blade2h@both" and log[2] == "+blade@primary",
+        "both gives way before the single hands take over")
+
+    p:hold(katana, crowbar)
+    SF.update(p)
+    check(active(p, "primary") == "blade" and active(p, "secondary") == "crowbar_off",
+        "a style in each hand at once")
+    check(p.vars.SFPrimaryStyle == "blade" and p.vars.SFSecondaryStyle == "crowbar_off" and p.vars.SFBothStyle == "",
+        "each hand's variable")
+    p.aiming = true
+    SF.update(p)
+    check(active(p, "secondary") == "off_aiming", "a match on the loadout (aiming) counts too")
+    p.aiming = false
+    SF.update(p)
+
+    p:hold(nil, crowbar)
+    SF.update(p)
+    check(active(p, "primary") == "freemain" and active(p, "secondary") == "crowbar_off",
+        "an empty main hand is a slot of its own")
+
+    -- Picks are per item, per slot.
+    p:hold(katana, nil)
+    SF.update(p)
+    SF.choose(p, "primary", "blade_alt")
+    check(active(p, "primary") == "blade_alt", "a pick wins over priority")
+    check(p.modData.StyleFramework.picks.primary["Base.Katana"] == "blade_alt", "picks persist per slot and item")
     p:hold(katana, katana)
     SF.update(p)
-    check(SF.getActiveStyle(p).id == "blade2", "the choice holds when it fits again")
-    check(p.modData.StyleFramework.recent[1] == "blade2", "choices persist in modData")
+    check(active(p, "both") == "blade2h", "a main-hand pick doesn't carry to both hands")
+    SF.choose(p, "both", "blade2h_alt")
+    check(active(p, "both") == "blade2h_alt", "both hands get their own pick")
+    p:hold(katana, nil)
+    SF.update(p)
+    check(active(p, "primary") == "blade_alt", "the main-hand pick holds when the item comes back")
+    check(SF.getPick(p, "primary") == "blade_alt" and SF.getPick(p, "primary", "Base.Spear") == nil,
+        "getPick, for what's held or a named item")
+    SF.forget(p, "primary")
+    check(active(p, "primary") == "blade", "forget hands the pick back to priority")
+    SF.choose(p, "primary", "blade_alt", "Base.Katana")
+    check(active(p, "primary") == "blade_alt", "choose with a named item")
 
-    SF.setEnabled(p, "blade2", false)
-    check(SF.getActiveStyle(p).id == "blade", "a disabled style is passed over")
+    check(not pcall(SF.choose, p, "secondary", "blade"), "choose refuses a style from another slot")
+    check(not pcall(SF.choose, p, "both", "blade2h"), "choose refuses a slot not in use without an item")
+    check(pcall(SF.choose, p, "both", "blade2h", "Base.Katana"), "choose for a slot not in use, naming the item")
+    check(not pcall(SF.choose, p, "primary", "nope"), "choose refuses an unknown style")
+
+    SF.setEnabled(p, "blade_alt", false)
+    check(active(p, "primary") == "blade", "a disabled pick is passed over")
     SF.setEnabled(p, "blade", false)
-    check(SF.getActiveStyle(p) == nil and p.vars.SFActive == false and p.vars.SFStyle == "",
-        "with no candidate no style is active")
+    check(active(p, "primary") == nil and p.vars.SFPrimaryStyle == "", "every fitting style disabled: no style")
     SF.setEnabled(p, "blade", true)
-    SF.setEnabled(p, "blade2", true)
-    check(SF.isEnabled(p, "blade2") and p.modData.StyleFramework.disabled.blade2 == nil, "enabling clears the flag")
+    SF.setEnabled(p, "blade_alt", true)
+    check(active(p, "primary") == "blade_alt" and p.modData.StyleFramework.disabled.blade_alt == nil,
+        "enabling again restores the pick")
 
     p:hold(nil, nil)
     p.knows = true
     SF.refresh(p)
-    check(SF.getActiveStyle(p).id == "secret", "known lets a style in")
+    check(active(p, "both") == "secret", "known lets a style in")
     p.knows = false
     SF.refresh(p)
-    check(SF.getActiveStyle(p).id == "fists", "known = false keeps it out")
+    check(active(p, "both") == "fists", "known = false keeps it out")
 
     local count = #changes
     SF.update(p)
     check(#changes == count, "an unchanged loadout doesn't re-resolve")
 
-    local ok2 = pcall(SF.choose, p, "nope")
-    check(not ok2, "choose refuses an unknown style")
-
-    -- Two local players are tracked apart.
     local q = Player(2)
     q:hold(katana, katana)
     SF.update(q)
-    check(SF.getActiveStyle(q).id == "blade" and SF.getActiveStyle(p).id == "fists", "players are separate")
+    check(active(q, "both") == "blade2h" and active(p, "both") == "fists", "players are separate")
 
     SF.reset(p)
-    check(SF.getActiveStyle(p) == nil, "reset forgets the active style")
+    check(active(p, "both") == nil, "reset forgets the active styles")
 
-    -- Non-players get nothing, and nothing breaks.
     local zombie = { isPlayer = false }
-    check(SF.getActiveStyle(zombie) == nil, "a non-player has no style")
+    check(SF.getActiveStyle(zombie, "both") == nil, "a non-player has no style")
     SF.update(zombie)
     SF.markDirty(zombie)
+
+    -- Old (version 1) choices are dropped, not misread.
+    local old = Player(3)
+    old.modData.StyleFramework = { version = 1, recent = { "blade" }, disabled = { crowbar_off = true } }
+    SF.update(old)
+    check(old.modData.StyleFramework.recent == nil and old.modData.StyleFramework.picks.both ~= nil and
+        not SF.isEnabled(old, "crowbar_off"), "version 1 choices: recent dropped, disabled kept")
+end
+
+-- describe -----------------------------------------------------------------------------------------------------
+
+do
+    local p = Player(1)
+    p:hold(katana, nil)
+    SF.update(p)
+    SF.choose(p, "primary", "blade_alt")
+    local bySlot = {}
+    for _, slot in ipairs(SF.describe(p)) do
+        bySlot[slot.slot] = slot
+    end
+    check(bySlot.primary.live and bySlot.secondary.live and not bySlot.both.live, "describe: which slots are live")
+    check(bySlot.primary.item == katana and bySlot.secondary.item == nil, "describe: what each slot holds")
+    local entries = {}
+    for _, e in ipairs(bySlot.primary.entries) do
+        entries[e.style.id] = e
+    end
+    check(entries.blade_alt.active and entries.blade_alt.picked and entries.blade_alt.fits,
+        "describe: the picked, active style")
+    check(entries.blade.fits and not entries.blade.active and not entries.blade.picked, "describe: a fitting rival")
+    check(not entries.freemain.fits, "describe: a style that doesn't fit")
+    check(entries.fists == nil, "describe: a slot lists only its own styles")
+    local both = {}
+    for _, e in ipairs(bySlot.both.entries) do
+        both[e.style.id] = e
+    end
+    check(both.secret.known == false and not both.blade2h.fits, "describe: unknown, and not fitting a dead slot")
+end
+
+-- catalogue ----------------------------------------------------------------------------------------------------
+
+do
+    local p = Player(4)
+    local torch = Item("Base.HandTorch")
+    local machete = Item("Base.Machete", { weapon = true, categories = { "base:longblade" } })
+    local bag = Item("Base.Bag_School", { category = "Container" })
+    bag.bagItems = { machete, Item("Base.Machete", { weapon = true, categories = { "base:longblade" } }) }
+    function bag:getInventory() return p.container(self.bagItems) end
+    local generator = Item("Base.Generator", { bothHandsOnly = true })
+    p:carry(katana, crowbar, torch, bag, generator, Item("Base.Katana", { weapon = true, twoHand = true,
+        categories = { "base:longblade" } }), Item("Base.Shirt", { category = "Clothing" }),
+        Item("Base.Apple", { category = "Food" }), Item("Base.DogfoodCan", { category = "Food", cantEat = true }))
+    p:hold(crowbar, nil)
+    SF.update(p)
+    local list = SF.catalogue(p)
+    local keys, byKey = {}, {}
+    for _, e in ipairs(list) do
+        keys[#keys + 1] = e.key
+        byKey[e.key] = e
+    end
+    check(table.concat(keys, ",") == "Base.Crowbar,empty,Base.Bag_School,Base.DogfoodCan,Base.Generator," ..
+        "Base.HandTorch,Base.Katana,Base.Machete", "catalogue: everything holdable, held first, then empty hands, " ..
+        "then by name; each type once; bags searched; clothing and edible food left out (" ..
+        table.concat(keys, ",") .. ")")
+    local function grips(entry)
+        local out = {}
+        for _, g in ipairs(entry.grips) do out[#out + 1] = g.slot .. (g.held and "*" or "") .. "=" .. #g.entries end
+        return table.concat(out, ",")
+    end
+    check(grips(byKey["Base.Crowbar"]) == "primary*=0,secondary=2", "catalogue: the crowbar, held, one-handed ("
+        .. grips(byKey["Base.Crowbar"]) .. ")")
+    check(byKey["Base.Crowbar"].held.primary, "catalogue: the crowbar is held in the main hand")
+    check(grips(byKey["Base.Katana"]) == "primary=2,secondary=0,both=2", "catalogue: a two-handed weapon's grips ("
+        .. grips(byKey["Base.Katana"]) .. ")")
+    check(grips(byKey["Base.Generator"]) == "both=0", "catalogue: an item requiring both hands")
+    check(grips(byKey["Base.HandTorch"]) == "primary=0,secondary=0", "catalogue: an item with no styles is listed")
+    check(grips(byKey.empty):find("^primary=1,secondary%*=0,both=%d$") ~= nil and not byKey.empty.held.secondary,
+        "catalogue: empty hands, and an empty off hand with no style isn't 'held' (" .. grips(byKey.empty) .. ")")
+    check(byKey["Base.Katana"].grips[1].entries[1].fits == false, "catalogue: an item not in hand fits nothing now")
+
+    SF.choose(p, "both", "blade2h_alt", "Base.Katana")
+    local picked
+    for _, g in ipairs(byKey["Base.Katana"].grips) do
+        for _, e in ipairs(g.entries) do if e.picked then picked = true end end
+    end
+    for _, e in ipairs(SF.catalogue(p)) do
+        if e.key == "Base.Katana" then
+            for _, g in ipairs(e.grips) do
+                for _, x in ipairs(g.entries) do
+                    if x.picked then picked = g.slot .. ":" .. x.style.id end
+                end
+            end
+        end
+    end
+    check(picked == "both:blade2h_alt", "catalogue: a pick made for an item not in hand shows on it")
+    p:hold(katana, katana)
+    SF.update(p)
+    check(active(p, "both") == "blade2h_alt", "that pick is used once the item is held that way")
+
+    local old = SF.gripsFor
+    SF.gripsFor = function(item)
+        if item and item:getFullType() == "Base.HandTorch" then return { "secondary" } end
+        return old(item)
+    end
+    for _, e in ipairs(SF.catalogue(p)) do
+        if e.key == "Base.HandTorch" then check(grips(e) == "secondary=0", "catalogue: a mod can replace gripsFor") end
+    end
+    SF.gripsFor = old
 end
 
 -- Failing styles -----------------------------------------------------------------------------------------------
 
 do
-    SF.registerStyle{ id = "broken", priority = 50, matches = function() error("boom") end }
+    SF.registerStyle{ id = "broken", slot = "both", items = { "empty" }, priority = 50,
+        matches = function() error("boom") end }
     local p = Player(3)
+    p:hold(nil, nil)
     SF.update(p)
-    check(SF.getActiveStyle(p).id == "fists", "a style whose matches fails is passed over")
+    check(active(p, "both") == "fists", "a style whose matches fails is passed over")
+    SF.refresh(p)
     local reports = 0
     for _, line in ipairs(printed) do
         if line:find("broken: matches failed", 1, true) then reports = reports + 1 end
     end
-    SF.refresh(p)
-    local again = 0
-    for _, line in ipairs(printed) do
-        if line:find("broken: matches failed", 1, true) then again = again + 1 end
-    end
-    check(reports == 1 and again == 1, "a failure is reported once")
+    check(reports == 1, "a failure is reported once")
 end
 
 do
@@ -324,6 +589,219 @@ do
         if line:find("unknown weapon category mymod:nothing", 1, true) then warnings = warnings + 1 end
     end
     check(warnings == 1, "an unknown category is warned about once")
+end
+
+-- The Styles page, against stubbed UI classes: builds, refreshes, draws every row and detail, and clicks each
+-- button. It can't show the page looks right, only that none of its code paths fail.
+do
+    package.path = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/lua/client/?.lua;" .. package.path
+    package.preload["ISUI/ISPanelJoypad"] = function() end
+    package.preload["ISUI/ISScrollingListBox"] = function() end
+    package.preload["ISUI/ISButton"] = function() end
+    UIFont = { Small = "small" }
+    getTextManager = function()
+        return {
+            getFontHeight = function() return 16 end,
+            MeasureStringX = function(_, _, text) return #text * 7 end,
+            -- Wraps at 7 px a character, like MeasureStringX, so long lines come back split.
+            WrapText = function(_, _, text, width)
+                local per, out, line = math.floor(width / 7), {}, ""
+                for word in text:gmatch("%S+") do
+                    if line ~= "" and #line + 1 + #word > per then
+                        out[#out + 1] = line
+                        line = word
+                    else
+                        line = line == "" and word or (line .. " " .. word)
+                    end
+                end
+                out[#out + 1] = line
+                return table.concat(out, "\n")
+            end,
+        }
+    end
+    getText = function(key, a, b) return key .. (a and (" " .. tostring(a)) or "") .. (b and (" " .. tostring(b)) or "") end
+    getTextOrNull = function(key) return key:find("^UI_") and ("T:" .. key) or nil end
+    local drawn = {}
+    local function Element(x, y, w, h)
+        local e = { x = x, y = y, width = w, height = h, children = {} }
+        function e:instantiate() end
+        function e:addChild(child) self.children[#self.children + 1] = child; child.parent = self end
+        function e:setHeight(v) self.height = v end
+        function e:setWidth(v) self.width = v end
+        function e:getWidth() return self.width end
+        function e:drawText(text) drawn[#drawn + 1] = text end
+        function e:drawSelection() end
+        function e:drawMouseOverHighlight() end
+        function e:isMouseOver() return false end
+        function e:isMouseOverScrollBar() return false end
+        function e:isVScrollBarVisible() return false end
+        function e:setWidthAndParentWidth(v) self.width = v end
+        function e:setHeightAndParentHeight(v) self.height = v end
+        return e
+    end
+    ISPanelJoypad = {}
+    function ISPanelJoypad:derive(_)
+        local class = {}
+        setmetatable(class, { __index = ISPanelJoypad })
+        class.__index = class
+        return class
+    end
+    function ISPanelJoypad.new(class, x, y, w, h)
+        local o = Element(x, y, w, h)
+        return setmetatable(o, { __index = function(t, k) return rawget(class, k) or ISPanelJoypad[k] end })
+    end
+    for _, name in ipairs({ "createChildren", "prerender", "render", "initialise" }) do
+        ISPanelJoypad[name] = function() end
+    end
+    ISScrollingListBox = {
+        new = function(_, x, y, w, h)
+            local l = Element(x, y, w, h)
+            l.items, l.count, l.selected, l.yscroll = {}, 0, -1, 0
+            function l:initialise() end
+            function l:clear() self.items, self.count = {}, 0 end
+            function l:addItem(text, item)
+                local i = { text = text, item = item, itemindex = self.count + 1, height = 24 }
+                self.items[#self.items + 1] = i
+                self.count = self.count + 1
+                return i
+            end
+            function l:getYScroll() return self.yscroll end
+            function l:setYScroll(v) self.yscroll = v end
+            function l:setOnMouseDownFunction(target, fn) self.target, self.onmousedown = target, fn end
+            return l
+        end,
+    }
+    ISButton = {
+        new = function(_, x, y, w, h, title, target, onclick)
+            local b = Element(x, y, w, h)
+            b.title, b.target, b.onclick, b.enabled = title, target, onclick, true
+            function b:initialise() end
+            function b:setEnable(v) self.enabled = v end
+            function b:setTitle(v) self.title = v end
+            function b:setTooltip(v) self.tooltip = v end
+            function b:click() if self.enabled then self.onclick(self.target) end end
+            return b
+        end,
+    }
+    local p = Player(0)
+    function p:isDead() return false end
+    local torch = Item("Base.HandTorch", { name = "Flashlight" })
+    p:carry(katana, crowbar, torch, Item("Base.Rock"))
+    p:hold(katana, nil)
+    getSpecificPlayer = function() return p end
+    SF.update(p)
+
+    local SFStylePage = require "StyleFramework/SF_StylePage"
+    local page = SFStylePage:new(0, 8, 0)
+    page:initialise()
+    page:createChildren()
+    local function rows()
+        local out = {}
+        for _, row in ipairs(page.list.items) do
+            local r = row.item
+            out[#out + 1] = r.item and ("I:" .. r.item.entry.key .. (r.item.expanded and "+" or "-")) or
+                r.style and ("S:" .. r.style.style.id) or r.grip and ("G:" .. r.grip.slot) or "?"
+        end
+        return table.concat(out, " ")
+    end
+    check(rows():find("^I:Base.Katana%+ G:primary S:blade S:blade_alt G:secondary %? G:both S:blade2h " ..
+        "S:blade2h_alt I:empty%- I:Base.Crowbar%- I:Base.HandTorch%- I:Base.Rock%-$") ~= nil, "page: held item expanded first, then empty hands, then carried ("
+        .. rows() .. ")")
+    check(page.list.items[5].item.grip and page.list.items[6].text == "UI_SF_BaseGame",
+        "page: a grip with no learned style says base game")
+    check(not rows():find("secret", 1, true), "page: unlearned styles aren't listed")
+    check(page:holdingText():find("UI_SF_Slot_primary: Katana", 1, true) ~= nil and
+        page:holdingText():find("UI_SF_Slot_both", 1, true) == nil, "page: the holding line names the live slots")
+    check(page:selectedRow() ~= nil and page:selectedRow().active, "page: starts on the style in use")
+
+    local function find(pattern)
+        for i, row in ipairs(page.list.items) do
+            local r = row.item
+            local label = r.item and ("I:" .. r.item.entry.key) or r.style and (r.entry.key .. "/" .. r.grip.slot ..
+                "/" .. r.style.style.id) or r.grip and ("G:" .. r.grip.slot) or ""
+            if label == pattern then return i, row end
+        end
+    end
+    local function click(pattern)
+        local i, row = find(pattern)
+        if not i then return false end
+        page.list.selected = i
+        page:onSelect(row.item)
+        return true
+    end
+
+    -- Expand / collapse.
+    check(click("I:Base.Crowbar") and rows():find("I:Base.Crowbar%+ G:primary %? G:secondary S:crowbar_off S:off_aiming I:Base.HandTorch") ~= nil,
+        "page: clicking an item expands it")
+    check(page:selectedRow() ~= nil, "page: clicking an item keeps the selected style")
+    click("I:Base.Crowbar")
+    check(rows():find("I:Base.Crowbar%- I:Base.HandTorch") ~= nil, "page: clicking it again collapses it")
+    click("I:Base.Katana")
+    check(rows():find("^I:Base.Katana%- I:empty") ~= nil, "page: a held item can be collapsed too")
+    click("I:Base.Katana")
+
+    local ok, problem = pcall(function()
+        for _, row in ipairs(page.list.items) do
+            SFStylePage.drawRow(page.list, 0, row, false)
+            if row.item.style then
+                page.list.selected = row.itemindex
+                page:render()
+            end
+        end
+    end)
+    check(ok, "page: every row and its details draw (" .. tostring(problem) .. ")")
+    local widest, most = 0, 0
+    for _, row in ipairs(page.list.items) do
+        if row.item.style then
+            local lines = page:detailLines(row.item.style, row.item.grip, row.item.entry)
+            most = math.max(most, #lines)
+            for _, line in ipairs(lines) do widest = math.max(widest, #line.text * 7) end
+        end
+    end
+    check(widest <= 440 and most <= 4, "page: detail lines wrap to the page (" .. widest .. " px, " .. most .. " lines)")
+
+    -- Picks, in hand and not.
+    SF.forget(p, "primary", "Base.Katana")
+    page:refresh(true)
+    check(click("Base.Katana/primary/blade_alt"), "page: blade_alt is listed for the katana in the main hand")
+    check(page.enableButton.enabled and page.disableButton.enabled, "page: an unpicked style offers both buttons")
+    page.enableButton:click()
+    check(active(p, "primary") == "blade_alt" and SF.getPick(p, "primary") == "blade_alt",
+        "page: Enable picks it for the katana in the main hand")
+    check(not page.enableButton.enabled, "page: after Enable, Enable has nothing left to do")
+    click("Base.Katana/both/blade2h")
+    page.enableButton:click()
+    check(SF.getPick(p, "both", "Base.Katana") == "blade2h" and active(p, "primary") == "blade_alt",
+        "page: Enable for a grip not in use picks it for later, without changing what's in use")
+    click("I:Base.Crowbar")
+    check(click("Base.Crowbar/secondary/off_aiming"), "page: a carried item's styles can be picked")
+    page.enableButton:click()
+    check(SF.getPick(p, "secondary", "Base.Crowbar") == "off_aiming", "page: picked for the crowbar in the off hand")
+
+    click("Base.Katana/primary/blade_alt")
+    page.disableButton:click()
+    check(not SF.isEnabled(p, "blade_alt") and active(p, "primary") == "blade", "page: Disable falls back")
+    check(page.enableButton.enabled and not page.disableButton.enabled, "page: a disabled style offers only Enable")
+    click("Base.Katana/primary/blade")
+    page.disableButton:click()
+    check(active(p, "primary") == nil, "page: every style disabled leaves the base game")
+    page.enableButton:click()
+    click("Base.Katana/primary/blade_alt")
+    page.enableButton:click()
+    check(active(p, "primary") == "blade_alt", "page: Enable on a disabled style turns it on and picks it")
+
+    -- A carried item that's no longer carried drops out.
+    p.carried = { katana }
+    page:refresh(false)
+    check(not rows():find("Crowbar", 1, true), "page: an item no longer carried drops out")
+
+    local ok2, problem2 = pcall(function() page:prerender() page:render() end)
+    check(ok2, "page: prerender and render run (" .. tostring(problem2) .. ")")
+    p.carried = {}
+    page:refresh(true)
+    check(rows():find("I:empty", 1, true) ~= nil, "page: empty hands stay listed with nothing carried")
+    p:hold(nil, nil)
+    SF.update(p)
 end
 
 -- Kahlua differences the stubs can't reproduce ---------------------------------------------------------------

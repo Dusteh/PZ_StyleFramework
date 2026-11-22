@@ -1,11 +1,11 @@
 -- Style Framework dev kit (never ships; ./deploy.sh copies it in, --release leaves it out). Registers sample
--- styles that print when they switch, so the selector can be watched in game with -debug:
+-- styles for each hand slot that print when they switch, so the selector can be watched in game with -debug:
 --
---   SFDevKit.status()        the loadout, the candidates and the active style
---   SFDevKit.choose(id)      pick a style (it wins whenever it fits)
---   SFDevKit.toggle(id)      enable / disable a style
---   SFDevKit.trace(on)       the framework's own trace lines
---   SFDevKit.give()          a katana, a gold ring and a flashlight, to try the sample styles
+--   SFDevKit.status()            each slot: what it holds, its candidates, its pick and its active style
+--   SFDevKit.choose(slot, id)    pick a style for what the slot holds now ("primary", "secondary", "both")
+--   SFDevKit.toggle(id)          enable / disable a style
+--   SFDevKit.trace(on)           the framework's own trace lines
+--   SFDevKit.give()              a katana, a nightstick and a flashlight, to try the sample styles
 local SF = require "StyleFramework/SF_API"
 
 SFDevKit = {}
@@ -16,28 +16,51 @@ end
 
 local function sample(definition)
     definition.group = "Dev kit"
-    definition.onActivate = function(character)
-        say(definition.id .. " active")
+    definition.onActivate = function(character, slot)
+        say(slot .. ": " .. definition.id .. " active")
         character:setHaloNote(definition.name)
     end
-    definition.onDeactivate = function()
-        say(definition.id .. " inactive")
+    definition.onDeactivate = function(_, slot)
+        say(slot .. ": " .. definition.id .. " inactive")
     end
     SF.registerStyle(definition)
 end
 
--- Three styles fit a long blade (any grip, two hands, one hand), so choose() has something to do; the off-hand
--- style fits a free off-hand item (a torch, a second weapon).
-sample{ id = "sf_dev_unarmed", name = "Dev: Unarmed", match = { emptyHanded = true } }
-sample{ id = "sf_dev_ringed", name = "Dev: Ringed fist", priority = 5,
-    match = { emptyHanded = true, worn = { location = "base:right_ringfinger" } } }
-sample{ id = "sf_dev_blade", name = "Dev: Long blade", priority = 1,
-    match = { primary = { categories = { "base:longblade" } } } }
-sample{ id = "sf_dev_blade_twohand", name = "Dev: Long blade, two hands",
-    match = { primary = { categories = { "base:longblade" } }, twoHanded = true } }
-sample{ id = "sf_dev_blade_onehand", name = "Dev: Long blade, one hand",
-    match = { primary = { categories = { "base:longblade" } }, oneHanded = true } }
-sample{ id = "sf_dev_offhand", name = "Dev: Something in the off hand", priority = 2, match = { offHanded = true } }
+-- Each style lists exactly the items it accepts. The swords here are the dev kit's own list; the block after
+-- adds more, the way another mod would.
+local SWORDS = { "Base.Katana", "Base.Machete" }
+
+-- Both hands: unarmed, and two sword styles so a pick has something to do.
+sample{ id = "sf_dev_unarmed", slot = "both", name = "Dev: Unarmed", items = { "empty" },
+    description = "Both hands empty." }
+sample{ id = "sf_dev_blade_both", slot = "both", name = "Dev: Two-handed blade", items = SWORDS, priority = 1,
+    description = "A sword in both hands. Priority 1: the default." }
+sample{ id = "sf_dev_blade_both_alt", slot = "both", name = "Dev: Two-handed blade (alt)", items = SWORDS,
+    description = "A sword in both hands. Enable it to pick it over the default." }
+
+-- Main hand: two sword styles, and an empty main hand (when the off hand holds something).
+sample{ id = "sf_dev_blade_main", slot = "primary", name = "Dev: One-handed blade", items = SWORDS,
+    priority = 1, description = "A sword in the main hand. Priority 1: the default." }
+sample{ id = "sf_dev_blade_main_alt", slot = "primary", name = "Dev: One-handed blade (alt)", items = SWORDS,
+    description = "A sword in the main hand. Enable it to pick it over the default." }
+sample{ id = "sf_dev_main_empty", slot = "primary", name = "Dev: Free main hand", items = { "empty" },
+    description = "An empty main hand while the off hand holds something." }
+
+-- Off hand: a flashlight, or empty. Anything else there gets the game's default behavior.
+sample{ id = "sf_dev_torch", slot = "secondary", name = "Dev: Flashlight", items = { "Base.HandTorch" },
+    description = "A flashlight in the off hand." }
+sample{ id = "sf_dev_off_empty", slot = "secondary", name = "Dev: Free off hand", items = { "empty" },
+    description = "An empty off hand while the main hand holds something." }
+
+-- As if from another mod that depends on Style Framework: it adds its items to styles it doesn't own. The baton's
+-- items arrive before the baton style registers, to show load order doesn't matter.
+SF.acceptItems("sf_dev_baton", { "Base.Nightstick" })
+for _, id in ipairs({ "sf_dev_blade_both", "sf_dev_blade_both_alt", "sf_dev_blade_main", "sf_dev_blade_main_alt" }) do
+    SF.acceptItems(id, { "Base.CrudeSword", "Base.Sword", "Base.Sword_Scrap" })
+end
+sample{ id = "sf_dev_baton", slot = "primary", name = "Dev: Baton", items = { "Base.Baton_Dev_Missing" },
+    description = "A nightstick in the main hand (added by acceptItems before this style registered). It also " ..
+        "lists an item that doesn't exist, so the log shows the warning." }
 
 local function player()
     return getSpecificPlayer(0)
@@ -46,37 +69,36 @@ end
 function SFDevKit.status()
     local character = player()
     local loadout = SF.getLoadout(character)
-    local function name(item)
-        return item and item:getFullType() or "-"
-    end
-    say("primary " .. name(loadout.primary) .. ", secondary " .. name(loadout.secondary) ..
-        " (" .. (loadout.twoHanded and "two hands" or loadout.oneHanded and "one hand" or
-        loadout.offHanded and "off hand in use" or "empty hands") .. ")" .. (loadout.aiming and ", aiming" or ""))
     for location, item in pairs(loadout.worn) do
-        say("  worn " .. location .. ": " .. item:getFullType())
+        say("worn " .. location .. ": " .. item:getFullType())
     end
-    local candidates = SF.getCandidates(character, loadout)
-    for _, style in ipairs(candidates) do
-        say("  candidate " .. style.id .. " (priority " .. style.priority .. ")")
+    for _, slot in ipairs(SF.SLOTS) do
+        local held = loadout.slots[slot]
+        if not held.live then
+            say(slot .. ": not in use")
+        else
+            local names = {}
+            for _, style in ipairs(SF.getCandidates(character, slot, loadout)) do
+                names[#names + 1] = style.id .. " (" .. style.priority .. ")"
+            end
+            local active = SF.getActiveStyle(character, slot)
+            say(slot .. ": " .. SF.itemKey(held.item) .. "; candidates " ..
+                (#names > 0 and table.concat(names, ", ") or "none") .. "; pick " ..
+                tostring(SF.getPick(character, slot)) .. "; active " .. (active and active.id or "none") ..
+                "; " .. SF.VARIABLES[slot] .. "=" .. tostring(character:getVariableString(SF.VARIABLES[slot])))
+        end
     end
-    if #candidates == 0 then
-        say("  no candidates")
-    end
-    -- The saved choices, read straight from modData (the dev kit may; other mods use SF.choose / SF.isEnabled).
-    local saved = character:getModData().StyleFramework or {}
     local disabled = {}
-    for id in pairs(saved.disabled or {}) do
-        disabled[#disabled + 1] = id
+    for _, style in ipairs(SF.getStyles()) do
+        if not SF.isEnabled(character, style.id) then
+            disabled[#disabled + 1] = style.id
+        end
     end
-    say("  choices (newest first): " .. (saved.recent and #saved.recent > 0 and table.concat(saved.recent, ", ")
-        or "none") .. "; disabled: " .. (#disabled > 0 and table.concat(disabled, ", ") or "none"))
-    local active = SF.getActiveStyle(character)
-    say("active: " .. (active and active.id or "none") .. "; SFStyle=" ..
-        tostring(character:getVariableString("SFStyle")))
+    say("disabled: " .. (#disabled > 0 and table.concat(disabled, ", ") or "none"))
 end
 
-function SFDevKit.choose(id)
-    SF.choose(player(), id)
+function SFDevKit.choose(slot, id)
+    SF.choose(player(), slot, id)
     SFDevKit.status()
 end
 
@@ -93,7 +115,7 @@ end
 function SFDevKit.give()
     local inventory = player():getInventory()
     inventory:AddItem("Base.Katana")
-    inventory:AddItem("Base.Ring_Right_RingFinger_Gold")
     inventory:AddItem("Base.HandTorch")
-    say("added a katana, a gold ring and a flashlight")
+    inventory:AddItem("Base.Nightstick")
+    say("added a katana, a nightstick and a flashlight")
 end
