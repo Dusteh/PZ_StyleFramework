@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Style Framework - Photon Sword: the photon sword style's "cleave" move. Our own node, which names the style's own clip (SFPS_HeavyCleave, by tools/anim/make_heavy.py)
+<!-- Style Framework - Photon Sword: the photon sword style's "cleave" move. Our own node, which names one of the game's clips (Bob_AttackBat01_CritHit, a stand-in until the style has its own)
      and the game's attack events, so the game's attack runs on it: the hit check (AttackCollisionCheck), swing
      sound, voice, movement lock, melee delay and the zombie's hit reaction. AimFloorAnim false leaves floor
      attacks to the game. Priority 10 is above the game's two-handed swings (4) while the style is active.
@@ -7,7 +7,7 @@
 <animNode>
 	<m_Name>SFPSPhotonSwordCleave</m_Name>
 	<m_Priority>10</m_Priority>
-	<m_AnimName>SFPS_HeavyCleave</m_AnimName>
+	<m_AnimName>Bob_AttackBat01_CritHit</m_AnimName>
 	<m_Looped>false</m_Looped>
 	<m_BlendTime>0.15</m_BlendTime>
 	<m_BlendOutTime>0.25</m_BlendOutTime>
@@ -21,7 +21,7 @@
 	<m_Events><m_EventName>PlayerVoiceSound</m_EventName><m_Time>Start</m_Time><m_ParameterValue>MeleeAttackHeavy</m_ParameterValue></m_Events>
 	<m_Events><m_EventName>SetVariable</m_EventName><m_TimePc>0.1</m_TimePc><m_ParameterValue>ZombieHitReaction=HeadLeft</m_ParameterValue></m_Events>
 	<m_Events><m_EventName>BlockMovement</m_EventName><m_TimePc>0.1</m_TimePc><m_ParameterValue>TRUE</m_ParameterValue></m_Events>
-	<m_Events><m_EventName>AttackCollisionCheck</m_EventName><m_TimePc>0.5</m_TimePc><m_ParameterValue>MeleeSwing</m_ParameterValue></m_Events>
+	<m_Events><m_EventName>AttackCollisionCheck</m_EventName><m_TimePc>0.25</m_TimePc><m_ParameterValue>MeleeSwing</m_ParameterValue></m_Events>
 	<m_Events><m_EventName>BlockMovement</m_EventName><m_Time>End</m_Time><m_ParameterValue>FALSE</m_ParameterValue></m_Events>
 	<m_Events><m_EventName>AttackAnim</m_EventName><m_Time>End</m_Time><m_ParameterValue>FALSE</m_ParameterValue></m_Events>
 	<m_Events><m_EventName>SetMeleeDelay</m_EventName><m_Time>End</m_Time><m_ParameterValue>12</m_ParameterValue></m_Events>

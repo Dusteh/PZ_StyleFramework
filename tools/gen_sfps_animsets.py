@@ -17,16 +17,18 @@ OUT = os.path.join(ROOT, "StyleFrameworkPhotonSword", "Contents", "mods", "Style
                    "42", "media", "AnimSets", "player", "melee", "2handed")
 STYLE = "sfps_photon_sword"
 
-# move -> (node name suffix, clip, hit point as a fraction of the clip, heavy). The cuts name the game's
-# two-handed clips as stand-ins; the heavies are the style's own, written by tools/anim/make_heavy.py, and
-# their hit points match its strikes (slam 0.45, cleave 0.50, thrust 0.50 of the clip).
+# move -> (node name suffix, clip, hit point as a fraction of the clip, heavy). All are the game's own
+# katana clips (the katana swings as a bat) as stand-ins until the style has its own: the cuts its three
+# swings, the heavies their critical-hit versions, at vanilla's hit point (0.25). The game has no
+# two-handed thrust, so the thrust uses the uppercut. tools/anim/make_heavy.py's own heavies are set aside
+# until their grip holds steady in the hands.
 MOVES = {
     "cut1": ("Cut1", "Bob_AttackBat01_Hit", 0.25, False),
     "cut2": ("Cut2", "Bob_AttackBat03_Hit", 0.25, False),
     "cut3": ("Cut3", "Bob_AttackBat02_Hit", 0.25, False),
-    "slam": ("Slam", "SFPS_HeavySlam", 0.45, True),
-    "cleave": ("Cleave", "SFPS_HeavyCleave", 0.50, True),
-    "thrust": ("Thrust", "SFPS_HeavyThrust", 0.50, True),
+    "slam": ("Slam", "Bob_AttackBat02_CritHit", 0.25, True),
+    "cleave": ("Cleave", "Bob_AttackBat01_CritHit", 0.25, True),
+    "thrust": ("Thrust", "Bob_AttackBat03_CritHit", 0.25, True),
 }
 
 HEADER = """<?xml version="1.0" encoding="utf-8"?>

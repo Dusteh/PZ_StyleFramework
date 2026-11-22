@@ -438,11 +438,14 @@ has a fighting style without Senator's mods. Photon Sword Forms, the version bui
   Continuous heavy attacks off (its default). `SFPS.trace` turns on its swing lines.
 - **The moves** (`42/media/AnimSets/player/melee/2handed`): six complete nodes of our own, written by
   `tools/gen_sfps_animsets.py` from its `MOVES` table. They need `SFBothStyle` = `sfps_photon_sword` and
-  `SFMove`. The cuts name the game's two-handed clips (`Bob_AttackBat01/03/02_Hit`) as stand-ins until the
-  style has its own; the heavies play the style's own clips, and their `AttackCollisionCheck` points match the
-  clips' strikes. Re-run the tool after changing `MOVES`.
-- **The heavy clips** (`common/media/anims_X/SFPS/SFPS_Heavy{Slam,Cleave,Thrust}.x`): written by
-  `tools/anim/make_heavy.py` from vanilla's two-handed aim, on `tools/anim/animlib.py` (a copy of photon
+  `SFMove`. All six name the game's katana clips (the katana swings as a bat) as stand-ins until the style has
+  its own: the cuts `Bob_AttackBat01/03/02_Hit`, the heavies their critical hits (`Bob_AttackBat02/01/03_CritHit`
+  for slam, cleave and thrust; the game has no two-handed thrust, so the thrust is the uppercut), all hitting at
+  vanilla's 0.25. Re-run the tool after changing `MOVES`.
+- **Our own heavy clips are set aside**: their grip turned in the hands mid-swing, where a real strike keeps
+  the wrists locked in line with the forearms and hands. They don't ship; to revisit, run
+  `tools/anim/make_heavy.py`, which writes `common/media/anims_X/SFPS/SFPS_Heavy{Slam,Cleave,Thrust}.x`, and
+  point `MOVES` back at them. It works from vanilla's two-handed aim, on `tools/anim/animlib.py` (a copy of photon
   sword's helper, on pzanim). An overhead slam, a wide cleave and a lunging thrust: the weapon's path through
   windup, strike and follow-through, the torso yawing or leaning into the blow, the body sinking into planted
   feet, both hands on the hilt. Each arm is a true hinge at the elbow; the hand may turn round the hilt and the
@@ -506,7 +509,7 @@ modtools.conf                   the mods this repo builds (read by the scripts b
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
 release.sh                      checks and builds the Workshop copies into releases/ and ~/Zomboid/Workshop/
 tools/gen_sfps_animsets.py      writes the patch's AnimSet nodes from its MOVES table
-tools/anim/make_heavy.py        authors the patch's three heavy clips (with animlib.py, on pzanim)
+tools/anim/make_heavy.py        authors heavy clips of our own, set aside for now (with animlib.py, on pzanim)
 tools/gen_art.py                paints the patch's preview, poster and icon (Pillow, DejaVu fonts)
 tools/common/                   vendored from pz_modtools by its sync.py: change it there, never here
 LICENSE                         MIT
