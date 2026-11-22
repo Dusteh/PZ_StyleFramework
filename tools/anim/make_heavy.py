@@ -8,9 +8,10 @@ Starts from vanilla's two-handed aim (Bob_IdleAimBat, frame 0), the pose the swo
 move is a weapon path (where the grip sits and where the blade points, as offsets from the aim pose)
 through windup, strike, follow-through and recovery, with the torso yawing or leaning into the blow
 and the body sinking into planted feet at the impact. Both arms are solved so each hand keeps its
-vanilla grip on the hilt (the blade runs along Prop1's +Y), and Prop2 rides with the off hand. The
-root stays put, as the game's own attack clips do: the power is in the arc, the torso and the sink,
-not in root motion.
+vanilla grip on the hilt (the blade runs along Prop1's +Y), and Prop2 rides with the off hand. Where
+the blade's turn would bend a wrist past WRIST_LIMIT, the hand's turn blends toward the neutral wrist
+while its place on the hilt holds. The root stays put, as the game's own attack clips do: the power is
+in the arc, the torso and the sink, not in root motion.
 
 Writes common/media/anims_X/SFPS/SFPS_Heavy{Slam,Cleave,Thrust}.x (under common/, not 42/: the game
 only loads a mod's 42/media/anims_X if common/media/anims_X exists). The AnimSet nodes that play them
@@ -26,12 +27,14 @@ import numpy as np
 
 from animlib import xfile
 from animlib import DEFAULT_PZ, Pose, rotation_between, solve_leg, solve_limb, write
+from pzanim.rotations import rodrigues
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "StyleFrameworkPhotonSword/Contents/mods/StyleFrameworkPhotonSword/common/media/anims_X/SFPS"
 BASE = "media/anims_X/Bob/Bob_IdleAimBat.x"
 TICKS_PER_SECOND = 4800  # the game's clip tick rate (30 frames a second)
 BLADE_LENGTH = 1.0       # grip to tip, for the reach metrics
+WRIST_LIMIT = np.radians(35)  # most bend past the forearm line a wrist may take; the aim pose sits near 12
 
 # The model's space: +X is the character's left, +Y up, -Z forward.
 UP = np.array([0.0, 1.0, 0.0])
@@ -80,7 +83,32 @@ def lerp(a, b, f):
     return tuple(x + (y - x) * f for x, y in zip(a, b))
 
 
-def frame(base, grips, prop2, aim, keys, u):
+def axis_angle(c):
+    """Axis and angle of a column-vector rotation matrix."""
+    angle = np.arccos(np.clip((np.trace(c) - 1) / 2, -1, 1))
+    if angle < 1e-9:
+        return UP, 0.0
+    axis = np.array([c[2, 1] - c[1, 2], c[0, 2] - c[2, 0], c[1, 0] - c[0, 1]])
+    # Near 180 degrees the skew entries shrink with sin(angle) and lose precision; renormalize so the
+    # axis stays unit, or rodrigues would shear the matrix. At exactly 180 the skew vanishes and the
+    # axis is the widest column of c + I (which is 2 * axis * axis.T there).
+    norm = np.linalg.norm(axis)
+    if norm < 1e-9:
+        axis = (c + np.eye(3))[:, int(np.argmax(np.linalg.norm(c + np.eye(3), axis=0)))]
+        norm = np.linalg.norm(axis)
+    return axis / norm, angle
+
+
+def wrist_dev(pose, s, axis):
+    """Degrees between the hand's tracking axis and the forearm's line: the wrist's bend."""
+    fore = pose.position(f"Bip01_{s}_Hand") - pose.position(f"Bip01_{s}_Forearm")
+    fore /= np.linalg.norm(fore)
+    hand = pose.world[f"Bip01_{s}_Hand"][axis, :3]
+    hand = hand / np.linalg.norm(hand)
+    return np.arccos(np.clip(np.dot(hand, fore), -1, 1))
+
+
+def frame(base, grips, prop2, aim, keys, u, wrists):
     a, b, f = segment(keys, u)
     offset = lerp(a[0], b[0], f)
     dir_a = np.array(a[1]) if a[1] is not None else aim[1, :3]
@@ -130,6 +158,29 @@ def frame(base, grips, prop2, aim, keys, u):
     for s in "RL":
         solve_limb(pose, *(f"Bip01_{s}_{b}" for b in ("UpperArm", "Forearm", "Hand")),
                    grips[s] @ prop, ELBOW_POLE[s])
+        # The grip turns the hand with the blade, and a blade that whips overhead would bend the wrist
+        # back past what it can take. Past WRIST_LIMIT the hand's turn is blended toward the neutral wrist
+        # (its aim-pose relationship to the forearm), just enough to stay under the limit. The hand keeps
+        # its place on the hilt; only its turn gives way.
+        axis, hand_local, hand_scale = wrists[s]
+        dev = wrist_dev(pose, s, axis)
+        if dev > WRIST_LIMIT:
+            fore_rot = pose.world[f"Bip01_{s}_Forearm"][:3, :3]
+            neutral = (hand_local @ fore_rot).T
+            grip = (pose.world[f"Bip01_{s}_Hand"][:3, :3] / hand_scale[:, None]).T
+            k, angle = axis_angle(grip @ neutral.T)
+            t = WRIST_LIMIT / dev
+            for _ in range(8):
+                turned = rodrigues(k, angle * t) @ neutral
+                world = pose.world[f"Bip01_{s}_Hand"].copy()
+                # The vanilla hand carries a row scale; keep it on the left of the turn (scale @ rotation),
+                # the form the .x keys write exactly. A turn left of the scale would shear the matrix.
+                world[:3, :3] = hand_scale[:, None] * turned.T
+                pose.set_world(f"Bip01_{s}_Hand", world)
+                dev = wrist_dev(pose, s, axis)
+                if dev <= WRIST_LIMIT:
+                    break
+                t *= WRIST_LIMIT / dev
     pose.set_world("Bip01_Prop2", prop2 @ pose.world["Bip01_L_Hand"])
     return pose
 
@@ -145,10 +196,19 @@ def main():
     aim = base.world["Bip01_Prop1"].copy()
     grips = {s: base.world[f"Bip01_{s}_Hand"] @ np.linalg.inv(aim) for s in "RL"}
     prop2 = base.world["Bip01_Prop2"] @ np.linalg.inv(base.world["Bip01_L_Hand"])
+    wrists = {}
+    for s in "RL":
+        fore = base.position(f"Bip01_{s}_Hand") - base.position(f"Bip01_{s}_Forearm")
+        fore /= np.linalg.norm(fore)
+        rot = base.world[f"Bip01_{s}_Hand"][:3, :3]
+        axis = int(np.argmax([abs(np.dot(rot[i], fore)) for i in range(3)]))
+        scale = np.linalg.norm(rot, axis=1)
+        hand_local = (rot / scale[:, None]) @ np.linalg.inv(base.world[f"Bip01_{s}_Forearm"][:3, :3])
+        wrists[s] = (axis, hand_local, scale)
 
     for name, (seconds, keys, path) in MOVES.items():
         ticks = round(seconds * TICKS_PER_SECOND)
-        frames = [(round(ticks * i / keys), frame(base, grips, prop2, aim, path, i / keys))
+        frames = [(round(ticks * i / keys), frame(base, grips, prop2, aim, path, i / keys, wrists))
                   for i in range(keys + 1)]
         slip = max(np.linalg.norm((p.world[f"Bip01_{s}_Hand"] @ np.linalg.inv(p.world["Bip01_Prop1"]))[3, :3]
                                   - grips[s][3, :3]) for _, p in frames for s in "RL")
@@ -157,8 +217,9 @@ def main():
         tips = [p.position("Bip01_Prop1") + p.world["Bip01_Prop1"][1, :3] * BLADE_LENGTH for _, p in frames]
         low = min(t[1] for t in tips)
         reach = max(-t[2] for t in tips)
+        bend = max(np.degrees(wrist_dev(p, s, wrists[s][0])) for _, p in frames for s in "RL")
         print(f"{name}: {keys + 1} keys over {seconds}s; hands slip {slip:.2g}, feet slide {slide:.2g}, "
-              f"lowest tip {low:.3f}, furthest reach {reach:.3f}")
+              f"lowest tip {low:.3f}, furthest reach {reach:.3f}, wrist bend {bend:.1f} deg")
         write(clip, frames, args.out / f"{name}.x", name)
 
 
