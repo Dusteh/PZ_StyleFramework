@@ -17,20 +17,24 @@ OUT = os.path.join(ROOT, "StyleFrameworkPhotonSword", "Contents", "mods", "Style
                    "42", "media", "AnimSets", "player", "melee", "2handed")
 STYLE = "sfps_photon_sword"
 
-# move -> (node name suffix, clip, hit point as a fraction of the clip, heavy)
+# move -> (node name suffix, clip, hit point as a fraction of the clip, heavy). The cuts name the game's
+# two-handed clips as stand-ins; the heavies are the style's own, written by tools/anim/make_heavy.py, and
+# their hit points match its strikes (slam 0.45, cleave 0.50, thrust 0.50 of the clip).
 MOVES = {
     "cut1": ("Cut1", "Bob_AttackBat01_Hit", 0.25, False),
     "cut2": ("Cut2", "Bob_AttackBat03_Hit", 0.25, False),
     "cut3": ("Cut3", "Bob_AttackBat02_Hit", 0.25, False),
-    "heavy": ("Heavy", "Bob_Attack2H_Heavy01_Hit", 0.25, True),
+    "slam": ("Slam", "SFPS_HeavySlam", 0.45, True),
+    "cleave": ("Cleave", "SFPS_HeavyCleave", 0.50, True),
+    "thrust": ("Thrust", "SFPS_HeavyThrust", 0.50, True),
 }
 
 HEADER = """<?xml version="1.0" encoding="utf-8"?>
-<!-- Style Framework - Photon Sword: the photon sword style's "{move}" move. Our own node, which names one of
-     the game's clips ({clip}, a stand-in until the style has its own) and the game's attack events, so the
-     game's attack runs on it: the hit check (AttackCollisionCheck), swing sound, voice, movement lock, melee
-     delay and the zombie's hit reaction. AimFloorAnim false leaves floor attacks to the game. Priority 10 is
-     above the game's two-handed swings (4) while the style is active. Written by tools/gen_sfps_animsets.py. -->
+<!-- Style Framework - Photon Sword: the photon sword style's "{move}" move. Our own node, which names {clip_note}
+     and the game's attack events, so the game's attack runs on it: the hit check (AttackCollisionCheck), swing
+     sound, voice, movement lock, melee delay and the zombie's hit reaction. AimFloorAnim false leaves floor
+     attacks to the game. Priority 10 is above the game's two-handed swings (4) while the style is active.
+     Written by tools/gen_sfps_animsets.py. -->
 """
 
 NODE = """<animNode>
@@ -70,7 +74,9 @@ def node(move, suffix, clip, hit, heavy):
                    "<m_ParameterValue></m_ParameterValue></m_Events>\n" if heavy else
                    "\t<m_Events><m_EventName>PlaySwingSound</m_EventName><m_Time>Start</m_Time>"
                    "<m_ParameterValue></m_ParameterValue></m_Events>\n")
-    return (HEADER.format(move=move, clip=clip) +
+    clip_note = (f"the style's own clip ({clip}, by tools/anim/make_heavy.py)" if clip.startswith("SFPS_")
+                 else f"one of the game's clips ({clip}, a stand-in until the style has its own)")
+    return (HEADER.format(move=move, clip_note=clip_note) +
             NODE.format(suffix=suffix, clip=clip, style=STYLE, move=move, hit=hit,
                         swing_sound=swing_sound, voice="MeleeAttackHeavy" if heavy else "MeleeAttack"))
 

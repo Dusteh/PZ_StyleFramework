@@ -18,7 +18,9 @@ SF.registerStyle{
     attacks = {
         combo = { "cut1", "cut2", "cut3" },
         window = 1.0,
-        heavy = { move = "heavy", endurance = 0.08, fatigue = 0.004 },
+        -- One heavy per click (Continuous heavy attacks off, the framework's default): an overhead slam, a
+        -- wide cleave, then a lunging thrust, each its own clip in common/media/anims_X/SFPS.
+        heavy = { combo = { "slam", "cleave", "thrust" }, endurance = 0.10, fatigue = 0.005 },
         onSwing = function(_, slot, move)
             if SFPS.trace then
                 print("[SFPS] swing: " .. move .. " (" .. slot .. ")")

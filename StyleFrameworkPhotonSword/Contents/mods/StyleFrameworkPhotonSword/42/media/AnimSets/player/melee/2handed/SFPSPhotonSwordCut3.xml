@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Style Framework - Photon Sword: the photon sword style's "cut3" move. Our own node, which names one of
-     the game's clips (Bob_AttackBat02_Hit, a stand-in until the style has its own) and the game's attack events, so the
-     game's attack runs on it: the hit check (AttackCollisionCheck), swing sound, voice, movement lock, melee
-     delay and the zombie's hit reaction. AimFloorAnim false leaves floor attacks to the game. Priority 10 is
-     above the game's two-handed swings (4) while the style is active. Written by tools/gen_sfps_animsets.py. -->
+<!-- Style Framework - Photon Sword: the photon sword style's "cut3" move. Our own node, which names one of the game's clips (Bob_AttackBat02_Hit, a stand-in until the style has its own)
+     and the game's attack events, so the game's attack runs on it: the hit check (AttackCollisionCheck), swing
+     sound, voice, movement lock, melee delay and the zombie's hit reaction. AimFloorAnim false leaves floor
+     attacks to the game. Priority 10 is above the game's two-handed swings (4) while the style is active.
+     Written by tools/gen_sfps_animsets.py. -->
 <animNode>
 	<m_Name>SFPSPhotonSwordCut3</m_Name>
 	<m_Priority>10</m_Priority>
