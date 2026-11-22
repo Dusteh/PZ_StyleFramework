@@ -9,9 +9,10 @@ move is a weapon path (where the grip sits and where the blade points, as offset
 through windup, strike, follow-through and recovery, with the torso yawing or leaning into the blow
 and the body sinking into planted feet at the impact. Both arms are solved so each hand keeps its
 vanilla grip on the hilt (the blade runs along Prop1's +Y), and Prop2 rides with the off hand. Where
-the blade's turn would bend a wrist past WRIST_LIMIT, the hand's turn blends toward the neutral wrist
-while its place on the hilt holds. The root stays put, as the game's own attack clips do: the power is
-in the arc, the torso and the sink, not in root motion.
+the blade's turn would bend a wrist past WRIST_LIMIT, or turn it relative to the forearm more than
+WRIST_TWIST_MARGIN past the grip's own turn, the hand's turn blends toward the neutral wrist while
+its place on the hilt holds. The root stays put, as the game's own attack clips do: the power is in
+the arc, the torso and the sink, not in root motion.
 
 Writes common/media/anims_X/SFPS/SFPS_Heavy{Slam,Cleave,Thrust}.x (under common/, not 42/: the game
 only loads a mod's 42/media/anims_X if common/media/anims_X exists). The AnimSet nodes that play them
@@ -35,6 +36,7 @@ BASE = "media/anims_X/Bob/Bob_IdleAimBat.x"
 TICKS_PER_SECOND = 4800  # the game's clip tick rate (30 frames a second)
 BLADE_LENGTH = 1.0       # grip to tip, for the reach metrics
 WRIST_LIMIT = np.radians(35)  # most bend past the forearm line a wrist may take; the aim pose sits near 12
+WRIST_TWIST_MARGIN = np.radians(35)  # most whole turn past the grip's own hand-to-forearm turn
 
 # The model's space: +X is the character's left, +Y up, -Z forward.
 UP = np.array([0.0, 1.0, 0.0])
@@ -108,6 +110,17 @@ def wrist_dev(pose, s, axis):
     return np.arccos(np.clip(np.dot(hand, fore), -1, 1))
 
 
+def wrist_turn(pose, s):
+    """Degrees of the hand's whole turn relative to the forearm: bend and twist together. The grip
+    itself turns the hand near a right angle (fingers wrap the hilt), so this is read against the aim
+    pose's own turn, not against zero. A whole-angle cap needs no axis to decompose about, which a
+    bend this large makes unreliable."""
+    fore_rot = pose.world[f"Bip01_{s}_Forearm"][:3, :3].T
+    hand_rot = pose.world[f"Bip01_{s}_Hand"][:3, :3].T
+    rel = fore_rot.T @ hand_rot
+    return np.arccos(np.clip((np.trace(rel) - 1) / 2, -1, 1))
+
+
 def frame(base, grips, prop2, aim, keys, u, wrists):
     a, b, f = segment(keys, u)
     offset = lerp(a[0], b[0], f)
@@ -162,25 +175,34 @@ def frame(base, grips, prop2, aim, keys, u, wrists):
         # back past what it can take. Past WRIST_LIMIT the hand's turn is blended toward the neutral wrist
         # (its aim-pose relationship to the forearm), just enough to stay under the limit. The hand keeps
         # its place on the hilt; only its turn gives way.
-        axis, hand_local, hand_scale = wrists[s]
+        axis, hand_local, hand_scale, turn_cap = wrists[s]
         dev = wrist_dev(pose, s, axis)
-        if dev > WRIST_LIMIT:
+        turn = wrist_turn(pose, s)
+        if dev > WRIST_LIMIT or turn > turn_cap:
             fore_rot = pose.world[f"Bip01_{s}_Forearm"][:3, :3]
             neutral = (hand_local @ fore_rot).T
             grip = (pose.world[f"Bip01_{s}_Hand"][:3, :3] / hand_scale[:, None]).T
             k, angle = axis_angle(grip @ neutral.T)
-            t = WRIST_LIMIT / dev
-            for _ in range(8):
+
+            def turn(t):
                 turned = rodrigues(k, angle * t) @ neutral
                 world = pose.world[f"Bip01_{s}_Hand"].copy()
                 # The vanilla hand carries a row scale; keep it on the left of the turn (scale @ rotation),
                 # the form the .x keys write exactly. A turn left of the scale would shear the matrix.
                 world[:3, :3] = hand_scale[:, None] * turned.T
                 pose.set_world(f"Bip01_{s}_Hand", world)
-                dev = wrist_dev(pose, s, axis)
-                if dev <= WRIST_LIMIT:
-                    break
-                t *= WRIST_LIMIT / dev
+                return max(wrist_dev(pose, s, axis) / WRIST_LIMIT, wrist_turn(pose, s) / turn_cap)
+
+            # Bisect the blend: t=0 is the neutral wrist, which always fits both caps, t=1 the full grip
+            # turn, which does not. Proportional steps stall where bend and twist answer the blend differently.
+            lo, hi = 0.0, 1.0
+            for _ in range(24):
+                mid = (lo + hi) / 2
+                if turn(mid) <= 1:
+                    lo = mid
+                else:
+                    hi = mid
+            turn(lo)
     pose.set_world("Bip01_Prop2", prop2 @ pose.world["Bip01_L_Hand"])
     return pose
 
@@ -204,7 +226,8 @@ def main():
         axis = int(np.argmax([abs(np.dot(rot[i], fore)) for i in range(3)]))
         scale = np.linalg.norm(rot, axis=1)
         hand_local = (rot / scale[:, None]) @ np.linalg.inv(base.world[f"Bip01_{s}_Forearm"][:3, :3])
-        wrists[s] = (axis, hand_local, scale)
+        wrists[s] = (axis, hand_local, scale, wrist_turn(base, s) + WRIST_TWIST_MARGIN)
+    base_turn = {s: np.degrees(wrist_turn(base, s)) for s in "RL"}
 
     for name, (seconds, keys, path) in MOVES.items():
         ticks = round(seconds * TICKS_PER_SECOND)
@@ -218,8 +241,10 @@ def main():
         low = min(t[1] for t in tips)
         reach = max(-t[2] for t in tips)
         bend = max(np.degrees(wrist_dev(p, s, wrists[s][0])) for _, p in frames for s in "RL")
+        turn = max(np.degrees(wrist_turn(p, s)) - base_turn[s] for _, p in frames for s in "RL")
         print(f"{name}: {keys + 1} keys over {seconds}s; hands slip {slip:.2g}, feet slide {slide:.2g}, "
-              f"lowest tip {low:.3f}, furthest reach {reach:.3f}, wrist bend {bend:.1f} deg")
+              f"lowest tip {low:.3f}, furthest reach {reach:.3f}, wrist bend {bend:.1f} deg, "
+              f"turn +{turn:.1f} deg over the grip's own")
         write(clip, frames, args.out / f"{name}.x", name)
 
 
