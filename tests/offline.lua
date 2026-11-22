@@ -1,5 +1,6 @@
 -- Offline tests of Style Framework's core: loads the mod's shared Lua with the game stubbed, and checks matching,
--- validation, selection, player choices, the animation variables and callbacks.
+-- validation, selection, player choices, the animation variables and callbacks. The Photon Sword patch's style
+-- is loaded too, and checked on the framework the same way.
 --
 --   lua5.1 tests/offline.lua
 local here = arg[0]:match("^(.*)/tests/[^/]+$") or "."
@@ -96,6 +97,9 @@ local function Player(num)
     end
     function p:isLocalPlayer() return true end
     function p:getPlayerNum() return self.num end
+    p.banned = false
+    function p:isBannedAttacking() return self.banned end
+    function p:setBannedAttacking(on) self.banned = on == true end
     function p:getWornItems()
         local worn = self.worn
         return {
@@ -698,6 +702,93 @@ do
     check(p.vars.SFMove == "s1", "back to the spear: its chain from the start")
     SF.setHeavyMode({ isPlayer = false }, true)
     check(not SF.isHeavyMode({ isPlayer = false }), "a non-player has no heavy mode")
+    p:hold(nil, nil)
+    SF.update(p)
+end
+
+-- Heavy chains and the per-click gate ------------------------------------------------------------------------------
+
+do
+    local function refused(heavy, why)
+        check(not pcall(SF.registerStyle, { id = "hc_bad", slot = "both", items = { "Base.Spear" },
+            attacks = { combo = { "c1" }, heavy = heavy } }), "heavy refused: " .. why)
+    end
+    refused({ move = "h", combo = { "h1" } }, "move and combo together")
+    refused({ combo = {} }, "an empty combo")
+    refused({ combo = { "h 1" } }, "a move name with a space")
+    refused({ endurance = 0.1 }, "neither move nor combo")
+    refused({ combo = { "h1" }, endurance = 2 }, "a cost above 1")
+
+    local swings = {}
+    SF.registerStyle{ id = "hc_sledge", slot = "both", items = { "Base.Sledgehammer" },
+        attacks = { combo = { "s1", "s2" }, window = 1.0,
+            heavy = { combo = { "h1", "h2", "h3" }, endurance = 0.1, fatigue = 0.01 },
+            onSwing = function(_, _, move) swings[#swings + 1] = move end } }
+    local hammer = Item("Base.Sledgehammer", { weapon = true, twoHand = true })
+    local p = Player(10)
+    SF.initVariables(p)
+    p:hold(hammer, hammer)
+    p.aiming = true
+    SF.update(p)
+    SF.attackTick(p)
+
+    -- A click: press, swing, finish. With continuous off, holding after it bans attacking until release.
+    local function click()
+        SF.attackInput(p, true, false)
+        SF.attackSwing(p, hammer)
+        clock = clock + 100
+        SF.attackTick(p)
+        clock = clock + 400
+        SF.attackFinished(p, hammer)
+    end
+    SF.setHeavyMode(p, true)
+    check(p.vars.SFMove == "h1", "heavy chain: the first heavy is ready")
+    local endurance, fatigue = p.stats.ENDURANCE, p.stats.FATIGUE
+    click()
+    check(p.vars.SFMove == "h2" and p.banned, "a click fires the first heavy; holding after it bans attacking")
+    SF.attackInput(p, true, false)
+    SF.attackTick(p)
+    check(p.banned and p.vars.SFMove == "h2", "held: the ban stays and the next heavy waits")
+    SF.attackInput(p, false, false)
+    check(not p.banned, "release lifts the ban")
+    click()
+    check(p.vars.SFMove == "h3", "the next click fires the next heavy")
+    SF.attackInput(p, false, false)
+    click()
+    check(p.vars.SFMove == "h1", "the heavy chain runs through and starts over")
+    check(table.concat(swings, ",") == "h1,h2,h3", "onSwing gets each heavy")
+    check(math.abs(p.stats.ENDURANCE - (endurance - 0.3)) < 1e-9 and
+        math.abs(p.stats.FATIGUE - (fatigue + 0.03)) < 1e-9, "every heavy swing costs its endurance and fatigue")
+    SF.attackInput(p, false, false)
+
+    -- The game's own ban is never cleared by us, and a ban we set is kept while the gate holds.
+    p:setBannedAttacking(true) -- as a vanilla timed action would
+    SF.attackInput(p, true, false)
+    SF.attackTick(p)
+    check(p.banned, "a ban the game set stays while we gate too")
+    SF.attackInput(p, false, false)
+    check(p.banned, "release doesn't clear a ban the game set")
+    p:setBannedAttacking(false)
+    click()
+    p:setBannedAttacking(false) -- as a vanilla UI page would, mid-gate
+    SF.attackInput(p, true, false)
+    check(p.banned, "while the gate holds, a ban we own is set again if the game clears it")
+    SF.attackInput(p, false, false)
+    check(not p.banned, "and lifted on release")
+
+    -- Continuous on: held swings chain heavies, no ban.
+    SF.attackInput(p, false, true)
+    SF.attackInput(p, true, true)
+    SF.attackSwing(p, hammer)
+    clock = clock + 100
+    SF.attackTick(p)
+    clock = clock + 400
+    SF.attackFinished(p, hammer)
+    SF.attackInput(p, true, true)
+    SF.attackTick(p)
+    check(not p.banned and p.vars.SFMove == "h3", "continuous on: held swings chain heavies, no ban")
+    SF.setHeavyMode(p, false)
+    check(not p.banned and p.vars.SFMove == "s1", "heavy off: the ban lifts and the normal chain is ready")
     p:hold(nil, nil)
     SF.update(p)
 end
@@ -1383,7 +1474,8 @@ end
 -- next() misbehaved in the game's Kahlua (it returned nil for a table with fields), so the mod's Lua must not use it.
 do
     local root = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/lua"
-    local files = io.popen('find "' .. root .. '" "' .. here .. '/dev" -name "*.lua"')
+    local patch = here .. "/StyleFrameworkPhotonSword/Contents/mods/StyleFrameworkPhotonSword/42/media/lua"
+    local files = io.popen('find "' .. root .. '" "' .. here .. '/dev" "' .. patch .. '" -name "*.lua"')
     local offenders, scanned = {}, 0
     for path in files:lines() do
         scanned = scanned + 1
@@ -1457,6 +1549,54 @@ do
     isServer = wasServer
     sendServerCommand = realSend
     check(sent and sent.data.level == 2, "the server's change to data is what the clients get")
+end
+
+-- The Photon Sword patch: its style registers on the framework and fights an ignited blade in both hands.
+do
+    local patch = here ..
+        "/StyleFrameworkPhotonSword/Contents/mods/StyleFrameworkPhotonSword/42/media/lua/shared/"
+    package.path = patch .. "?.lua;" .. package.path
+    require "StyleFrameworkPhotonSword/SFPS_Style"
+    local style = SF.getStyle("sfps_photon_sword")
+    check(style and style.slot == "both", "patch: the photon sword style registers for both hands")
+    check(SF.accepts("sfps_photon_sword", "PhotonSword.PhotonSword") and
+        not SF.accepts("sfps_photon_sword", "PhotonSword.PhotonSwordHilt") and
+        not SF.accepts("sfps_photon_sword", "Base.Katana"),
+        "patch: only the ignited blade is accepted, not the hilt or other swords")
+    local blade = Item("PhotonSword.PhotonSword", { weapon = true, twoHand = true,
+        categories = { "base:longblade" } })
+    local hilt = Item("PhotonSword.PhotonSwordHilt", { weapon = true })
+    local p = Player(9)
+    SF.initVariables(p)
+    p:hold(blade, blade)
+    p.aiming = true
+    SF.update(p)
+    SF.attackTick(p)
+    check(SF.getActiveStyle(p, "both") == style and p.vars.SFBothStyle == "sfps_photon_sword",
+        "patch: a lit blade in both hands fights with the style")
+    check(p.vars.SFMove == "cut1", "patch: aiming readies the chain's first cut")
+    SF.attackSwing(p, blade)
+    clock = clock + 100
+    SF.attackTick(p)
+    clock = clock + 400
+    SF.attackFinished(p, blade)
+    check(p.vars.SFMove == "cut2", "patch: a swing moves the chain on")
+    SF.setHeavyMode(p, true)
+    check(p.vars.SFMove == "slam", "patch: heavy on readies the overhead slam")
+    SF.attackSwing(p, blade)
+    clock = clock + 100
+    SF.attackTick(p)
+    clock = clock + 400
+    SF.attackFinished(p, blade)
+    check(p.vars.SFMove == "cleave", "patch: a heavy swing moves the heavy chain on")
+    SF.setHeavyMode(p, false)
+    p:hold(hilt, nil)
+    SF.update(p)
+    SF.attackTick(p)
+    check(SF.getActiveStyle(p, "both") == nil and SF.getActiveStyle(p, "primary") == nil and
+        p.vars.SFMove == "", "patch: the inert hilt gets no style")
+    p:hold(nil, nil)
+    SF.update(p)
 end
 
 print = realPrint

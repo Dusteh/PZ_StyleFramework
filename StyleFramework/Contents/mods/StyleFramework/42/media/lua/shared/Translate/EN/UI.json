@@ -5,6 +5,8 @@
     "UI_SF_Options_OpenKey_tooltip": "Opens the Styles tab of the character window. Unbound by default.",
     "UI_SF_Options_HeavyKey": "Heavy attacks on/off",
     "UI_SF_Options_HeavyKey_tooltip": "Each press turns heavy attacks on or off: while on, a style with a heavy move uses it for every swing, at a cost in stamina and tiredness. Caps Lock by default; the game can't read its light, so watch the note above your character.",
+    "UI_SF_Options_ContinuousHeavy": "Continuous heavy attacks",
+    "UI_SF_Options_ContinuousHeavy_tooltip": "On: holding the attack button keeps swinging through the style's heavy moves, like its normal chain. Off (default): each click fires the next heavy move, and holding the button after one attacks no more until you release it.",
     "UI_SF_Heavy_On": "Heavy attacks on",
     "UI_SF_Heavy_Off": "Heavy attacks off",
     "UI_SF_Slot_primary": "Main hand",

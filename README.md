@@ -6,7 +6,7 @@ that fits, and drives that style's animations and actions. Other mods add styles
 | Mod | ID | Folder | What it is |
 |---|---|---|---|
 | Style Framework | `StyleFramework` | `StyleFramework/` | The framework itself. It requires no other mod. |
-| *(planned)* Style Framework - Photon Sword | `StyleFrameworkPhotonSword` | `StyleFrameworkPhotonSword/` | A patch mod: Photon Sword's styles on the framework. Requires Style Framework and Photon Sword; incompatible with Photon Sword Forms. |
+| Style Framework - Photon Sword | `StyleFrameworkPhotonSword` | `StyleFrameworkPhotonSword/` | A patch mod: Photon Sword's style on the framework — an ignited blade in both hands, a three-cut chain and a heavy cut. Requires Style Framework and Photon Sword; incompatible with Photon Sword Forms. |
 
 Patch mods for other mods live in this repo next to the framework, the way `photon_sword` keeps its patches. The
 framework itself never depends on them. Users so far: [Awakened](../awakend/README.md), a magic mod.
@@ -94,7 +94,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `client/StyleFramework/SF_Selector.lua` | Keeps each local player's slots current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
 | `client/StyleFramework/SF_StylePage.lua` | The Styles page: everything the player carries that can be held, each with its grips and the styles they know for it, with Enable / Disable. Built only on the public API. |
 | `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, and opens it with the Open Styles key. |
-| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default, and the Heavy attacks on/off key, Caps Lock by default. |
+| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default, the Heavy attacks on/off key, Caps Lock by default, and Continuous heavy attacks, off by default. |
 | `shared/StyleFramework/SF_Attacks.lua` | [Attacks](#attacks): the combo chain, heavy attacks and their costs, keeping `SFMove` current. |
 | `shared/StyleFramework/SF_Relay.lua`, `client/StyleFramework/SF_RelayClient.lua`, `server/StyleFramework/SF_RelayServer.lua` | The [multiplayer relay](#multiplayer-relay): other players' styles and moves. |
 | `shared/StyleFramework/SF_Layers.lua` | [Tags and layers](#tags-and-layers): marks on single items, and layers that add to an item on top of its style. |
@@ -260,7 +260,9 @@ click (left mouse), and its own hit, damage, reach and hit reactions. The style 
 attacks = {
     combo = { "cut1", "cut2", "cut3" },   -- the moves a run of swings goes through
     window = 1.0,                          -- seconds after a swing ends that the next one continues the chain
-    heavy = { move = "heavy", endurance = 0.08, fatigue = 0.004 }, -- with heavy attacks on; its cost (0-1)
+    heavy = { move = "heavy", endurance = 0.08, fatigue = 0.004 }, -- with heavy attacks on; its cost (0-1).
+                                           -- Or heavy = { combo = { "slam", "cleave" }, ... }: a chain of
+                                           -- heavy moves, one per swing, at the same cost each
     onSwing = function(character, slot, move, weapon) end,         -- optional, after each counted swing
 },
 ```
@@ -271,10 +273,19 @@ attacks = {
   swinging, so it runs through the chain too. The chain starts over when the player stops aiming, or doesn't swing
   again within `window` seconds of the last swing ending.
 - **Heavy attacks** are turned on and off with the **Heavy attacks on/off** key (Options > Mods > Style
-  Framework; Caps Lock by default, which nothing in the game uses). While on, every swing is the style's heavy move,
-  costs its `endurance` (stamina) and adds its `fatigue` (tiredness), and starts the chain over. The game can't read
+  Framework; Caps Lock by default, which nothing in the game uses). While on, every swing is the style's next
+  heavy move — `heavy.move`, or the next of `heavy.combo` — costs its `endurance` (stamina) and adds its
+  `fatigue` (tiredness), and starts the normal chain over. The heavy chain starts over on the same rules as the
+  normal one (aim let go, the window, a style change), and when heavy attacks come on. The game can't read
   the keyboard's Caps Lock light, so the framework keeps its own state, flipped by each press and shown as a note
   above the character; it starts off each session.
+- **Continuous heavy attacks** (Options > Mods > Style Framework, off by default) decides what holding the attack
+  button does while heavy attacks are on. Off: each click fires the next heavy, and holding the button after one
+  attacks no more until it is released — the framework bans attacking with the game's own `bannedAttacking` flag
+  while the button is held after a heavy, and lifts the ban on release. It remembers whether the game had banned
+  attacking first (vanilla's timed actions and UI pages use the same flag) and never clears a ban it didn't set.
+  On: held swings chain heavies like the normal combo. The option is per client; other players see the moves
+  through the relay as usual.
 - **Floor attacks and shoves stay the game's own.** They aren't counted in the chain and cost nothing. A style's
   nodes need `AimFloorAnim` false, as the game's own swing nodes do, so the game's floor animations play. (The
   game's Manual floor attack key, Left Alt, always makes the swing a floor attack, which is why heavy attacks have
@@ -413,17 +424,46 @@ offline with the network stubbed.
 - Multiplayer: the relay is built and tested offline, not in a real multiplayer game. Until it is, it's
   "Prepared for multiplayer but untested."
 
-## Photon Sword patch (planned)
+## Photon Sword patch
 
-`StyleFrameworkPhotonSword` will register Photon Sword's fighting styles with the framework: an ignited
-`PhotonSword.PhotonSword` in both hands is the loadout, and the stance, guard and deflect are its actions. It
-lets a lit photon sword have fighting styles without Senator's mods. Photon Sword Forms, the version built on
-Senator's mods, stays in `photon_sword` unchanged.
+`StyleFrameworkPhotonSword` registers Photon Sword's fighting style with the framework, so a lit photon sword
+has a fighting style without Senator's mods. Photon Sword Forms, the version built on Senator's mods, stays in
+`photon_sword` unchanged.
 
-The two are **incompatible**: each takes over the same sword, so a player runs one or the other. The patch's
-`mod.info` says so with `incompatible=\PhotonSwordForms` (the game's `ChooseGameInfo` reads the field; what the mod
-menu does with it is to be checked in game). Its Workshop page and Photon Sword Forms' page both name the other as
-incompatible.
+- **The style** (`shared/StyleFrameworkPhotonSword/SFPS_Style.lua`, prefix `SFPS`): `sfps_photon_sword`, slot
+  `both`, items `{ "PhotonSword.PhotonSword" }`. The ignited blade is its own item — Photon Sword swaps hilt and
+  blade in Lua — so the acceptance filter alone keeps the style to a lit sword; the inert hilt gets the game's
+  own behavior. It has attacks: a three-cut chain (`cut1`, `cut2`, `cut3`, window 1.0 s) and a chain of three
+  heavies (`slam`, `cleave`, `thrust`, endurance 0.10, fatigue 0.005 each), one per click with the framework's
+  Continuous heavy attacks off (its default). `SFPS.trace` turns on its swing lines.
+- **The moves** (`42/media/AnimSets/player/melee/2handed`): six complete nodes of our own, written by
+  `tools/gen_sfps_animsets.py` from its `MOVES` table. They need `SFBothStyle` = `sfps_photon_sword` and
+  `SFMove`. The cuts name the game's two-handed clips (`Bob_AttackBat01/03/02_Hit`) as stand-ins until the
+  style has its own; the heavies play the style's own clips, and their `AttackCollisionCheck` points match the
+  clips' strikes. Re-run the tool after changing `MOVES`.
+- **The heavy clips** (`common/media/anims_X/SFPS/SFPS_Heavy{Slam,Cleave,Thrust}.x`): written by
+  `tools/anim/make_heavy.py` from vanilla's two-handed aim, on `tools/anim/animlib.py` (a copy of photon
+  sword's helper, on pzanim). An overhead slam, a wide cleave and a lunging thrust: the weapon's path through
+  windup, strike and follow-through, the torso yawing or leaning into the blow, the body sinking into planted
+  feet, both arms solved so the hands keep their grip on the hilt. Where the blade would swing faster than the
+  hands can travel, the grip is drawn toward the shoulders until both hands reach it. The root stays put, as
+  the game's own attack clips do. Re-run after changing its `MOVES`; it prints each clip's hand slip, foot
+  slide, lowest tip and furthest reach.
+- **The stance is the sword's own**: Photon Sword's `PS_Stance.lua` holds between moves for every ignited
+  sword, with its beckons and deflecting gunfire; the patch adds nothing to it. The stance, guard and deflect
+  as the style's own actions come when the framework grows them.
+- **Effects come next**: what the lit blade does to the world goes through `SF_Effects`, once the style is
+  proven in game.
+- **Art**: `tools/gen_art.py` paints the patch's three images — a white blade inside three glowing arc
+  segments, the framework's three hand slots.
+
+The patch and Photon Sword Forms are **incompatible**: each takes over the same sword, so a player runs one or
+the other. The patch's `mod.info` says so with `incompatible=\PhotonSwordForms` (the game's `ChooseGameInfo`
+reads the field; what the mod menu does with it is to be checked in game). Its Workshop page names Photon Sword
+Forms as incompatible; Photon Sword Forms' page is to name this patch in turn.
+
+Status: written and tested offline (the patch's style registers, accepts only the ignited blade, and runs its
+chain and heavy move on the framework); **not yet tested in game**.
 
 ## Plan
 
@@ -445,19 +485,24 @@ incompatible.
      each with its relay.
 5. Progression (learning, mastery) as opt-in features.
 6. Prove the API with Awakened's first school, and fix anything in the framework it shows to be missing.
-7. The Photon Sword patch.
+7. The Photon Sword patch: ~~the style with its attack chain~~ (written, tested offline; to test in game),
+   then its effects, and the stance, guard and deflect as actions when the framework grows them.
 8. Art, Workshop pages, and a first release.
 
 ## Layout
 
 ```
 StyleFramework/                 Workshop folder: workshop.txt, preview.png, Contents/mods/StyleFramework/
+StyleFrameworkPhotonSword/      Workshop folder of the Photon Sword patch (see above)
 dev/SF_DevKit.lua               sample styles and SFDevKit commands (dev only, deployed as client Lua)
 dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
-tests/offline.lua               offline tests of the core, with the game stubbed (lua5.1)
+tests/offline.lua               offline tests of the core and the patch's style, with the game stubbed (lua5.1)
 modtools.conf                   the mods this repo builds (read by the scripts below)
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
 release.sh                      checks and builds the Workshop copies into releases/ and ~/Zomboid/Workshop/
+tools/gen_sfps_animsets.py      writes the patch's AnimSet nodes from its MOVES table
+tools/anim/make_heavy.py        authors the patch's three heavy clips (with animlib.py, on pzanim)
+tools/gen_art.py                paints the patch's preview, poster and icon (Pillow, DejaVu fonts)
 tools/common/                   vendored from pz_modtools by its sync.py: change it there, never here
 LICENSE                         MIT
 ```
@@ -467,10 +512,12 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (258 checks: the loadout and slots, matching, validation, acceptance lists,
-  selection and picks, attacks, the relay, tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
-  and a smoke test of the Styles page against stubbed UI classes, which shows its code runs but not that it looks
-  right), and `luac5.1 -p` on changed Lua.
+- Offline: `lua5.1 tests/offline.lua` (285 checks: the loadout and slots, matching, validation, acceptance lists,
+  selection and picks, attacks, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
+  tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
+  a smoke test of the Styles page against stubbed UI classes, which shows its code runs but not that it looks
+  right, and the Photon Sword patch's style on the framework: registration, acceptance of only the ignited blade,
+  its chain and heavy chain, and no style for the inert hilt), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
   - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's
@@ -495,6 +542,11 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   - `SFDevKit.give()` adds a katana, a nightstick and a flashlight. `SFDevKit.status()` prints each slot: what it
     holds, its candidates, its pick and its active style. `SFDevKit.choose("primary", "sf_dev_blade_main_alt")`
     picks a style for what the main hand holds. `SFDevKit.toggle(id)` and `SFDevKit.trace()` round it out.
+  - The Photon Sword patch: deploy `photon_sword` too (`../photon_sword/deploy.sh`), and in game
+    `PSDevKit.give(getPlayer())` hands over an ignited sword in both hands. The Styles tab lists **Photon Sword**
+    under it (Both hands); `SFDevKit.status()` shows `sfps_photon_sword` active, swings run through the three
+    cuts (`SFPS.trace = true` prints each), and the Heavy attacks key switches to the heavy cut. Extinguish the
+    sword and the style steps aside for the game's own behavior.
 
 ## License
 

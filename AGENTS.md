@@ -10,9 +10,13 @@ character window) is written; actions are next.
 
 - Independent of Senator's martial arts mods: never require, load or wrap them, and never copy their code or clips.
   Senator's system is only the model for how choosing a style should feel.
-- The framework requires no other mod. Support for another mod goes in a patch mod in this repo (planned:
+- The framework requires no other mod. Support for another mod goes in a patch mod in this repo (the first:
   `StyleFrameworkPhotonSword`), which changes nothing unless its target is loaded.
 - `StyleFrameworkPhotonSword` is `incompatible=\PhotonSwordForms`: both take over the same sword.
+- A patch mod builds on the public API only, the way any other mod would: `StyleFrameworkPhotonSword` registers
+  its style with `SF.registerStyle` and reads nothing else. Its AnimSet nodes are written by
+  `tools/gen_sfps_animsets.py` and its art by `tools/gen_art.py`; re-run a generator after changing its inputs,
+  and the committed files must match what it writes.
 - No closed lists: every registry is open to other mods, and nothing is keyed by a hard-coded prefix.
 - The public API (`shared/StyleFramework/SF_API.lua`) is what other mods build on: keep it backward compatible after the
   first release. Awakened (`../awakend`) uses only that API, so a feature it needs belongs here.

@@ -1,5 +1,6 @@
 -- Wires attacks (SF_Attacks.lua) and layers (SF_Layers.lua) to the game: the move and the layer variables are kept
--- current every player update, swings are counted from the game's own swing events, hits run the item's layer, and
+-- current every player update, with the attack button's state and the Continuous heavy attacks option (the
+-- per-click gate), swings are counted from the game's own swing events, hits run the item's layer, and
 -- the Heavy attacks key (SF_Options.lua, Caps Lock by default) turns heavy attacks on and off.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Layers"
@@ -11,6 +12,8 @@ end
 
 Events.OnPlayerUpdate.Add(function(character)
     if isLocal(character) then
+        SF.attackInput(character, isMouseButtonDown(0),
+            SFO.continuousHeavy and SFO.continuousHeavy:getValue() or false)
         SF.attackTick(character)
         SF.layerTick(character)
     end

@@ -33,7 +33,12 @@
 --           combo = { "cut1", "cut2", "cut3" }, -- SF_Attacks.lua. The moves a run of swings goes through
 --           window = 1.0,              -- seconds after a swing ends that the next one continues the chain
 --           heavy = { move = "heavy", endurance = 0.08, fatigue = 0.004 }, -- with heavy attacks on (Caps Lock):
---                                      -- the move, and what it costs (endurance and fatigue, 0-1)
+--                                      -- the move, and what it costs (endurance and fatigue, 0-1). Or
+--                                      -- heavy = { combo = { "slam", "cleave" }, ... }: a chain of heavy moves,
+--                                      -- one per swing. With the Continuous heavy attacks option off (the
+--                                      -- default), each click fires the next heavy and holding the button
+--                                      -- after a heavy swing attacks no more until it is released; with it
+--                                      -- on, held swings chain heavies like the normal combo
 --           onSwing = function(character, slot, move, weapon) end, -- optional, after each counted swing
 --       },
 --   }
@@ -157,14 +162,32 @@ local function checkAttacks(attacks, slot)
     end
     local heavy = attacks.heavy
     if heavy ~= nil then
-        if type(heavy) ~= "table" or type(heavy.move) ~= "string" or not heavy.move:find(MOVE_PATTERN) then
-            return "attacks.heavy must be { move = name, endurance = n, fatigue = n }"
+        if type(heavy) ~= "table" then
+            return "attacks.heavy must be { move = name } or { combo = { names } }, with endurance and fatigue"
+        end
+        local hasMove, hasCombo = heavy.move ~= nil, heavy.combo ~= nil
+        if hasMove == hasCombo then
+            return "attacks.heavy needs exactly one of move (a name) or combo (a list of names)"
+        end
+        if hasMove and (type(heavy.move) ~= "string" or not heavy.move:find(MOVE_PATTERN)) then
+            return "attacks.heavy.move must be a move name (letters, digits, _)"
+        end
+        if hasCombo then
+            if type(heavy.combo) ~= "table" or #heavy.combo == 0 then
+                return "attacks.heavy.combo must be a non-empty list of move names"
+            end
+            for i, move in ipairs(heavy.combo) do
+                if type(move) ~= "string" or not move:find(MOVE_PATTERN) then
+                    return "attacks.heavy.combo[" .. i .. "] must be a move name (letters, digits, _)"
+                end
+            end
         end
         for field, value in pairs(heavy) do
-            if field ~= "move" and field ~= "endurance" and field ~= "fatigue" then
+            if field ~= "move" and field ~= "combo" and field ~= "endurance" and field ~= "fatigue" then
                 return "attacks.heavy has an unknown field '" .. tostring(field) .. "'"
             end
-            if field ~= "move" and (type(value) ~= "number" or value < 0 or value > 1) then
+            if (field == "endurance" or field == "fatigue") and
+                (type(value) ~= "number" or value < 0 or value > 1) then
                 return "attacks.heavy." .. field .. " must be a number from 0 to 1"
             end
         end
