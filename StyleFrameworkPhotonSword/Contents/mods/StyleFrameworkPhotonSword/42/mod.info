@@ -1,0 +1,13 @@
+name=Style Framework - Photon Sword
+id=StyleFrameworkPhotonSword
+description=Photon Sword's fighting style on Style Framework. An ignited photon sword in both hands fights with a chain of three cuts and a heavy cut, while the sword's own stance holds between moves. Choose or disable the style in the Styles tab of the character window; no other mod's martial arts system is needed.
+description=<LINE><LINE>Requires Style Framework and Photon Sword. Incompatible with Photon Sword Forms: both take over the same sword, so run one or the other. MIT licensed.
+description=<LINE><LINE>Developed with Qwen Code (Alibaba Group).
+author=Dustin Hittenmiller
+modversion=0.0.1
+versionMin=42.22.0
+poster=poster.png
+icon=icon.png
+require=\StyleFramework,\PhotonSword
+loadModAfter=\StyleFramework,\PhotonSword
+incompatible=\PhotonSwordForms

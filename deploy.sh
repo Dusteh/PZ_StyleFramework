@@ -16,4 +16,9 @@ if [ "$release" = 0 ]; then
     cp -r "$root/dev/AnimSets" "$HOME/Zomboid/mods/StyleFramework/42/media/"
 fi
 deployed StyleFramework
+
+# The Photon Sword patch. Testing it also needs PhotonSword installed: photon_sword's deploy.sh does that,
+# and its PSDevKit.give() hands over an ignited sword.
+deploy StyleFrameworkPhotonSword
+deployed StyleFrameworkPhotonSword "no dev kit of its own"
 warn_if_running
