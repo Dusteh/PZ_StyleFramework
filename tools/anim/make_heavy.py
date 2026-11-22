@@ -75,6 +75,8 @@ CHEST = "Bip01_Spine1"  # the frame the elbows' swing is read in
 # heads near the opposite of the aim, as the slam's strike does), and its path as (fraction, grip offset from the aim, blade direction,
 # torso yaw degrees (positive turns left), torso lean degrees forward, sink). The strike is the
 # third key; gen_sfps_animsets.py's hit fraction for the move matches it.
+THROUGH = "through"  # a key's optional last field: the motion passes through it without stopping
+
 MOVES = {
     # The aim grip sits at head height, about 0.15 right of the centre line; shoulder to wrist is only
     # about 0.27. The chop lifts the hands above the forehead on the centre line and drives them down to
@@ -82,7 +84,7 @@ MOVES = {
     "SFPS_HeavySlam": (1.1, 33, True, [
         (0.00, (0.00, 0.00, 0.00), None, 0, 0, 0.00),
         (0.22, (0.14, 0.12, 0.03), (0.0, 0.45, 0.89), 0, -6, 0.00),    # hands above the forehead, blade back
-        (0.34, (0.15, 0.10, -0.03), (0.0, 0.97, -0.26), 0, 4, 0.02),   # over the top: the arc can't go round the side
+        (0.34, (0.15, 0.10, -0.03), (0.0, 0.97, -0.26), 0, 4, 0.02, THROUGH),  # over the top, swept through
         (0.45, (0.15, -0.20, -0.14), (0.0, -0.50, -0.87), 0, 18, 0.06),  # driven down to the belly, tip low
         (0.62, (0.15, -0.23, -0.11), (0.0, -0.70, -0.71), 0, 14, 0.05),  # follow-through, tip toward the floor
         (0.82, (0.10, 0.08, 0.03), (0.0, 0.80, 0.60), 0, -3, 0.00),    # raised back overhead, retracing the chop
@@ -105,13 +107,44 @@ MOVES = {
 }
 
 
+def through(key):
+    return key[-1] == THROUGH
+
+
+def key_turn(a, b):
+    """How far the blade turns between two keys, the weight of their part of a stroke."""
+    if a[2] is None or b[2] is None:
+        return None
+    da, db = np.array(a[2], float), np.array(b[2], float)
+    return np.arccos(np.clip(np.dot(da, db) / np.linalg.norm(da) / np.linalg.norm(db), -1, 1))
+
+
 def segment(keys, u):
-    """The two keys around u and the eased fraction between them."""
-    for (u0, *a), (u1, *b) in zip(keys, keys[1:]):
-        if u <= u1:
-            f = (u - u0) / (u1 - u0)
-            return a, b, f * f * (3 - 2 * f)
-    return keys[-2][1:], keys[-1][1:], 1.0
+    """The two keys around u and the eased fraction between them.
+
+    A run of keys joined by through keys is one stroke: eased in at its first key and out at its last,
+    and spread over its inner keys by how far the blade turns in each part, so it keeps its speed
+    through them rather than stopping at each.
+    """
+    if u >= keys[-1][0]:
+        return keys[-2][1:], keys[-1][1:], 1.0
+    i = next(i for i in range(len(keys) - 1) if u <= keys[i + 1][0])
+    start, end = i, i + 1
+    while start > 0 and through(keys[start]):
+        start -= 1
+    while end < len(keys) - 1 and through(keys[end]):
+        end += 1
+    f = (u - keys[start][0]) / (keys[end][0] - keys[start][0])
+    f = f * f * (3 - 2 * f)
+    parts = [key_turn(a, b) for a, b in zip(keys[start:end], keys[start + 1:end + 1])]
+    if any(w is None for w in parts):  # no blade to measure by: spread by time
+        parts = [b[0] - a[0] for a, b in zip(keys[start:end], keys[start + 1:end + 1])]
+    parts = [max(w, 1e-6) for w in parts]
+    at = f * sum(parts)
+    for j, w in enumerate(parts):
+        if at <= w or j == len(parts) - 1:
+            return keys[start + j][1:], keys[start + j + 1][1:], min(at / w, 1.0)
+        at -= w
 
 
 def lerp(a, b, f):
