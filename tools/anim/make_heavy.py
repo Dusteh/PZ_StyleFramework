@@ -45,6 +45,7 @@ BLADE_STEPS = 240        # steps the blade's turn is carried along its path over
 # Vanilla's own two-handed attacks bend the wrist up to about 65 degrees and twist the forearm and
 # wrist about 100 past their aim; the costs keep ours well inside that.
 SPINS = np.radians(np.arange(-120, 121, 10))
+FULL_SPINS = np.radians(np.arange(-180, 180, 10))  # a carried blade (the slam) may need the hands all the way round
 SWINGS = np.radians(np.arange(-80, 81, 10))
 TWIST_STEP = np.radians(15)
 TWISTS = np.arange(-np.pi, np.pi, TWIST_STEP)
@@ -75,12 +76,16 @@ CHEST = "Bip01_Spine1"  # the frame the elbows' swing is read in
 # torso yaw degrees (positive turns left), torso lean degrees forward, sink). The strike is the
 # third key; gen_sfps_animsets.py's hit fraction for the move matches it.
 MOVES = {
+    # The aim grip sits at head height, about 0.15 right of the centre line; shoulder to wrist is only
+    # about 0.27. The chop lifts the hands above the forehead on the centre line and drives them down to
+    # the belly with the arms near straight.
     "SFPS_HeavySlam": (1.1, 33, True, [
         (0.00, (0.00, 0.00, 0.00), None, 0, 0, 0.00),
-        (0.22, (0.00, 0.28, 0.30), (0.0, 0.80, 0.60), 0, -6, 0.00),   # raised high behind the head
-        (0.45, (0.00, 0.05, -0.35), (0.0, -0.60, -0.80), 0, 18, 0.06),  # slammed down in front, tip at the floor
-        (0.62, (0.00, -0.05, -0.25), (0.0, -0.45, -0.89), 0, 14, 0.05),  # follow-through low, tip at the floor
-        (0.82, (0.00, 0.18, 0.14), (0.0, 0.80, 0.60), 0, -3, 0.00),  # raised back overhead, retracing the chop
+        (0.22, (0.14, 0.12, 0.03), (0.0, 0.45, 0.89), 0, -6, 0.00),    # hands above the forehead, blade back
+        (0.34, (0.15, 0.10, -0.03), (0.0, 0.97, -0.26), 0, 4, 0.02),   # over the top: the arc can't go round the side
+        (0.45, (0.15, -0.20, -0.14), (0.0, -0.50, -0.87), 0, 18, 0.06),  # driven down to the belly, tip low
+        (0.62, (0.15, -0.23, -0.11), (0.0, -0.70, -0.71), 0, 14, 0.05),  # follow-through, tip toward the floor
+        (0.82, (0.10, 0.08, 0.03), (0.0, 0.80, 0.60), 0, -3, 0.00),    # raised back overhead, retracing the chop
         (1.00, (0.00, 0.00, 0.00), None, 0, 0, 0.00),
     ]),
     "SFPS_HeavyCleave": (1.0, 30, False, [
@@ -154,8 +159,9 @@ class Arm:
     forearm turns) and the rest to the wrist. The wrist's bend is judged anatomically, from the bind
     pose (hand straight, palm down): flexion, extension, and deviation toward the thumb or little finger."""
 
-    def __init__(self, base, bind, s):
+    def __init__(self, base, bind, s, spins=None):
         self.s = s
+        self.spins = SPINS if spins is None else spins
         self.names = tuple(f"Bip01_{s}_{b}" for b in ("UpperArm", "Forearm", "Hand"))
         S, E, W = (base.position(n) for n in self.names)
         U, F, H = (unit_rot(base.world[n]) for n in self.names)
@@ -219,7 +225,7 @@ class Arm:
         """Every way to hold the grip this frame: the hand turned round the hilt (still wrapped round
         it, as a real hand regrips) and the elbow swung. Each is (spin, swing, twist, cost, placement)."""
         out = []
-        for spin in SPINS:
+        for spin in self.spins:
             target = spun(grip, spin) @ prop
             H = unit_rot(target)
             for swing in SWINGS:
@@ -388,7 +394,7 @@ def main():
     bind = {n: np.linalg.inv(o) for n, _, _, o in xfile.XFile(args.pz / BIND).skins}
     for name, (seconds, keys, carried, path) in MOVES.items():
         ticks = round(seconds * TICKS_PER_SECOND)
-        arms = {s: Arm(base, bind, s) for s in "RL"}
+        arms = {s: Arm(base, bind, s, FULL_SPINS if carried else None) for s in "RL"}
         bodies = [body(base, grips, aim, path, i / keys, carried) for i in range(keys + 1)]
         blade_steps = [angle_of(unit_rot(a).T @ unit_rot(b)) for (_, a), (_, b) in zip(bodies, bodies[1:])]
         for s in "RL":
