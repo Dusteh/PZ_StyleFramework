@@ -53,6 +53,8 @@
 --   SFBothStyle        the both-hands style's id, "" with none
 --   SFMove             the move the attacking hand's style plays on its next (or current) swing, "" with none
 --   SFHeavy            true while heavy attacks are on
+--   SFPrimaryLayer, SFSecondaryLayer, SFBothLayer   the layer of the item in that slot, "" with none
+--                      (SF_Layers.lua)
 --
 -- Player picks and disabled styles persist in the player's modData under "StyleFramework".
 local Loadout = require "StyleFramework/SF_Loadout"
@@ -67,6 +69,7 @@ SF.SLOTS = { "primary", "secondary", "both" }
 SF.VARIABLES = {
     active = "SFActive", primary = "SFPrimaryStyle", secondary = "SFSecondaryStyle", both = "SFBothStyle",
     move = "SFMove", heavy = "SFHeavy",
+    primaryLayer = "SFPrimaryLayer", secondaryLayer = "SFSecondaryLayer", bothLayer = "SFBothLayer",
 }
 
 local SLOT_SET = { primary = true, secondary = true, both = true }
@@ -606,8 +609,8 @@ end
 -- catalogue: everything a character carries that can be held, and the styles for it, for a style window organised
 -- by item. A list, one per item type in the inventory (bags included) that can be held, and one for empty hands
 -- (key "empty"), each
---   { key (SF.itemKey), item (an example of it; nil for empty hands), name, held = { slot = true } (the slots
---     holding it now), grips }
+--   { key (SF.itemKey), id (unique in the list), item (an example of it; nil for empty hands), name,
+--     held = { slot = true } (the slots holding it now), grips, layers }
 -- where grips are the slots it can be held in (SF.gripsFor, plus any slot holding it now), in SF.SLOTS order, each
 --   { slot, held (this slot holds it now), entries }
 -- and entries are the styles for the item in that slot, in registration order (none: the game's default behavior),
@@ -615,18 +618,27 @@ end
 --   { style, known, enabled, picked (the player's pick for this item in this slot), active, fits (fits the
 --     loadout now; only when the slot holds it) }.
 -- The acceptance filter alone decides which styles are listed; `match` and `matches` (worn items, aiming...) count in
--- `fits`. Order: what's held, then empty hands, then by name. `held` for empty hands names only the slots empty
+-- `fits`. An item a layer accepts (SF_Layers.lua, usually by a tag) gets an entry of its own, since layers are per
+-- item: id "<full type>#<item id>", its tag labels after the name, and
+--   layers = { assigned = layer id or nil, entries = { { layer, known, assigned } } }
+-- (nil for every other entry). Order: what's held, then empty hands, then by name. `held` for empty hands names only the slots empty
 -- hands have styles for: an empty off hand beside a katana isn't what the player is fighting with.
+local function hasLayerEntry(character, item)
+    return item ~= nil and SF._layerEntries ~= nil and SF._layerEntries(character, item) ~= nil
+end
+
 function SF.catalogue(character, loadout)
     loadout = loadout or Loadout.take(character)
     local mine = choices(character)
     local seen, list, rank = {}, {}, {}
     local function add(item)
         local key = SF.itemKey(item)
-        if seen[key] then
+        local layers = SF._layerEntries and SF._layerEntries(character, item) or nil
+        local id = layers and (key .. "#" .. tostring(item:getID())) or key
+        if seen[id] then
             return
         end
-        seen[key] = true
+        seen[id] = true
         local ok, grips = pcall(SF.gripsFor, item)
         if not ok or type(grips) ~= "table" then
             grips = {}
@@ -635,11 +647,22 @@ function SF.catalogue(character, loadout)
         for _, slot in ipairs(grips) do
             canHold[slot] = true
         end
-        local entry = { key = key, item = item, held = {}, grips = {},
-            name = item and item:getDisplayName() or "" }
+        local name = item and item:getDisplayName() or ""
+        if layers then
+            for _, label in ipairs(SF._tagLabels(item)) do
+                name = name .. " (" .. label .. ")"
+            end
+        end
+        local entry = { key = key, id = id, item = item, held = {}, grips = {}, name = name, layers = layers }
         for _, slot in ipairs(SF.SLOTS) do
             local held = loadout.slots[slot]
-            local holdsIt = held.live and SF.itemKey(held.item) == key
+            -- A layered entry is one item, so only that item counts as held; others go by type.
+            local holdsIt
+            if layers then
+                holdsIt = held.live and held.item == item
+            else
+                holdsIt = held.live and SF.itemKey(held.item) == key and not hasLayerEntry(character, held.item)
+            end
             if canHold[slot] or holdsIt then
                 local active = holdsIt and SF.getActiveStyle(character, slot) or nil
                 local entries = {}
@@ -792,6 +815,9 @@ function SF.initVariables(character)
     setVariables(character, {})
     character:setVariable(SF.VARIABLES.move, "")
     character:setVariable(SF.VARIABLES.heavy, false)
+    for _, slot in ipairs(SF.SLOTS) do
+        character:setVariable(SF.VARIABLES[slot .. "Layer"], "")
+    end
 end
 
 -- For the framework's own modules (SF_Attacks.lua): call a style's function the way the selector does. Not part of

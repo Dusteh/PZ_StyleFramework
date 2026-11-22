@@ -35,5 +35,14 @@
     "UI_SF_Enable": "Enable",
     "UI_SF_Enable_tooltip": "Turn this style on and make it your pick for this item held this way.",
     "UI_SF_Disable": "Disable",
-    "UI_SF_Disable_tooltip": "Turn this style off for every item. Without another style, the base game's behavior runs."
+    "UI_SF_Disable_tooltip": "Turn this style off for every item. Without another style, the base game's behavior runs.",
+    "UI_SF_Layer": "Layer",
+    "UI_SF_NoLayers": "No layer learned for this item",
+    "UI_SF_Assign": "Assign",
+    "UI_SF_Assign_tooltip": "Put this layer on this item. It adds to whatever style the item fights with, and stays with the item. An item carries one layer.",
+    "UI_SF_Remove": "Remove",
+    "UI_SF_Remove_tooltip": "Take this layer off this item.",
+    "UI_SF_Status_Assigned": "On this item",
+    "UI_SF_Detail_LayerOn": "On %1: it adds to whatever style it fights with, or to the base game's swing.",
+    "UI_SF_Detail_LayerOff": "Assign it to put it on %1, in place of any layer it has now."
 }

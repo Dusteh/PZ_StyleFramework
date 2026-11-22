@@ -24,6 +24,9 @@ character window) is written; actions are next.
   (`SF.gripsFor`).
 - Worn items (rings, gloves, amulets, the rest of the clothing and body locations) never make up a slot or a style:
   they're conditions a style can add on top of what a slot holds (`match.worn`), not things held.
+- Layers add to an item on top of its style, never choose or replace one. They're assigned per item, on the item
+  (modData, set on the server and synced), and accept full types and tags as explicitly as styles accept items.
+  What a layer or style changes in the world goes through an effect (SF_Effects.lua), run on the server.
 - The framework owns the animation variables it sets (`SFActive`, `SFPrimaryStyle`, `SFSecondaryStyle`,
   `SFBothStyle`, `SFMove`, `SFHeavy`); styles' AnimSets only read them.
 - Attacks ride on the game's own melee attack: the game keeps the hit, damage and floor attacks, and styles only

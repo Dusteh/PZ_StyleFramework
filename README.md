@@ -97,7 +97,9 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default, and the Heavy attacks on/off key, Caps Lock by default. |
 | `shared/StyleFramework/SF_Attacks.lua` | [Attacks](#attacks): the combo chain, heavy attacks and their costs, keeping `SFMove` current. |
 | `shared/StyleFramework/SF_Relay.lua`, `client/StyleFramework/SF_RelayClient.lua`, `server/StyleFramework/SF_RelayServer.lua` | The [multiplayer relay](#multiplayer-relay): other players' styles and moves. |
-| `client/StyleFramework/SF_AttackInput.lua` | Wires attacks to the game: every player update, the game's swing events, and the Heavy attacks key. |
+| `shared/StyleFramework/SF_Layers.lua` | [Tags and layers](#tags-and-layers): marks on single items, and layers that add to an item on top of its style. |
+| `shared/StyleFramework/SF_Effects.lua` | [Effects](#effects): what a style or layer does to the world, run on the server and shown on every client. |
+| `client/StyleFramework/SF_AttackInput.lua` | Wires attacks and layers to the game: every player update, the game's swing and hit events, and the Heavy attacks key. |
 | `shared/Translate/EN/UI.json` | The window's text. |
 
 ### Registering a style
@@ -246,6 +248,7 @@ The framework owns these, and only it sets them. Styles' AnimSets read them.
 
 | `SFMove` | the move the attacking hand's style plays on its next (or current) swing, `""` with none (see [Attacks](#attacks)) |
 | `SFHeavy` | true while heavy attacks are on |
+| `SFPrimaryLayer`, `SFSecondaryLayer`, `SFBothLayer` | the layer of the item in that slot, `""` with none (see [Tags and layers](#tags-and-layers)) |
 
 ## Attacks
 
@@ -310,7 +313,8 @@ attacks = {
   (and loads after the animations), so neither path nor GUID reaches the game's node.
   Nodes **reference** clips by name; they never copy the game's or another mod's nodes or clips.
 - Calls: `SF.getAttackStyle(character)` (the attacking style and slot), `SF.getNextMove(character)`,
-  `SF.isHeavyMode(character)`, `SF.setHeavyMode(character, on)`.
+  `SF.isHeavyMode(character)`, `SF.setHeavyMode(character, on)`. For a player who isn't local (on the server, or
+  another client), `SF.isHeavyMode` reads the `SFHeavy` the relay set from that player's state.
 - Still to come: actions that aren't swings (stances, special techniques, spells), blocking, and dodging.
 
 ### Limits for now
@@ -318,6 +322,69 @@ attacks = {
 - Styles are chosen only for local players. In multiplayer, other players' styles and moves reach every client
   through the [relay](#multiplayer-relay), so their animations show; NPCs get no style.
 - The relay is **prepared for multiplayer but untested** in a real multiplayer game.
+
+## Tags and layers
+
+`require "StyleFramework/SF_Layers"`. The header of `SF_Layers.lua` documents every field.
+
+- A **tag** marks single items, not item types: "this crowbar is enchanted". A mod registers the tag and the test
+  that reads it, usually the item's modData, which the mod sets on the server and syncs:
+  `SF.registerTag("mymod:focus", { test = function(item) ... end, label = "UI_MyMod_Tag_Focus" })`.
+- A **layer** adds to an item on top of whatever style it fights with (or the game's own swing, with none). A Fire
+  layer on an enchanted katana keeps the katana's style and adds fire to its hits. Layers are explicit like styles:
+  `items` lists full types and tags (`"tag:mymod:focus"`), and other mods add more with `SF.acceptLayerItems`.
+- A layer is **assigned per item, on the item itself** (its modData `SFLayer`): each item carries at most one, and
+  keeps it when dropped or traded. `SF.assignLayer(character, item, id)` assigns or clears it. In multiplayer the
+  client asks the server, which checks the item is in the sender's own inventory and the layer accepts it, stores
+  it and syncs it.
+- **Hooks:** `onHit(character, target, info)` runs just after the item hits a character, melee or a bullet (not a
+  shove), with `info = { weapon, damage, slot, heavy }` (heavy: heavy attacks were on): on the next tick, once the game has applied its own hit and
+  reaction, so a stagger or knockdown set there isn't overwritten. It runs where the game decided the hit: the
+  attacker's client, or in multiplayer the server, as the game may for a gun. What it changes in the world goes
+  through an effect, which works from either.
+- **Animations:** `SFPrimaryLayer`, `SFSecondaryLayer` and `SFBothLayer` name the layer of the item in each live
+  slot, so a layer's nodes can add or swap clips for a style's moves (with `SFMove` and the slot's style
+  variable). The relay sends them with the styles.
+- **Styles page:** an item a layer accepts gets a heading of its own (its tag labels after its name, "Katana
+  (Focus)"), and under its grips a **Layer** section: the layers the player knows for it, with Assign and Remove.
+
+| Call | What it does |
+|---|---|
+| `SF.registerTag(id, def)`, `SF.getTag(id)`, `SF.hasTag(item, id)`, `SF.getItemTags(item)` | tags |
+| `SF.registerLayer(def)`, `SF.getLayer(id)`, `SF.getLayers()`, `SF.acceptLayerItems(id, items)` | the layer registry |
+| `SF.layerAccepts(id, item)`, `SF.layersFor(item)` | what a layer can go on |
+| `SF.assignLayer(character, item, id)`, `SF.canAssignLayer(character, item, id)` | assign (nil clears) |
+| `SF.getItemLayer(item[, character])`, `SF.getAssignedLayerId(item)` | the layer that applies now (assigned, accepted, known), and the stored id |
+| `SF.getActiveLayers(character)` | the layer ids of the items in each live slot |
+| `SF.getItemSkills(item)`, `SF.getItemSkillLevel(character, item)`, `SF.setItemSkills(fullType, perks)` | the game skill an item's hits train (Aiming for a gun, the melee skill by category, none for anything else), the character's level in it, and a type's skills set by a mod; for a layer that grows with skill |
+
+## Effects
+
+`require "StyleFramework/SF_Effects"`. An effect is what a style or layer does to the world, run where the world
+is kept and shown to everyone:
+
+```lua
+SF.registerEffect("mymod:fire_hit", {
+    range = 3, -- tiles from the caster; the server refuses farther ones
+    server = function(caster, target, point, data) target:SetOnFire() end, -- the server, or single player
+    show = function(caster, target, point, data) end, -- every client, the caster's first: lights, sounds
+})
+SF.runEffect(character, "mymod:fire_hit", target, data) -- from the caster's client, e.g. a layer's onHit
+```
+
+- `target` is a zombie or player (nil if it isn't loaded where the function runs); `point` is `{ x, y, z }`;
+  `data` is a flat table of numbers, booleans and short strings (at most 16).
+- Single player runs `server`, then `show`. In multiplayer the caster's client shows it at once and sends it; the
+  server checks it (the effect exists, the caster is alive, the point is within range, at most 8 effects per 250
+  ms per player, enough for a shotgun blast), runs `server`, and passes it on, stamped with the sender's own id,
+  for the other clients' `show`. Run on the server itself, it's run there and sent to every client.
+- `server` may change `data` (to what the server decided rather than what the client claimed): the other clients'
+  `show` gets it as the server left it. It may return `false` to cancel the effect (a missed roll, say): nobody
+  shows it.
+- `waitForServer = true`: in multiplayer the caster's client doesn't show the effect at once, but when the
+  server's word comes back, so it never shows one the server cancelled or changed.
+- The same effect from one caster on one target twice within 300 ms runs once, so a hit that both the client and
+  the server report counts once.
 
 ## Multiplayer relay
 
@@ -334,6 +401,8 @@ offline with the network stubbed.
 - A joining client says `hello`, and the server answers it alone with every state it holds.
 - Ids aren't looked up on the server: it may not have every client's styles (a client-only mod, the dev kit).
 - Costs (endurance, fatigue) apply to the local player on its own client, where the game keeps those stats.
+- The state also carries the layer of the item in each slot. [Effects](#effects) and layer assignments use the
+  same module (commands `effect` and `layer`), checked on the server as described there.
 
 ## Known risks
 
@@ -369,6 +438,9 @@ incompatible.
    - ~~Attacks: a combo chain and heavy attacks on the game's own swing (`SFMove`), with the dev katana.~~ Works
      in game: three cuts in a chain, and the heavy swing with heavy attacks on.
    - ~~The multiplayer relay for styles and moves.~~ Tested offline; untested in real multiplayer.
+   - Tags, layers (per item, with on-hit hooks and layer variables) and effects, with their relay and the Layer
+     section of the Styles page. Written and tested offline, with Awakened's Fire, Ice and Arcane; to test in
+     game.
    - Then: actions that aren't swings (stances, techniques, spells), blocking, dodging, cooldowns and resources,
      each with its relay.
 5. Progression (learning, mastery) as opt-in features.
@@ -395,9 +467,10 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (194 checks: the loadout and slots, matching, validation, acceptance lists,
-  selection and picks, attacks, the relay, the catalogue, and a smoke test of the Styles page against stubbed UI
-  classes, which shows its code runs but not that it looks right), and `luac5.1 -p` on changed Lua.
+- Offline: `lua5.1 tests/offline.lua` (258 checks: the loadout and slots, matching, validation, acceptance lists,
+  selection and picks, attacks, the relay, tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
+  and a smoke test of the Styles page against stubbed UI classes, which shows its code runs but not that it looks
+  right), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
   - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's

@@ -4,14 +4,15 @@
 --   client (SF_RelayClient.lua)  --"state"-->  server (SF_RelayServer.lua)  --"state" + id-->  every client
 --   a client joining sends "hello", and the server answers with every state it holds.
 --
--- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy) }; the server adds
--- the sender's online id. Untested in real multiplayer so far.
+-- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy), primaryLayer,
+-- secondaryLayer, bothLayer (layer ids, "" for none) }; the server adds the sender's online id. Untested in real
+-- multiplayer so far.
 local SF = require "StyleFramework/SF_API"
 
 local Relay = {}
 Relay.MODULE = "StyleFramework"
 
-local STRING_FIELDS = { "primary", "secondary", "both", "move" }
+local STRING_FIELDS = { "primary", "secondary", "both", "move", "primaryLayer", "secondaryLayer", "bothLayer" }
 local MAX_LENGTH = 64
 local ID_PATTERN = "^[%w_%.%-]*$"
 
@@ -19,9 +20,11 @@ local ID_PATTERN = "^[%w_%.%-]*$"
 function Relay.snapshot(character)
     local state = { move = SF.getNextMove and SF.getNextMove(character) or "",
         heavy = SF.isHeavyMode and SF.isHeavyMode(character) or false }
+    local layers = SF.getActiveLayers and SF.getActiveLayers(character) or {}
     for _, slot in ipairs(SF.SLOTS) do
         local style = SF.getActiveStyle(character, slot)
         state[slot] = style and style.id or ""
+        state[slot .. "Layer"] = layers[slot] or ""
     end
     return state
 end
@@ -75,6 +78,9 @@ function Relay.apply(character, state)
     character:setVariable(SF.VARIABLES.active, any)
     character:setVariable(SF.VARIABLES.move, state.move)
     character:setVariable(SF.VARIABLES.heavy, state.heavy)
+    for _, slot in ipairs(SF.SLOTS) do
+        character:setVariable(SF.VARIABLES[slot .. "Layer"], state[slot .. "Layer"])
+    end
 end
 
 return Relay

@@ -47,11 +47,12 @@ local nextID = 1
 local function Item(fullType, options)
     options = options or {}
     local item = { fullType = fullType, id = nextID, tags = {}, categories = {}, weapon = options.weapon,
-        ranged = options.ranged }
+        ranged = options.ranged, modData = {} }
     nextID = nextID + 1
     for _, t in ipairs(options.tags or {}) do item.tags[t] = true end
     for _, c in ipairs(options.categories or {}) do item.categories[c] = true end
     function item:getID() return self.id end
+    function item:getModData() return self.modData end
     function item:getFullType() return self.fullType end
     function item:hasTag(tag) return self.tags[tag.id] == true end
     function item:isOfWeaponCategory(category) return self.categories[category.id] == true end
@@ -784,6 +785,13 @@ do
     fire("OnClientCommand", Relay.MODULE, "hello", joiner, {})
     check(#toClients == before + 1 and toClients[#toClients].to == joiner and toClients[#toClients].args.id == 42,
         "relay: hello is answered with every state, to that client only")
+    local sender = Player(3)
+    function sender:isLocalPlayer() return false end
+    function sender:getOnlineID() return 77 end
+    check(not SF.isHeavyMode(sender), "relay: a remote player isn't heavy before any state")
+    fire("OnClientCommand", Relay.MODULE, "state", sender, { both = "", primary = "", secondary = "", move = "",
+        heavy = true, primaryLayer = "", secondaryLayer = "", bothLayer = "" })
+    check(SF.isHeavyMode(sender), "relay: the server's copy of the sender gets its state, so it knows heavy mode")
 
     -- Single player: nothing is sent, and the server side does nothing.
     mode = "single"
@@ -1036,6 +1044,340 @@ do
     SF.update(p)
 end
 
+-- Tags, layers and effects ------------------------------------------------------------------------------------
+
+do
+    require "StyleFramework/SF_Layers"
+    require "StyleFramework/SF_Effects"
+    local Effects = SF._Effects
+    local mode = "single"
+    isClient = function() return mode == "client" end
+    isServer = function() return mode == "server" end
+    local toServer, toClients, synced = {}, {}, {}
+    sendClientCommand = function(player, module, command, args)
+        toServer[#toServer + 1] = { player = player, module = module, command = command, args = args }
+    end
+    sendServerCommand = function(a, b, c, d)
+        if type(a) == "string" then
+            toClients[#toClients + 1] = { module = a, command = b, args = c }
+        else
+            toClients[#toClients + 1] = { to = a, module = b, command = c, args = d }
+        end
+    end
+    syncItemModData = function(player, item) synced[#synced + 1] = item end
+    local oldInstanceof = instanceof
+    instanceof = function(object, class)
+        if class == "IsoZombie" then return type(object) == "table" and object.isZombie == true end
+        return oldInstanceof(object, class)
+    end
+    local zombies = {}
+    getCell = function()
+        return { getZombieList = function()
+            return { size = function() return #zombies end, get = function(_, i) return zombies[i + 1] end }
+        end }
+    end
+    local function Zombie(id, x, y)
+        local z = { isZombie = true, onlineID = id, x = x, y = y, z = 0 }
+        function z:getOnlineID() return self.onlineID end
+        function z:getX() return self.x end
+        function z:getY() return self.y end
+        function z:getZ() return self.z end
+        function z:isDead() return false end
+        zombies[#zombies + 1] = z
+        return z
+    end
+    local function place(p, x, y, onlineID)
+        p.x, p.y = x, y
+        function p:getX() return self.x end
+        function p:getY() return self.y end
+        function p:getZ() return 0 end
+        function p:isDead() return false end
+        function p:getOnlineID() return onlineID end
+        function p:getInventory()
+            local c = self.container(self.carried)
+            local carried = self.carried
+            c.getItemWithIDRecursiv = function(_, id)
+                for _, it in ipairs(carried) do if it:getID() == id then return it end end
+            end
+            return c
+        end
+    end
+
+    -- Tags.
+    check(not pcall(SF.registerTag, "bad tag", { test = function() return true end }), "tags: a bad id is refused")
+    check(not pcall(SF.registerTag, "sft:focus", {}), "tags: a tag needs a test")
+    SF.registerTag("sft:focus", { test = function(item) return item:getModData().focus == true end,
+        label = "Focus" })
+    check(not pcall(SF.registerTag, "sft:focus", { test = function() end }), "tags: ids are unique")
+    SF.registerTag("sft:broken", { test = function() error("boom") end })
+    local focus = Item("Base.Katana", { weapon = true, twoHand = true, categories = { "base:longblade" } })
+    focus.modData.focus = true
+    local plain = Item("Base.Katana", { weapon = true, twoHand = true, categories = { "base:longblade" } })
+    printed = {}
+    check(SF.hasTag(focus, "sft:focus") and not SF.hasTag(plain, "sft:focus"), "tags: the test decides")
+    check(table.concat(SF.getItemTags(focus), ",") == "sft:focus", "tags: an item's tags")
+    SF.getItemTags(focus)
+    local reports = 0
+    for _, line in ipairs(printed) do if line:find("sft:broken", 1, true) then reports = reports + 1 end end
+    check(reports == 1, "tags: a failing test counts as no, reported once")
+
+    -- Layers.
+    check(not pcall(SF.registerLayer, { id = "x", items = { "katana" } }), "layers: items must be types or tags")
+    check(not pcall(SF.registerLayer, { id = "x", items = { "tag:sft:focus" }, onHit = 1 }),
+        "layers: onHit must be a function")
+    check(not pcall(SF.registerLayer, { id = "bad id", items = { "tag:sft:focus" } }), "layers: a bad id is refused")
+    SF.acceptLayerItems("sft_fire", { "Base.Crowbar" })
+    local hits = {}
+    SF.registerLayer{ id = "sft_fire", items = { "tag:sft:focus" }, name = "Fire",
+        onHit = function(character, target, info) hits[#hits + 1] = { target = target, info = info } end }
+    local learned = false
+    SF.registerLayer{ id = "sft_secret", items = { "tag:sft:focus" }, known = function() return learned end }
+    check(SF.layerAccepts("sft_fire", focus) and not SF.layerAccepts("sft_fire", plain),
+        "layers: a tag accepts the tagged item only")
+    check(SF.layerAccepts("sft_fire", crowbar), "layers: items accepted before the layer registered count")
+
+    local p = Player(20)
+    place(p, 10, 10, 77)
+    p:carry(focus, plain)
+    check(not SF.assignLayer(p, plain, "sft_fire"), "layers: can't go on an item it doesn't accept")
+    check(not SF.assignLayer(p, focus, "sft_secret"), "layers: can't assign one the player doesn't know")
+    check(not SF.assignLayer(p, focus, "nope"), "layers: can't assign an unknown layer")
+    check(SF.assignLayer(p, focus, "sft_fire") and focus.modData.SFLayer == "sft_fire" and
+        SF.getItemLayer(focus, p).id == "sft_fire", "layers: assigned, and stored on the item")
+    focus.modData.focus = false
+    check(SF.getItemLayer(focus, p) == nil and SF.getAssignedLayerId(focus) == "sft_fire",
+        "layers: an item that loses its tag keeps the assignment, but the layer doesn't apply")
+    focus.modData.focus = true
+
+    -- Variables and hits.
+    p:hold(focus, focus)
+    SF.update(p)
+    SF.layerTick(p)
+    check(p.vars.SFBothLayer == "sft_fire", "layers: SFBothLayer names the held item's layer")
+    local zombie = Zombie(5, 11, 10)
+    SF.layerHit(p, zombie, focus, 0.5)
+    check(#hits == 0, "layers: onHit waits until the game has finished the hit")
+    SF.runLayerHits()
+    hits = {}
+    SF.layerHit(p, zombie, focus, 0.5)
+    SF.runLayerHits()
+    check(#hits == 1 and hits[1].target == zombie and hits[1].info.slot == "both" and hits[1].info.damage == 0.5
+        and hits[1].info.heavy == false, "layers: a hit with the item runs onHit, on the next tick")
+    SF.setHeavyMode(p, true)
+    hits = {}
+    SF.layerHit(p, zombie, focus, 0.5)
+    SF.runLayerHits()
+    SF.setHeavyMode(p, false)
+    check(#hits == 1 and hits[1].info.heavy == true, "layers: a hit with heavy attacks on says so")
+    p.shove = true
+    SF.layerHit(p, zombie, focus, 0)
+    SF.runLayerHits()
+    p.shove = false
+    SF.layerHit(p, zombie, plain, 0.5)
+    SF.runLayerHits()
+    check(#hits == 1, "layers: a shove, or a hit with another item, runs nothing")
+    p:hold(plain, plain)
+    SF.update(p)
+    SF.layerTick(p)
+    check(p.vars.SFBothLayer == "", "layers: an item without one clears it")
+
+    -- The catalogue: a layered item is its own entry.
+    p:hold(focus, focus)
+    SF.update(p)
+    local list = SF.catalogue(p)
+    local focusEntry, plainEntry
+    for _, e in ipairs(list) do
+        if e.id == "Base.Katana#" .. focus:getID() then focusEntry = e end
+        if e.id == "Base.Katana" then plainEntry = e end
+    end
+    check(focusEntry and focusEntry.key == "Base.Katana" and focusEntry.name == "Katana (Focus)" and
+        focusEntry.layers and focusEntry.layers.assigned == "sft_fire", "catalogue: a focus has its own entry")
+    check(focusEntry and focusEntry.held.both and plainEntry and not plainEntry.held.both and
+        plainEntry.layers == nil, "catalogue: only the focus itself counts as held")
+    local names = {}
+    for _, e in ipairs(focusEntry.layers.entries) do names[#names + 1] = e.layer.id .. (e.known and "+" or "-") end
+    check(table.concat(names, ",") == "sft_fire+,sft_secret-", "catalogue: the layers for it, known or not")
+    p:hold(plain, plain)
+    SF.update(p)
+    for _, e in ipairs(SF.catalogue(p)) do
+        if e.id == "Base.Katana#" .. focus:getID() then
+            check(not e.held.both, "catalogue: holding another katana doesn't make the focus held")
+        end
+    end
+    p:hold(focus, focus)
+    SF.update(p)
+
+    -- Effects.
+    check(not pcall(SF.registerEffect, "x", { server = function() end }), "effects: range is required")
+    local ran = {}
+    SF.registerEffect("sft:burn", { range = 3,
+        server = function(caster, target, point, data) ran[#ran + 1] = "server:" .. tostring(data.power) end,
+        show = function(caster, target, point, data) ran[#ran + 1] = "show" end })
+    check(SF.runEffect(p, "sft:burn", zombie, { power = 2 }) and table.concat(ran, ",") == "server:2,show",
+        "effects: single player runs server, then show")
+    local far = Zombie(6, 30, 10)
+    check(not SF.runEffect(p, "sft:burn", far) and #ran == 2, "effects: out of range is refused")
+    check(not SF.runEffect(p, "sft:burn", zombie, { nested = {} }), "effects: data must be flat")
+
+    -- Multiplayer: the client shows it and sends it; the server checks it, runs it, and passes it on.
+    mode = "client"
+    ran = {}
+    SF.runEffect(p, "sft:burn", zombie, { power = 3 })
+    local sent = toServer[#toServer]
+    check(table.concat(ran, ",") == "show" and sent.command == "effect" and sent.args.kind == "zombie" and
+        sent.args.target == 5, "effects: a client shows it at once and sends it")
+    mode = "server"
+    ran = {}
+    clock = clock + 1000
+    sent.args.caster = 999
+    fire("OnClientCommand", sent.module, sent.command, p, sent.args)
+    local passed = toClients[#toClients]
+    check(table.concat(ran, ",") == "server:3" and passed.command == "effect" and passed.args.caster == 77,
+        "effects: the server runs it, and passes it on with the sender's own id")
+    local count = #toClients
+    fire("OnClientCommand", sent.module, sent.command, p, sent.args)
+    check(#toClients == count, "effects: the same effect on the same target twice within 300 ms runs once")
+    clock = clock + 1000
+    local burst = {}
+    for i = 1, 9 do burst[i] = Zombie(100 + i, 11, 10) end
+    for i = 1, 9 do
+        fire("OnClientCommand", sent.module, "effect", p,
+            Effects.message("sft:burn", burst[i], { x = 11, y = 10, z = 0 }, {}))
+    end
+    check(#toClients == count + 8, "effects: a burst of 8 (a shotgun blast) runs, the 9th within 250 ms doesn't")
+    count = #toClients
+    clock = clock + 1000
+    local farArgs = Effects.message("sft:burn", far, { x = 30, y = 10, z = 0 }, {})
+    fire("OnClientCommand", sent.module, "effect", p, farArgs)
+    check(#toClients == count, "effects: the server refuses one out of range")
+    fire("OnClientCommand", sent.module, "effect", p, { effect = "sft:burn", kind = "zombie" })
+    check(#toClients == count, "effects: the server refuses a malformed one")
+
+    mode = "client"
+    ran = {}
+    local other = Player(21)
+    function other:isLocalPlayer() return false end
+    getPlayerByOnlineID = function(id) if id == 77 then return other end end
+    local shownTarget
+    SF.getEffect("sft:burn").show = function(caster, target) shownTarget = target ran[#ran + 1] = "show" end
+    fire("OnServerCommand", passed.module, passed.command, passed.args)
+    check(#ran == 1 and shownTarget == zombie, "effects: other clients show it, on the target they have")
+    getPlayerByOnlineID = function(id) if id == 77 then return p end end
+    fire("OnServerCommand", passed.module, passed.command, passed.args)
+    check(#ran == 1, "effects: the caster's client doesn't show it twice")
+
+    -- An effect the server may cancel: it waits for the server's word, and a cancelled one shows nowhere.
+    local allow = true
+    local waited = {}
+    SF.registerEffect("sft:chance", { range = 3, waitForServer = true,
+        server = function() if not allow then return false end end,
+        show = function() waited[#waited + 1] = "show" end })
+    mode = "client"
+    SF.runEffect(p, "sft:chance", zombie, {})
+    local chanceMsg = toServer[#toServer]
+    check(#waited == 0 and chanceMsg.args.effect == "sft:chance", "effects: waitForServer: the caster doesn't show it yet")
+    mode = "server"
+    clock = clock + 1000
+    local beforeChance = #toClients
+    allow = false
+    fire("OnClientCommand", chanceMsg.module, chanceMsg.command, p, chanceMsg.args)
+    check(#toClients == beforeChance, "effects: the server cancelling it sends it to nobody")
+    clock = clock + 1000
+    allow = true
+    fire("OnClientCommand", chanceMsg.module, chanceMsg.command, p, chanceMsg.args)
+    check(#toClients == beforeChance + 1, "effects: allowed, it goes to every client")
+    mode = "client"
+    getPlayerByOnlineID = function(id) if id == 77 then return p end end
+    fire("OnServerCommand", toClients[#toClients].module, toClients[#toClients].command, toClients[#toClients].args)
+    check(#waited == 1, "effects: and the caster's client shows it when the server's word comes back")
+    mode = "single"
+    allow = false
+    local okRun, why = SF.runEffect(p, "sft:chance", zombie, {})
+    check(not okRun and why == "cancelled" and #waited == 1, "effects: single player: cancelled, it isn't shown")
+    allow = true
+    mode = "client"
+
+    -- A hit the game decided on the server (as it may for a gun) runs the layer there, and every client shows it.
+    mode = "server"
+    clock = clock + 1000
+    hits = {}
+    local remotePlayer = Player(22)
+    place(remotePlayer, 10, 10, 88)
+    function remotePlayer:isLocalPlayer() return false end
+    remotePlayer:hold(focus, focus)
+    SF.layerHit(remotePlayer, zombie, focus, 0.4)
+    SF.runLayerHits()
+    check(#hits == 1, "layers: on a server, a remote player's hit runs the layer")
+    SF.getLayer("sft_fire").onHit = function(character, target) SF.runEffect(character, "sft:burn", target, {}) end
+    ran = {}
+    local before = #toClients
+    SF.layerHit(remotePlayer, zombie, focus, 0.4)
+    SF.runLayerHits()
+    check(table.concat(ran, ",") == "server:nil" and #toClients == before + 1 and
+        toClients[#toClients].args.caster == 88, "effects: run on the server, it's run there and sent to every client")
+    fire("OnClientCommand", sent.module, "effect", remotePlayer,
+        Effects.message("sft:burn", zombie, { x = 11, y = 10, z = 0 }, {}))
+    check(#toClients == before + 1, "effects: the same hit reported by the client too runs once")
+    mode = "client"
+    local other2 = Player(23)
+    place(other2, 10, 10, 99)
+    function other2:isLocalPlayer() return false end
+    other2:hold(focus, focus)
+    SF.layerHit(other2, zombie, focus, 0.4)
+    SF.runLayerHits()
+    check(#ran == 1, "layers: a client ignores hits by players that aren't its own")
+
+    -- Layer assignments in multiplayer.
+    SF.assignLayer(p, focus, nil)
+    local ask = toServer[#toServer]
+    check(focus.modData.SFLayer == nil and ask.command == "layer" and ask.args.item == focus:getID() and
+        ask.args.layer == "", "layers: a client clears it at once and asks the server")
+    mode = "server"
+    fire("OnClientCommand", ask.module, "layer", p, { item = focus:getID(), layer = "sft_fire" })
+    check(focus.modData.SFLayer == "sft_fire" and synced[#synced] == focus, "layers: the server stores and syncs it")
+    local before = #synced
+    fire("OnClientCommand", ask.module, "layer", p, { item = plain:getID(), layer = "sft_fire" })
+    fire("OnClientCommand", ask.module, "layer", p, { item = 123456, layer = "sft_fire" })
+    check(#synced == before and plain.modData.SFLayer == nil,
+        "layers: the server refuses an item it doesn't accept, or one not in the sender's inventory")
+    mode = "single"
+
+    -- The page: a focus has a Layer section with Assign and Remove.
+    getSpecificPlayer = function() return p end
+    function p:isDead() return false end
+    local SFStylePage = require "StyleFramework/SF_StylePage"
+    local page = SFStylePage:new(0, 8, 20)
+    page:initialise()
+    page:createChildren()
+    local labels = {}
+    local fireRow
+    for i, row in ipairs(page.list.items) do
+        local r = row.item
+        labels[#labels + 1] = r.item and ("I:" .. r.item.entry.id) or r.layerHead and "L" or
+            r.layer and ("Y:" .. r.layer.layer.id) or r.style and "S" or r.grip and "G" or r.info and "?" or "x"
+        if r.layer and r.layer.layer.id == "sft_fire" then fireRow = i end
+    end
+    local shown = table.concat(labels, " ")
+    check(shown:find("I:Base.Katana#" .. focus:getID() .. " G", 1, true) == 1 and shown:find(" L Y:sft_fire ", 1,
+        true) ~= nil and not shown:find("sft_secret", 1, true), "page: a focus lists its known layers (" .. shown .. ")")
+    page.list.selected = fireRow
+    page:onSelect(page.list.items[fireRow].item)
+    check(page.enableButton.title == "UI_SF_Assign" and not page.enableButton.enabled and page.disableButton.enabled,
+        "page: an assigned layer offers Remove")
+    page.disableButton:click()
+    check(focus.modData.SFLayer == nil, "page: Remove takes it off")
+    page.enableButton:click()
+    check(focus.modData.SFLayer == "sft_fire", "page: Assign puts it on")
+    local drew = pcall(function()
+        for _, row in ipairs(page.list.items) do SFStylePage.drawRow(page.list, 0, row, false) end
+        page:render()
+    end)
+    check(drew, "page: layer rows and their details draw")
+    p:hold(nil, nil)
+    SF.update(p)
+    instanceof = oldInstanceof
+end
+
 -- Kahlua differences the stubs can't reproduce ---------------------------------------------------------------
 
 -- next() misbehaved in the game's Kahlua (it returned nil for a table with fields), so the mod's Lua must not use it.
@@ -1057,6 +1399,64 @@ do
     files:close()
     check(scanned > 0 and #offenders == 0, "no mod Lua calls next() (Kahlua mishandles it): " ..
         table.concat(offenders, ", "))
+end
+
+-- Item skills: the game skill an item's hits train, and the character's level in it.
+do
+    Perks = { Aiming = "Aiming", Axe = "Axe", Blunt = "Blunt", Spear = "Spear", LongBlade = "LongBlade",
+        SmallBlade = "SmallBlade", SmallBlunt = "SmallBlunt", Maintenance = "Maintenance" }
+    WeaponCategory = { AXE = "axe", BLUNT = "blunt", SPEAR = "spear", LONG_BLADE = "longblade",
+        SMALL_BLADE = "smallblade", SMALL_BLUNT = "smallblunt" }
+    local function weapon(fullType, categories, ranged)
+        local w = { weapon = true }
+        function w:getFullType() return fullType end
+        function w:isRanged() return ranged == true end
+        function w:getScriptItem()
+            return { containsWeaponCategory = function(_, c)
+                for _, mine in ipairs(categories) do if mine == c then return true end end
+                return false
+            end }
+        end
+        return w
+    end
+    local katana = weapon("Base.Katana", { "longblade" })
+    local pistol = weapon("Base.Pistol", {}, true)
+    local keyring = { getFullType = function() return "Base.KeyRing" end }
+    local levels = { LongBlade = 6, Aiming = 3, Axe = 2, Blunt = 4 }
+    local who = { getPerkLevel = function(_, perk) return levels[perk] or 0 end }
+    check(SF.getItemSkills(katana)[1] == "LongBlade" and #SF.getItemSkills(katana) == 1, "a katana trains Long Blade")
+    check(SF.getItemSkills(pistol)[1] == "Aiming", "a gun trains Aiming")
+    check(#SF.getItemSkills(keyring) == 0 and SF.getItemSkillLevel(who, keyring) == 0,
+        "a keyring trains nothing: level 0")
+    check(SF.getItemSkillLevel(who, katana) == 6 and SF.getItemSkillLevel(who, pistol) == 3,
+        "the level is the character's in that skill")
+    check(SF.getItemSkillLevel(who, weapon("Base.Thing", { "axe", "blunt" })) == 4,
+        "with several skills, the highest level counts")
+    SF.setItemSkills("Base.KeyRing", { Perks.Maintenance })
+    levels.Maintenance = 5
+    check(SF.getItemSkillLevel(who, keyring) == 5, "a mod can set a type's skill")
+    SF.setItemSkills("Base.KeyRing", nil)
+    Perks, WeaponCategory = nil, nil
+end
+
+-- An effect's server part can change data, and the clients see it as the server left it.
+do
+    local sent
+    local realSend = sendServerCommand
+    sendServerCommand = function(_, _, message) sent = message end
+    SF.registerEffect("test:adjust", { range = 50, server = function(_, _, _, data) data.level = 2 end })
+    local caster = Player(0)
+    function caster:getX() return 0 end
+    function caster:getY() return 0 end
+    function caster:getZ() return 0 end
+    function caster:getOnlineID() return 1 end
+    function caster:isDead() return false end
+    local wasServer = isServer
+    isServer = function() return true end
+    SF.runEffect(caster, "test:adjust", nil, { level = 9 })
+    isServer = wasServer
+    sendServerCommand = realSend
+    check(sent and sent.data.level == 2, "the server's change to data is what the clients get")
 end
 
 print = realPrint

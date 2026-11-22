@@ -1,7 +1,18 @@
 -- The relay's client side (SF_Relay.lua): sends each local player's style state when it changes, and sets the
 -- states the server passes on onto the other players. Only on a multiplayer client.
 require "StyleFramework/SF_Attacks" -- the move and heavy state the snapshot sends
+local SF = require "StyleFramework/SF_Layers"
+require "StyleFramework/SF_Effects"
+local Effects = SF._Effects
 local Relay = require "StyleFramework/SF_Relay"
+
+-- Effects and layer assignments go to the server (it checks them, and runs or stores them).
+Effects.setSender(function(character, message)
+    sendClientCommand(character, Relay.MODULE, "effect", message)
+end)
+SF._setAssignSender(function(character, item, id)
+    sendClientCommand(character, Relay.MODULE, "layer", { item = item:getID(), layer = id or "" })
+end)
 
 local sent = {}    -- local player num -> the last state sent
 local remote = {}  -- online id -> state
@@ -40,8 +51,35 @@ local function onCreatePlayer(_, character)
     sendClientCommand(character, Relay.MODULE, "hello", {})
 end
 
+-- Another player's effect: shown here (the caster's own client showed it already).
+local function showEffect(args)
+    local message = Effects.clean(args)
+    if not message or not message.caster then
+        return
+    end
+    local effect = SF.getEffect(message.effect)
+    if not effect then
+        return
+    end
+    -- The caster's own client showed it already, unless the effect waits for the server's word.
+    local caster = getPlayerByOnlineID(message.caster)
+    if caster and caster:isLocalPlayer() and not effect.waitForServer then
+        return
+    end
+    local point = { x = message.x, y = message.y, z = message.z }
+    local target = Effects.findTarget(message.kind, message.target, point)
+    Effects.call(effect, "show", caster, target, point, message.data)
+end
+
 local function onServerCommand(module, command, args)
-    if module ~= Relay.MODULE or command ~= "state" then
+    if module ~= Relay.MODULE then
+        return
+    end
+    if command == "effect" then
+        showEffect(args)
+        return
+    end
+    if command ~= "state" then
         return
     end
     local state = Relay.clean(args)

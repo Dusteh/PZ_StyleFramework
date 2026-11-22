@@ -172,9 +172,15 @@ function SF.attackFinished(character, weapon)
     refresh(character, state)
 end
 
+-- isHeavyMode(character): whether heavy attacks are on. For a local player, its own state; for anyone else (on the
+-- server, or another client), the SFHeavy variable the relay set from that player's last state.
 function SF.isHeavyMode(character)
     local state = stateOf(character)
-    return state ~= nil and state.heavy
+    if state then
+        return state.heavy
+    end
+    return character ~= nil and character.getVariableBoolean ~= nil
+        and character:getVariableBoolean(SF.VARIABLES.heavy) == true
 end
 
 -- setHeavyMode(character, on): heavy attacks on or off for a local player (for this session).

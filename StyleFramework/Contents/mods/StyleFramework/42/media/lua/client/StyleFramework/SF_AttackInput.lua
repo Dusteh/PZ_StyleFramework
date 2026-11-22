@@ -1,7 +1,8 @@
--- Wires attacks (SF_Attacks.lua) to the game: the move is kept current every player update, swings are counted from
--- the game's own swing events, and the Heavy attacks key (SF_Options.lua, Caps Lock by default) turns heavy attacks
--- on and off.
+-- Wires attacks (SF_Attacks.lua) and layers (SF_Layers.lua) to the game: the move and the layer variables are kept
+-- current every player update, swings are counted from the game's own swing events, hits run the item's layer, and
+-- the Heavy attacks key (SF_Options.lua, Caps Lock by default) turns heavy attacks on and off.
 local SF = require "StyleFramework/SF_Attacks"
+require "StyleFramework/SF_Layers"
 local SFO = require "StyleFramework/SF_Options"
 
 local function isLocal(character)
@@ -11,7 +12,13 @@ end
 Events.OnPlayerUpdate.Add(function(character)
     if isLocal(character) then
         SF.attackTick(character)
+        SF.layerTick(character)
     end
+end)
+
+-- A hit with an item that carries a layer runs the layer's onHit.
+Events.OnWeaponHitCharacter.Add(function(character, target, weapon, damage)
+    SF.layerHit(character, target, weapon, damage)
 end)
 
 Events.OnWeaponSwing.Add(function(character, weapon)
@@ -28,6 +35,7 @@ end)
 
 Events.OnCreatePlayer.Add(function(_, character)
     SF.resetAttacks(character)
+    SF.resetLayers(character)
 end)
 
 Events.OnKeyPressed.Add(function(key)

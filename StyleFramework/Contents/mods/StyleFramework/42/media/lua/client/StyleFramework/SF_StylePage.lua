@@ -3,10 +3,14 @@
 -- for it held that way. A grip with none gets the game's default behavior, and says so.
 -- Two buttons: Enable (turn the style on and make it the pick for that item held that way, whether or not it's in
 -- hand now) and Disable (turn the style off, for every item; with no other style, the game's default behavior
+-- An item that layers accept (an enchanted focus, say: SF_Layers.lua) has its own heading, and a Layer section under
+-- its grips: the layers the player knows for it. The same two buttons become Assign (put this layer on this item)
+-- and Remove. Layers are per item, so two foci of one type each have their own.
 -- It's a tab of the character info window (SF_InfoTab.lua), and like any tab it can be dragged out into a window.
 --
 -- It reads everything through the public API (SF.catalogue, SF.choose, SF.setEnabled), so another mod could build
 -- its own page the same way.
+require "StyleFramework/SF_Layers"
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
 require "ISUI/ISButton"
@@ -91,8 +95,8 @@ function SFStylePage:new(x, y, playerNum)
     local o = ISPanelJoypad.new(self, x, y, WIDTH, 100)
     o.playerNum = playerNum
     o.background = false
-    o.selected = nil -- { key, slot, id }
-    o.expanded = {}  -- item key -> true / false; unset: expanded while held
+    o.selected = nil -- { kind = "style" or "layer", entry (catalogue entry id), slot, id }
+    o.expanded = {}  -- catalogue entry id -> true / false; unset: expanded while held
     o.key = nil
     o.countdown = 0
     return o
@@ -138,15 +142,35 @@ function SFStylePage:player()
 end
 
 function SFStylePage:isExpanded(entry)
-    local set = self.expanded[entry.key]
+    local set = self.expanded[entry.id]
     if set ~= nil then
         return set
     end
     return isHeld(entry)
 end
 
-local function sameSelection(a, key, slot, id)
-    return a ~= nil and a.key == key and a.slot == slot and a.id == id
+local function sameSelection(a, kind, entryId, slot, id)
+    return a ~= nil and a.kind == kind and a.entry == entryId and a.slot == slot and a.id == id
+end
+
+-- The selection a row stands for, or nil (headings and notes can't be selected).
+local function selectionOf(row)
+    if row.style then
+        return { kind = "style", entry = row.entry.id, slot = row.grip.slot, id = row.style.style.id }
+    elseif row.layer then
+        return { kind = "layer", entry = row.entry.id, id = row.layer.layer.id }
+    end
+    return nil
+end
+
+local function knownLayers(entry)
+    local list = {}
+    for _, e in ipairs(entry.layers and entry.layers.entries or {}) do
+        if e.known then
+            list[#list + 1] = e
+        end
+    end
+    return list
 end
 
 -- Rebuilds the rows when anything shown has changed: what's carried or held, the active styles, picks, or
@@ -164,12 +188,15 @@ function SFStylePage:refresh(force)
         if #grips > 0 then
             local expanded = self:isExpanded(entry)
             items[#items + 1] = { entry = entry, grips = grips, expanded = expanded }
-            parts[#parts + 1] = entry.key .. (expanded and "+" or "-")
+            parts[#parts + 1] = entry.id .. (expanded and "+" or "-") .. (entry.name or "")
             for _, g in ipairs(grips) do
                 for _, e in ipairs(g.styles) do
                     parts[#parts + 1] = g.grip.slot .. e.style.id .. (e.enabled and "e" or "") ..
                         (e.active and "a" or "") .. (e.picked and "p" or "") .. (e.fits and "f" or "")
                 end
+            end
+            for _, e in ipairs(knownLayers(entry)) do
+                parts[#parts + 1] = "L" .. e.layer.id .. (e.assigned and "a" or "")
             end
         end
     end
@@ -192,7 +219,7 @@ function SFStylePage:refresh(force)
                 self.list:addItem(slotLabel(g.grip.slot), { grip = g.grip, entry = entry })
                 for _, e in ipairs(g.styles) do
                     local row = self.list:addItem(tr(e.style.name), { style = e, grip = g.grip, entry = entry })
-                    if sameSelection(self.selected, entry.key, g.grip.slot, e.style.id) then
+                    if sameSelection(self.selected, "style", entry.id, g.grip.slot, e.style.id) then
                         selectedIndex = row.itemindex
                     end
                     -- With nothing selected yet, start on the style in use for what's held.
@@ -202,6 +229,19 @@ function SFStylePage:refresh(force)
                 end
                 if #g.styles == 0 then
                     self.list:addItem(getText("UI_SF_BaseGame"), { info = true, indent = INDENT_STYLE })
+                end
+            end
+            if entry.layers then
+                self.list:addItem(getText("UI_SF_Layer"), { layerHead = true, entry = entry })
+                local known = knownLayers(entry)
+                for _, e in ipairs(known) do
+                    local row = self.list:addItem(tr(e.layer.name), { layer = e, entry = entry })
+                    if sameSelection(self.selected, "layer", entry.id, nil, e.layer.id) then
+                        selectedIndex = row.itemindex
+                    end
+                end
+                if #known == 0 then
+                    self.list:addItem(getText("UI_SF_NoLayers"), { info = true, indent = INDENT_STYLE })
                 end
             end
         end
@@ -215,11 +255,12 @@ function SFStylePage:refresh(force)
     self:updateButtons()
 end
 
--- Keeps the selection across rebuilds; a selected style hidden by collapsing its item stays remembered.
+-- Keeps the selection across rebuilds; a selected row hidden by collapsing its item stays remembered.
 function SFStylePage:rememberSelection()
     local row = self.list.items[self.list.selected]
-    if row and row.item.style then
-        self.selected = { key = row.item.entry.key, slot = row.item.grip.slot, id = row.item.style.style.id }
+    local selection = row and selectionOf(row.item)
+    if selection then
+        self.selected = selection
     end
 end
 
@@ -232,27 +273,62 @@ function SFStylePage:selectedRow()
     return nil
 end
 
+-- The selected layer row: its layer entry and item entry, or nil.
+function SFStylePage:selectedLayer()
+    local row = self.list.items[self.list.selected]
+    if row and row.item.layer then
+        return row.item.layer, row.item.entry
+    end
+    return nil
+end
+
+function SFStylePage:setButtons(kind)
+    if self.buttonKind == kind then
+        return
+    end
+    self.buttonKind = kind
+    local on, off = "Enable", "Disable"
+    if kind == "layer" then
+        on, off = "Assign", "Remove"
+    end
+    self.enableButton:setTitle(getText("UI_SF_" .. on))
+    self.enableButton:setTooltip(getText("UI_SF_" .. on .. "_tooltip"))
+    self.disableButton:setTitle(getText("UI_SF_" .. off))
+    self.disableButton:setTooltip(getText("UI_SF_" .. off .. "_tooltip"))
+end
+
 function SFStylePage:updateButtons()
+    local layer = self:selectedLayer()
+    if layer then
+        self:setButtons("layer")
+        self.enableButton:setEnable(not layer.assigned)
+        self.disableButton:setEnable(layer.assigned)
+        return
+    end
+    self:setButtons("style")
     local e = self:selectedRow()
     -- Enable turns a disabled style on, or makes an enabled one the pick for this item held this way.
     self.enableButton:setEnable(e ~= nil and (not e.enabled or not e.picked))
     self.disableButton:setEnable(e ~= nil and e.enabled)
 end
 
--- Clicking an item expands or collapses it; clicking a grip does nothing. Only styles can be selected.
+-- Clicking an item expands or collapses it; clicking a grip or the Layer heading does nothing. Only styles and
+-- layers can be selected.
 function SFStylePage:onSelect(row)
-    if row.style then
+    if row.style or row.layer then
         self:rememberSelection()
         self:updateButtons()
         return
     end
     if row.item then
-        self.expanded[row.item.entry.key] = not row.item.expanded
+        self.expanded[row.item.entry.id] = not row.item.expanded
     end
-    -- The click moved the list's selection onto a heading: put it back on the selected style (if still shown).
+    -- The click moved the list's selection onto a heading: put it back on the selected row (if still shown).
     self.list.selected = -1
     for i, r in ipairs(self.list.items) do
-        if r.item.style and sameSelection(self.selected, r.item.entry.key, r.item.grip.slot, r.item.style.style.id) then
+        local selection = selectionOf(r.item)
+        if selection and self.selected and sameSelection(self.selected, selection.kind, selection.entry,
+                selection.slot, selection.id) then
             self.list.selected = i
         end
     end
@@ -263,9 +339,18 @@ function SFStylePage:onSelect(row)
 end
 
 function SFStylePage:onEnable()
-    local e, grip, entry = self:selectedRow()
     local player = self:player()
-    if e and player then
+    if not player then
+        return
+    end
+    local layer, layerEntry = self:selectedLayer()
+    if layer then
+        SF.assignLayer(player, layerEntry.item, layer.layer.id)
+        self:refresh(true)
+        return
+    end
+    local e, grip, entry = self:selectedRow()
+    if e then
         SF.setEnabled(player, e.style.id, true)
         SF.choose(player, grip.slot, e.style.id, entry.key)
         self:refresh(true)
@@ -273,9 +358,18 @@ function SFStylePage:onEnable()
 end
 
 function SFStylePage:onDisable()
-    local e = self:selectedRow()
     local player = self:player()
-    if e and player then
+    if not player then
+        return
+    end
+    local layer, layerEntry = self:selectedLayer()
+    if layer then
+        SF.assignLayer(player, layerEntry.item, nil)
+        self:refresh(true)
+        return
+    end
+    local e = self:selectedRow()
+    if e then
         SF.setEnabled(player, e.style.id, false)
         self:refresh(true)
     end
@@ -311,7 +405,11 @@ function SFStylePage.drawRow(list, y, item, alt)
         end
         return y + item.height
     end
-    if not row.style then
+    if row.layerHead then
+        list:drawText(item.text, INDENT_GRIP, textY, COLOR.grip.r, COLOR.grip.g, COLOR.grip.b, 1, UIFont.Small)
+        return y + item.height
+    end
+    if not row.style and not row.layer then
         local c = row.grip.held and COLOR.gripHeld or COLOR.grip
         list:drawText(item.text, INDENT_GRIP, textY, c.r, c.g, c.b, 1, UIFont.Small)
         return y + item.height
@@ -320,6 +418,13 @@ function SFStylePage.drawRow(list, y, item, alt)
         list:drawSelection(0, y, list:getWidth(), item.height - 1)
     elseif list.mouseoverselected == item.index and list:isMouseOver() and not list:isMouseOverScrollBar() then
         list:drawMouseOverHighlight(0, y, list:getWidth(), item.height - 1)
+    end
+    if row.layer then
+        list:drawText(item.text, INDENT_STYLE, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
+        if row.layer.assigned then
+            drawRight(list, getText("UI_SF_Status_Assigned"), textY, COLOR.active)
+        end
+        return y + item.height
     end
     local e = row.style
     local status, color
@@ -416,6 +521,31 @@ function SFStylePage:detailLines(e, grip, entry)
     return lines
 end
 
+local function wrapInto(text, color, into)
+    local wrapped = getTextManager():WrapText(UIFont.Small, text, WIDTH - PAD * 2)
+    for line in tostring(wrapped):gmatch("[^\n]+") do
+        into[#into + 1] = { text = line, color = color }
+    end
+    return into
+end
+
+function SFStylePage:layerDetailLines(e, entry)
+    local lines = {}
+    local description = tr(e.layer.description)
+    if description ~= "" then
+        wrapInto(description, COLOR.dim, lines)
+    end
+    local state = getText(e.assigned and "UI_SF_Detail_LayerOn" or "UI_SF_Detail_LayerOff", entry.name)
+    local stateLines = wrapInto(state, COLOR.text, {})
+    while #lines > 0 and #lines + #stateLines > DETAIL_LINES do
+        table.remove(lines)
+    end
+    for _, line in ipairs(stateLines) do
+        lines[#lines + 1] = line
+    end
+    return lines
+end
+
 function SFStylePage:render()
     ISPanelJoypad.render(self)
     local player = self:player()
@@ -427,9 +557,16 @@ function SFStylePage:render()
     local c = any and COLOR.active or COLOR.dim
     self:drawText(activeText, PAD, PAD + FONT_HGT_SMALL, c.r, c.g, c.b, 1, UIFont.Small)
 
-    local e, grip, entry = self:selectedRow()
-    if e then
-        for i, line in ipairs(self:detailLines(e, grip, entry)) do
+    local lines
+    local layer, layerEntry = self:selectedLayer()
+    if layer then
+        lines = self:layerDetailLines(layer, layerEntry)
+    else
+        local e, grip, entry = self:selectedRow()
+        lines = e and self:detailLines(e, grip, entry) or nil
+    end
+    if lines then
+        for i, line in ipairs(lines) do
             self:drawText(line.text, PAD, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
                 line.color.b, 1, UIFont.Small)
         end
