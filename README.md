@@ -367,7 +367,9 @@ The game chooses among a state's nodes by `m_ConditionPriority`, then by how man
     Java (`StyleFrameworkPreview.dress(scene, id, character)`, on ZombieBuddy's public `Exposer` API) finds the
     scene's character by reflection and gives its model the player with the model's own `setCharacter`, as the
     character screen's preview does; it patches nothing of the game's. Without it, or if the game changes under
-    it, the mannequin stays.
+    it, the mannequin stays. Its one jar (`42/java/StyleFrameworkPreview.jar`) loads under either Java loader:
+    ZombieBuddy calls `Main.main`, and Faded Java Loader reads the jar's `META-INF/faded-java-mod.json` (client
+    only, FJL 0.6.11 or later, Build 42.22) and calls `FjlEntry`; both make the same `Exposer` call.
 - **Kept** per player and style in the player's modData, with their picks. A chain naming a move that isn't loaded
   (its mod removed) is kept but not used, and the style's own combo plays until the move is back.
 - **Multiplayer:** nothing new is sent. The move each swing plays is already relayed (`SFMove`), and every client
@@ -572,6 +574,7 @@ release.sh                      checks and builds the Workshop copies into relea
 tools/gen_sfps_animsets.py      writes the patch's AnimSet nodes from its MOVES table
 tools/gen_move_library.py       writes the move library's AnimSet nodes and SF_MoveLibrary.lua from its MOVES table
 tools/anim/make_heavy.py        authors heavy clips of our own, set aside for now (with animlib.py, on pzanim)
+tools/build_java_fjl.sh         builds the Preview mod's Java against FJL's ZombieBuddy API (deploy.sh uses it)
 tools/gen_art.py                paints the Photon Sword patch's and the Preview mod's preview, poster and icon
                                 (Pillow, DejaVu fonts)
 tools/common/                   vendored from pz_modtools by its sync.py: change it there, never here

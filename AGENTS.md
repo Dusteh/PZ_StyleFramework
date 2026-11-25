@@ -57,9 +57,16 @@ character window) is written; actions are next.
 - `lua5.1 tests/offline.lua`: offline tests of the core, and a smoke test of the Styles page, with the game
   stubbed.
 - `./deploy.sh` installs the mods with the dev kit as client Lua (`--release` without). It builds
-  `StyleFrameworkPreview`'s Java first, against a ZombieBuddy jar: the game folder has none, so set `PZ_GAME` to a
-  folder linking the game's `projectzomboid.jar`, `FadedJavaLoader/` and `media/` with the Workshop ZombieBuddy
-  mod's `libs/ZombieBuddy.jar`.
+  `StyleFrameworkPreview`'s Java first with `tools/build_java_fjl.sh`: against Faded Java Loader's ZombieBuddy API
+  (the `zombiebuddy-api.jar` inside FJL's agent jar), so no ZombieBuddy jar is needed. The source still calls only
+  ZombieBuddy's public API, and the classes come out byte for byte the same as a build against ZombieBuddy.jar.
+  `./release.sh` still uses the shared `tools/common/build_java.sh`, whose ZombieBuddy classpath lacks FJL's API,
+  so it can't build `StyleFrameworkPreview` (FjlEntry) until pz_modtools adds FJL's agent jar to that classpath.
+- `StyleFrameworkPreview`'s jar is dual-mode, in `42/java/` (mod.info `javaJarFile=java/StyleFrameworkPreview.jar`).
+  ZombieBuddy calls `Main.main`. FJL finds `META-INF/faded-java-mod.json` in the jar, loads it as its own plugin
+  (FJL's ZombieBuddy discovery skips a jar carrying that manifest, and FJL's own scan reads only `42/java/` and
+  `common/java/`) and calls `FjlEntry`, an `FJLPlugin`. Both make the same `Exposer.exposeClass(Preview.class)`.
+  Keep the manifest's `version` equal to mod.info's `modversion`.
 - In game: `SFTest.run()` (results in `~/Zomboid/Lua/StyleFrameworkTests.log`); `SFDevKit.give()`,
   `SFDevKit.status()`, `SFDevKit.choose(id)`, `SFDevKit.toggle(id)`, `SFDevKit.trace()`.
 - `./release.sh` checks and builds the Workshop copies.

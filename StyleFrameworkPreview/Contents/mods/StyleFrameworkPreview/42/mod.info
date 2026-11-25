@@ -10,6 +10,6 @@ poster=poster.png
 icon=icon.png
 require=\StyleFramework,\ZombieBuddy
 loadModAfter=\StyleFramework,\ZombieBuddy
-javaJarFile=media/java/StyleFrameworkPreview.jar
+javaJarFile=java/StyleFrameworkPreview.jar
 javaPkgName=dusteh.styleframeworkpreview
 ZBVersionMin=2.3.4
