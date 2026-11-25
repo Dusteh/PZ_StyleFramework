@@ -17,6 +17,8 @@ SF.registerStyle{
     description = "UI_SFPS_Style_PhotonSword_Desc",
     attacks = {
         combo = { "cut1", "cut2", "cut3" },
+        -- The clips our nodes play (tools/gen_sfps_animsets.py's MOVES), for the chain editor's preview.
+        clips = { cut1 = "Bob_AttackBat01_Hit", cut2 = "Bob_AttackBat03_Hit", cut3 = "Bob_AttackBat02_Hit" },
         window = 1.0,
         -- One heavy per click (Continuous heavy attacks off, the framework's default): an overhead slam, a
         -- wide cleave, then a lunging thrust, each its own clip in common/media/anims_X/SFPS.

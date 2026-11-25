@@ -6,11 +6,15 @@
 -- An item that layers accept (an enchanted focus, say: SF_Layers.lua) has its own heading, and a Layer section under
 -- its grips: the layers the player knows for it. The same two buttons become Assign (put this layer on this item)
 -- and Remove. Layers are per item, so two foci of one type each have their own.
+-- A third button, Chain, opens the chain editor (SF_ChainEditor.lua) for a style with attacks: four moves of the
+-- player's own in place of the style's combo. The details show the chain in use.
 -- It's a tab of the character info window (SF_InfoTab.lua), and like any tab it can be dragged out into a window.
 --
 -- It reads everything through the public API (SF.catalogue, SF.choose, SF.setEnabled), so another mod could build
 -- its own page the same way.
 require "StyleFramework/SF_Layers"
+require "StyleFramework/SF_Moves"
+local SFChainEditor = require "StyleFramework/SF_ChainEditor"
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
 require "ISUI/ISButton"
@@ -117,7 +121,7 @@ function SFStylePage:createChildren()
 
     self.detailY = y + LIST_HGT + PAD
     local buttonY = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
-    local buttonW = math.floor((WIDTH - PAD * 3) / 2)
+    local buttonW = math.floor((WIDTH - PAD * 4) / 3)
     local function button(i, title, tooltip, onclick)
         local b = ISButton:new(PAD + (buttonW + PAD) * (i - 1), buttonY, buttonW, BUTTON_HGT, title, self, onclick)
         b:initialise()
@@ -128,6 +132,7 @@ function SFStylePage:createChildren()
     end
     self.enableButton = button(1, getText("UI_SF_Enable"), getText("UI_SF_Enable_tooltip"), SFStylePage.onEnable)
     self.disableButton = button(2, getText("UI_SF_Disable"), getText("UI_SF_Disable_tooltip"), SFStylePage.onDisable)
+    self.chainButton = button(3, getText("UI_SF_Chain"), getText("UI_SF_Chain_tooltip"), SFStylePage.onChain)
     self.fullHeight = buttonY + BUTTON_HGT + PAD
     self:setHeight(self.fullHeight)
     self:refresh(true)
@@ -303,10 +308,12 @@ function SFStylePage:updateButtons()
         self:setButtons("layer")
         self.enableButton:setEnable(not layer.assigned)
         self.disableButton:setEnable(layer.assigned)
+        self.chainButton:setEnable(false)
         return
     end
     self:setButtons("style")
     local e = self:selectedRow()
+    self.chainButton:setEnable(e ~= nil and SF.canCustomizeChain(e.style.id))
     -- Enable turns a disabled style on, or makes an enabled one the pick for this item held this way.
     self.enableButton:setEnable(e ~= nil and (not e.enabled or not e.picked))
     self.disableButton:setEnable(e ~= nil and e.enabled)
@@ -354,6 +361,15 @@ function SFStylePage:onEnable()
         SF.setEnabled(player, e.style.id, true)
         SF.choose(player, grip.slot, e.style.id, entry.key)
         self:refresh(true)
+    end
+end
+
+function SFStylePage:onChain()
+    local e = self:selectedRow()
+    if e and SF.canCustomizeChain(e.style.id) then
+        SFChainEditor.open(self.playerNum, e.style.id, function()
+            self:refresh(true)
+        end)
     end
 end
 
@@ -510,10 +526,25 @@ function SFStylePage:detailLines(e, grip, entry)
     else
         state = getText("UI_SF_Detail_NotPick", phrase)
     end
-    -- The state always shows: it replaces the description's last lines when space runs out.
+    -- The state always shows, and the chain for a style with attacks: they replace the description's last lines
+    -- when space runs out.
     local stateLines = wrap(state, COLOR.text, {})
-    while #lines > 0 and #lines + #stateLines > DETAIL_LINES do
+    local chainLines = {}
+    local player = self:player()
+    if player and e.style.attacks then
+        local names = {}
+        for _, id in ipairs(SF.getCombo(player, e.style)) do
+            local move = SF.getMove(id)
+            names[#names + 1] = move and tr(move.name) or id
+        end
+        local key = SF.getChain(player, e.style.id) and "UI_SF_Detail_ChainOwn" or "UI_SF_Detail_ChainStyle"
+        chainLines = wrap(getText(key, table.concat(names, " > ")), COLOR.pick, {})
+    end
+    while #lines > 0 and #lines + #chainLines + #stateLines > DETAIL_LINES do
         table.remove(lines)
+    end
+    for _, line in ipairs(chainLines) do
+        lines[#lines + 1] = line
     end
     for _, line in ipairs(stateLines) do
         lines[#lines + 1] = line

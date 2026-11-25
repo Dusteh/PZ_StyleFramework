@@ -4,6 +4,8 @@
 root="$(cd "$(dirname "$0")" && pwd)"
 source "$root/tools/common/lib.sh" "$@"
 
+# The preview companion's ZombieBuddy Java (StyleFrameworkPreview/java), built first.
+build_java
 for mod in "${MODS[@]}"; do
     clear_copies "$mod"
 done
@@ -21,4 +23,8 @@ deployed StyleFramework
 # and its PSDevKit.give() hands over an ignited sword.
 deploy StyleFrameworkPhotonSword
 deployed StyleFrameworkPhotonSword "no dev kit of its own"
+
+# The preview companion (needs ZombieBuddy): dresses the chain editor's preview as the player.
+deploy StyleFrameworkPreview
+deployed StyleFrameworkPreview "no dev kit of its own"
 warn_if_running

@@ -1,0 +1,13 @@
+name=Style Framework - Preview
+id=StyleFrameworkPreview
+description=Shows your own character in Style Framework's chain editor preview: your body, hair and clothes, swinging the move with what you hold. Without it, the preview is the game's plain mannequin.
+description=<LINE><LINE>Requires Style Framework and ZombieBuddy. Client only. MIT licensed.
+description=<LINE><LINE>Developed with Claude Code (Anthropic).
+author=Dustin Hittenmiller
+modversion=0.0.1
+versionMin=42.22.0
+require=\StyleFramework,\ZombieBuddy
+loadModAfter=\StyleFramework,\ZombieBuddy
+javaJarFile=media/java/StyleFrameworkPreview.jar
+javaPkgName=dusteh.styleframeworkpreview
+ZBVersionMin=2.3.4

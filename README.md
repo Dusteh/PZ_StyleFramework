@@ -223,13 +223,16 @@ Fighting with: One-handed blade (Main hand)
   items from any mod show up, and its styles are the ones whose acceptance filter lists it.
 - Each style's state is on the right: **Active**, **Your pick** (the pick for that item held that way), or
   **Disabled**.
-- Below the list: the selected style's `description` and what its state means for that item and grip, wrapped to
-  the page, four lines at most; the state always shows.
-- Two buttons:
+- Below the list: the selected style's `description`, the chain its swings go through (for a style with attacks:
+  the style's own, or the player's), and what its state means for that item and grip, wrapped to the page, four
+  lines at most; the state and the chain always show.
+- Three buttons:
   - **Enable** turns the style on and makes it the pick for that item held that way (`SF.setEnabled`, then
     `SF.choose` with the item's type), whether or not it's in hand now. Offered unless it's on and already the pick.
   - **Disable** turns the style off, for every item (`SF.setEnabled(false)`). Without another style, the game's
     default behavior runs. Offered for an enabled style.
+  - **Chain...** opens the chain editor for the style (see [Chains of your own](#chains-of-your-own)). Offered for
+    a style with attacks that allows it.
 
 The page re-reads the inventory and styles every 20 frames while it's shown, and rebuilds its rows only when
 something changed, keeping the selection, what's expanded and the scroll. Names, groups and descriptions are
@@ -327,6 +330,58 @@ attacks = {
   `SF.isHeavyMode(character)`, `SF.setHeavyMode(character, on)`. For a player who isn't local (on the server, or
   another client), `SF.isHeavyMode` reads the `SFHeavy` the relay set from that player's state.
 - Still to come: actions that aren't swings (stances, special techniques, spells), blocking, and dodging.
+
+### Chains of your own
+
+A player can build a chain of their own for any style with attacks: **four moves** (`SF.CHAIN_LENGTH`) its swings
+go through in place of the style's `combo`. The heavy attack stays the style's own. A style that wants its combo
+kept says `customChain = false` in its `attacks`.
+
+The moves come from the **move library**, and from the style's own combo. Every move is offered for every style:
+a one-handed swing on a two-handed weapon is the player's call. A library move is a complete swing whose AnimSet
+node needs only `SFMove` (the move's id) and `AimFloorAnim` false, so it plays under whichever style names it.
+The game chooses among a state's nodes by `m_ConditionPriority`, then by how many conditions they have, never by
+`m_Priority`. The game's own swings have two conditions, as a library node does, so a library node sets
+`m_ConditionPriority` 10 to win; other mods' moves must do the same.
+
+- **The game's swings:** Style Framework registers 24 of them (`SF_MoveLibrary.lua` and
+  `AnimSets/player/melee/library/`, both written by `tools/gen_move_library.py`): one-handed (side swings,
+  overhead, rising strike and their power versions), the knife's stab, two-handed, the spear's thrusts and lunge,
+  and heavy weapons'. Our nodes name the game's clips, with the game's own hit point and zombie hit reaction for
+  each swing, and copy nothing.
+- **Other mods' moves:** `SF.registerMove{ id = "mymod.spin_cut", name, group, description, clip }`, shipping a node
+  like the library's (needing only `SFMove = "mymod.spin_cut"`). Ids carry a mod prefix and a dot, which a style's
+  own move names can't have, so they never collide.
+- **The editor** (the Styles page's Chain button, `SF_ChainEditor.lua`): four swings, and the moves under their
+  groups. Click a swing, then a move: the move goes in that swing and the next is selected. **Save** keeps the
+  chain, **Style's own** forgets it, **Cancel** changes nothing.
+  - **Preview** (`SF_MovePreview.lua`): beside the list, a 3D mannequin of the player's sex swings the move just
+    picked (or the move of the swing clicked) on a loop, holding what the player holds: each hand's item as its
+    own model on the hand's bone (`Bip01_Prop1`, `Bip01_Prop2`). It's the game's own 3D scene (as its animation
+    clip viewer and attachment editor use), which loops a clip at its own length, so a move is previewed by its
+    clip: a library move's `clip`, or `attacks.clips = { cut1 = "Bob_AttackBat01_Hit", ... }` for a style's own
+    moves (the Photon Sword patch and the dev kit give theirs). A move without one shows "(no preview)". Drag to
+    turn the view, the wheel zooms. On its own the scene's character is the game's plain mannequin (the player's
+    sex): Lua can't reach its look. The optional **Style Framework - Preview** mod (`StyleFrameworkPreview/`,
+    needs ZombieBuddy) dresses it as the player: body, hair, beard, clothes and what's on their belt and back. Its
+    Java (`StyleFrameworkPreview.dress(scene, id, character)`, on ZombieBuddy's public `Exposer` API) finds the
+    scene's character by reflection and gives its model the player with the model's own `setCharacter`, as the
+    character screen's preview does; it patches nothing of the game's. Without it, or if the game changes under
+    it, the mannequin stays.
+- **Kept** per player and style in the player's modData, with their picks. A chain naming a move that isn't loaded
+  (its mod removed) is kept but not used, and the style's own combo plays until the move is back.
+- **Multiplayer:** nothing new is sent. The move each swing plays is already relayed (`SFMove`), and every client
+  has the library's nodes. Prepared for multiplayer but untested.
+
+| Call | |
+|---|---|
+| `SF.registerMove(definition)` | adds a move to the library |
+| `SF.getMove(id)`, `SF.getMoves()` | one move, or all in registration order |
+| `SF.canCustomizeChain(styleId)` | whether players may build a chain for the style |
+| `SF.chainMoves(styleId)` | what a chain for the style may use: the library, then its own moves (`own = true`) |
+| `SF.setChain(character, styleId, moves)` | sets the player's chain (four move ids), or `nil` for the style's own |
+| `SF.getChain(character, styleId)` | the player's chain (a copy), or `nil` |
+| `SF.getCombo(character, style)` | the moves the style's swings go through for the player now |
 
 ### Limits for now
 
@@ -486,6 +541,10 @@ chain and heavy move on the framework); **not yet tested in game**.
    - ~~Attacks: a combo chain and heavy attacks on the game's own swing (`SFMove`), with the dev katana.~~ Works
      in game: three cuts in a chain, and the heavy swing with heavy attacks on.
    - ~~The multiplayer relay for styles and moves.~~ Tested offline; untested in real multiplayer.
+   - Chains of the player's own: a four-move chain per style from the move library (the game's 24 swings, and
+     other mods' through `SF.registerMove`) and the style's own moves, built in the Styles page's chain editor.
+     Written and tested offline; to test in game. Then: moves of our own (clips on `tools/common/pzanim`, as
+     `tools/anim/make_heavy.py`'s) added to the library.
    - Tags, layers (per item, with on-hit hooks and layer variables) and effects, with their relay and the Layer
      section of the Styles page. Written and tested offline, with Awakened's Fire, Ice and Arcane; to test in
      game.
@@ -502,6 +561,8 @@ chain and heavy move on the framework); **not yet tested in game**.
 ```
 StyleFramework/                 Workshop folder: workshop.txt, preview.png, Contents/mods/StyleFramework/
 StyleFrameworkPhotonSword/      Workshop folder of the Photon Sword patch (see above)
+StyleFrameworkPreview/          Workshop folder of the optional preview companion (ZombieBuddy Java in java/; the
+                                jar is built by tools/common/build_java.sh, not committed)
 dev/SF_DevKit.lua               sample styles and SFDevKit commands (dev only, deployed as client Lua)
 dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
 tests/offline.lua               offline tests of the core and the patch's style, with the game stubbed (lua5.1)
@@ -509,6 +570,7 @@ modtools.conf                   the mods this repo builds (read by the scripts b
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
 release.sh                      checks and builds the Workshop copies into releases/ and ~/Zomboid/Workshop/
 tools/gen_sfps_animsets.py      writes the patch's AnimSet nodes from its MOVES table
+tools/gen_move_library.py       writes the move library's AnimSet nodes and SF_MoveLibrary.lua from its MOVES table
 tools/anim/make_heavy.py        authors heavy clips of our own, set aside for now (with animlib.py, on pzanim)
 tools/gen_art.py                paints the patch's preview, poster and icon (Pillow, DejaVu fonts)
 tools/common/                   vendored from pz_modtools by its sync.py: change it there, never here
@@ -520,10 +582,10 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (285 checks: the loadout and slots, matching, validation, acceptance lists,
-  selection and picks, attacks, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
+- Offline: `lua5.1 tests/offline.lua` (333 checks: the loadout and slots, matching, validation, acceptance lists,
+  selection and picks, attacks, chains of the player's own and the move library, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
-  a smoke test of the Styles page against stubbed UI classes, which shows its code runs but not that it looks
+  a smoke test of the Styles page, the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks
   right, and the Photon Sword patch's style on the framework: registration, acceptance of only the ignited blade,
   its chain and heavy chain, and no style for the inert hilt), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.

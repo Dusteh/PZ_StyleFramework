@@ -1,0 +1,7 @@
+version=1
+title=Style Framework - Preview
+description=[h1]Style Framework - Preview[/h1]
+description=Shows [b]your own character[/b] in [b]Style Framework[/b]'s chain editor preview: your body, hair and clothes, swinging the chosen move with the item in your hands. Without this mod the preview is the game's plain mannequin.
+description=
+description=[h2]Requirements[/h2]
+description=[b]Style Framework[/b] and [b]ZombieBuddy[/b]. Build 42.22 or later. Client only: it changes nothing in the world.

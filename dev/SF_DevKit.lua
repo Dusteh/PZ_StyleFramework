@@ -47,6 +47,7 @@ sample{ id = "sf_dev_katana", slot = "both", name = "Dev: Katana", items = { "Ba
         "and tires you.",
     attacks = {
         combo = { "cut1", "cut2", "cut3" },
+        clips = { cut1 = "Bob_AttackBat01_Hit", cut2 = "Bob_AttackBat03_Hit", cut3 = "Bob_AttackBat02_Hit" },
         window = 1.0,
         heavy = { move = "heavy", endurance = 0.08, fatigue = 0.004 },
         onSwing = function(character, slot, move)
@@ -132,7 +133,14 @@ function SFDevKit.attacks()
     say("attacking style: " .. (style and (style.id .. " (" .. slot .. ")") or "none") .. "; next move: " ..
         SF.getNextMove(character) .. "; heavy " .. (SF.isHeavyMode(character) and "on" or "off") ..
         "; endurance " .. string.format("%.3f", stats:get(CharacterStat.ENDURANCE)) .. ", fatigue " ..
-        string.format("%.3f", stats:get(CharacterStat.FATIGUE)))
+        string.format("%.3f", stats:get(CharacterStat.FATIGUE)))    -- The chain: the player's own for the style (if set), and the moves its swings go through now; and what the
+    -- animation system really holds.
+    if style then
+        local chain = SF.getChain(character, style.id)
+        say("chain set: " .. (chain and table.concat(chain, ", ") or "none (the style's own)") ..
+            "; swings go through: " .. table.concat(SF.getCombo(character, style), ", ") ..
+            "; SFMove variable=" .. tostring(character:getVariableString("SFMove")))
+    end
 end
 
 function SFDevKit.trace(on)

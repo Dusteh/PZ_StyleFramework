@@ -17,7 +17,7 @@
 -- SFMove only changes between swings, never during one, so a playing swing keeps its node.
 --
 -- The attacking hand is both hands when that slot is live, else the main hand: the off hand doesn't attack.
-local SF = require "StyleFramework/SF_API"
+local SF = require "StyleFramework/SF_Moves" -- SF_API, with the player's own chains (SF.getCombo)
 
 local DEFAULT_WINDOW = 1.0
 local SWING_TIMEOUT_MS = 5000 -- a swing that never reports finishing (interrupted) stops counting as one
@@ -59,7 +59,7 @@ function SF.getAttackStyle(character)
     return nil
 end
 
-local function nextMove(state, style)
+local function nextMove(state, style, combo)
     local attacks = style.attacks
     if state.heavy and attacks.heavy then
         local chain = attacks.heavy.combo
@@ -72,11 +72,11 @@ local function nextMove(state, style)
         return attacks.heavy.move
     end
     local step = state.step
-    if step > #attacks.combo then
+    if step > #combo then
         step = 1
         state.step = 1
     end
-    return attacks.combo[step]
+    return combo[step]
 end
 
 local function isHeavyMove(attacks, move)
@@ -124,7 +124,7 @@ local function refresh(character, state)
         state.step = 1
         state.heavyStep = 1
     end
-    setMove(character, state, nextMove(state, style))
+    setMove(character, state, nextMove(state, style, SF.getCombo(character, style)))
 end
 
 -- The per-click gate: with heavy attacks on and Continuous heavy attacks off, a heavy fires only on a fresh
@@ -194,7 +194,11 @@ local function settle(character, state)
         state.step = 1
         state.clickConsumed = true
     else
-        state.step = state.step % #attacks.combo + 1
+        state.step = state.step % #SF.getCombo(character, style) + 1
+    end
+    if SF.trace then
+        print("[StyleFramework] swing style=" .. style.id .. " move=" .. tostring(move) .. " heavy=" ..
+            tostring(pending.heavy == true) .. " next step=" .. tostring(state.step))
     end
     if attacks.onSwing then
         SF._callStyle(style, "onSwing", attacks.onSwing, character, pending.slot, move, pending.weapon)

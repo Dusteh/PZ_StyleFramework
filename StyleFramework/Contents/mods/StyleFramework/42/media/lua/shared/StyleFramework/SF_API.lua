@@ -40,8 +40,17 @@
 --                                      -- after a heavy swing attacks no more until it is released; with it
 --                                      -- on, held swings chain heavies like the normal combo
 --           onSwing = function(character, slot, move, weapon) end, -- optional, after each counted swing
+--           customChain = false,       -- optional: players may build a chain of their own for the style (four
+--                                      -- moves from the move library and the style's own combo; SF_Moves.lua)
+--                                      -- unless this is false
+--           clips = { cut1 = "Bob_AttackBat01_Hit" }, -- optional: the clip each of the style's own moves plays,
+--                                      -- so the chain editor's preview can show it (moves without one aren't
+--                                      -- previewed)
 --       },
 --   }
+--
+-- Players may build chains of their own for a style with attacks, from the move library (SF_Moves.lua:
+-- SF.registerMove, SF.setChain, SF.getCombo, ...).
 --
 -- Fields the framework doesn't know yet (actions, resources, learn, ...) are kept on the style untouched.
 --
@@ -61,7 +70,8 @@
 --   SFPrimaryLayer, SFSecondaryLayer, SFBothLayer   the layer of the item in that slot, "" with none
 --                      (SF_Layers.lua)
 --
--- Player picks and disabled styles persist in the player's modData under "StyleFramework".
+-- Player picks, disabled styles and chains of the player's own (SF_Moves.lua) persist in the player's modData under
+-- "StyleFramework".
 local Loadout = require "StyleFramework/SF_Loadout"
 local Match = require "StyleFramework/SF_Match"
 
@@ -142,8 +152,22 @@ local function checkAttacks(attacks, slot)
         return "attacks are for the attacking hand: slot \"primary\" or \"both\""
     end
     for field in pairs(attacks) do
-        if field ~= "combo" and field ~= "window" and field ~= "heavy" and field ~= "onSwing" then
+        if field ~= "combo" and field ~= "window" and field ~= "heavy" and field ~= "onSwing"
+                and field ~= "customChain" and field ~= "clips" then
             return "attacks has an unknown field '" .. tostring(field) .. "'"
+        end
+    end
+    if attacks.customChain ~= nil and type(attacks.customChain) ~= "boolean" then
+        return "attacks.customChain must be true or false"
+    end
+    if attacks.clips ~= nil then
+        if type(attacks.clips) ~= "table" then
+            return "attacks.clips must be a table of move name = clip name"
+        end
+        for move, clip in pairs(attacks.clips) do
+            if type(move) ~= "string" or type(clip) ~= "string" or clip == "" then
+                return "attacks.clips must be a table of move name = clip name"
+            end
         end
     end
     if type(attacks.combo) ~= "table" or #attacks.combo == 0 then
@@ -393,8 +417,13 @@ local function choices(character)
     if type(mine.disabled) ~= "table" then
         mine.disabled = {}
     end
+    -- Chains of the player's own, per style (SF_Moves.lua): style id -> list of move ids.
+    if type(mine.chains) ~= "table" then
+        mine.chains = {}
+    end
     return mine
 end
+SF._choices = choices -- for SF_Moves.lua's chains; not part of the public API
 
 function SF.isEnabled(character, id)
     return choices(character).disabled[id] ~= true

@@ -922,6 +922,106 @@ do
     check(warnings == 1, "an unknown category is warned about once")
 end
 
+-- Moves and chains of the player's own (SF_Moves.lua, SF_MoveLibrary.lua) -------------------------------------
+
+do
+    require "StyleFramework/SF_MoveLibrary"
+    local media = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/"
+    local library = SF.getMoves()
+    check(#library == 24, "the library has the game's 24 swings (" .. #library .. ")")
+    -- Each library move has its node: needing SFMove = its id, naming its clip, with the hit check.
+    local nodes = 0
+    for _, move in ipairs(library) do
+        for line in io.popen('grep -l "<m_Value>' .. move.id .. '</m_Value>" "' .. media .. 'AnimSets/player/melee/library/"*.xml'):lines() do
+            local text = io.open(line):read("*a")
+            if text:find("<m_AnimName>" .. move.clip .. "</m_AnimName>", 1, true) and text:find("AttackCollisionCheck", 1, true)
+                and text:find("<m_ConditionPriority>10</m_ConditionPriority>", 1, true)
+                and not text:find("SFBothStyle", 1, true) and not text:find("SFPrimaryStyle", 1, true) then
+                nodes = nodes + 1
+            end
+        end
+    end
+    check(nodes == #library, "every library move has its own node, needing only SFMove, with the condition priority that beats the game's " ..
+        "swings (" .. nodes .. ")")
+
+    check(not pcall(SF.registerMove, { id = "nodot" }), "a move id needs a mod prefix and a dot")
+    check(not pcall(SF.registerMove, { id = "sf.2h_side" }), "a move id can't be registered twice")
+    check(not pcall(SF.registerMove, { id = "my mod.cut" }), "a move id is letters, digits, _ . -")
+    SF.registerMove{ id = "mymod.spin", name = "Spin", group = "My mod" }
+    check(SF.getMove("mymod.spin").name == "Spin" and SF.getMoves()[25].id == "mymod.spin", "other mods add moves")
+
+    local pipe = Item("Base.Pipe", { name = "Pipe" })
+    SF.registerStyle{ id = "chain_pipe", slot = "both", items = { "Base.Pipe" },
+        attacks = { combo = { "p1", "p2", "p3" }, heavy = { move = "pbig" } } }
+    SF.registerStyle{ id = "chain_fixed", slot = "both", items = { "Base.Pipe" }, priority = -1,
+        attacks = { combo = { "f1" }, customChain = false } }
+    SF.registerStyle{ id = "chain_none", slot = "secondary", items = { "Base.Pipe" } }
+    check(not pcall(SF.registerStyle, { id = "chain_bad", slot = "both", items = { "Base.Pipe" },
+        attacks = { combo = { "x" }, customChain = "yes" } }), "customChain must be a boolean")
+    check(not pcall(SF.registerStyle, { id = "chain_bad", slot = "both", items = { "Base.Pipe" },
+        attacks = { combo = { "x" }, clips = { x = 3 } } }), "attacks.clips must name clips")
+    check(SF.canCustomizeChain("chain_pipe") and not SF.canCustomizeChain("chain_fixed")
+        and not SF.canCustomizeChain("chain_none") and not SF.canCustomizeChain("nope"),
+        "a chain may be built for a style with attacks, unless it says customChain = false")
+    local offered = SF.chainMoves("chain_pipe")
+    check(#offered == 25 + 3 and offered[1].id == "sf.1h_side" and offered[26].id == "p1" and offered[26].own,
+        "a chain may use the library, then the style's own moves")
+    check(offered[1].clip == "Bob_Attack1Hand01_Hit" and offered[26].clip == nil,
+        "each offered move carries its clip, for the preview")
+
+    local p = Player(31)
+    check(not pcall(SF.setChain, p, "chain_pipe", { "sf.2h_side", "p1", "p2" }), "a chain is exactly four moves")
+    check(not pcall(SF.setChain, p, "chain_pipe", { "sf.2h_side", "p1", "p2", "f1" }),
+        "a chain can't use another style's own moves")
+    check(not pcall(SF.setChain, p, "chain_fixed", { "f1", "f1", "f1", "f1" }), "nor be set for a fixed style")
+    check(SF.getChain(p, "chain_pipe") == nil, "no chain until one is set")
+
+    SF.initVariables(p)
+    p:hold(pipe, pipe)
+    p.aiming = true
+    SF.update(p)
+    SF.attackTick(p)
+    check(p.vars.SFMove == "p1", "without a chain, the style's own combo")
+    local chain = { "sf.2h_side", "sf.2h_overhead", "p2", "mymod.spin" }
+    SF.setChain(p, "chain_pipe", chain)
+    chain[1] = "changed"
+    check(SF.getChain(p, "chain_pipe")[1] == "sf.2h_side", "the chain is copied, not kept by reference")
+    check(p:getModData().StyleFramework.chains.chain_pipe[4] == "mymod.spin", "it's kept in the player's modData")
+    SF.attackTick(p)
+    local function swing()
+        SF.attackSwing(p, pipe)
+        clock = clock + 100
+        SF.attackTick(p)
+        clock = clock + 400
+        SF.attackFinished(p, pipe)
+        return p.vars.SFMove
+    end
+    local seen = { p.vars.SFMove }
+    for _ = 1, 4 do seen[#seen + 1] = swing() end
+    check(table.concat(seen, ",") == "sf.2h_side,sf.2h_overhead,p2,mymod.spin,sf.2h_side",
+        "the swings go through the four moves of the chain, then start over (" .. table.concat(seen, ",") .. ")")
+    SF.setHeavyMode(p, true)
+    check(p.vars.SFMove == "pbig", "the heavy attack is still the style's own")
+    SF.setHeavyMode(p, false)
+    check(p.vars.SFMove == "sf.2h_side", "and heavy off goes back to the chain's start")
+
+    -- A move that isn't loaded (its mod removed): the chain is kept, the style's own combo plays.
+    p:getModData().StyleFramework.chains.chain_pipe[2] = "gone.move"
+    SF.attackTick(p)
+    check(p.vars.SFMove == "p1" and SF.getChain(p, "chain_pipe")[2] == "gone.move",
+        "a chain with a move not loaded is kept but unused")
+    SF.setChain(p, "chain_pipe", nil)
+    check(SF.getChain(p, "chain_pipe") == nil and #SF.getCombo(p, SF.getStyle("chain_pipe")) == 3,
+        "clearing the chain goes back to the style's own")
+
+    -- Nothing new over the network: a library move is a move id the relay already passes.
+    local Relay = require "StyleFramework/SF_Relay"
+    local cleaned = Relay.clean({ primary = "", secondary = "", both = "chain_pipe", move = "sf.2h_uppercut_power" })
+    check(cleaned and cleaned.move == "sf.2h_uppercut_power", "the relay passes a library move's id")
+    p:hold(nil, nil)
+    SF.update(p)
+end
+
 -- The Styles page, against stubbed UI classes: builds, refreshes, draws every row and detail, and clicks each
 -- button. It can't show the page looks right, only that none of its code paths fail.
 do
@@ -929,6 +1029,7 @@ do
     package.preload["ISUI/ISPanelJoypad"] = function() end
     package.preload["ISUI/ISScrollingListBox"] = function() end
     package.preload["ISUI/ISButton"] = function() end
+    package.preload["Vehicles/ISUI/ISUI3DScene"] = function() end
     UIFont = { Small = "small" }
     getTextManager = function()
         return {
@@ -961,6 +1062,8 @@ do
         function e:setWidth(v) self.width = v end
         function e:getWidth() return self.width end
         function e:drawText(text) drawn[#drawn + 1] = text end
+        function e:drawTextCentre(text) drawn[#drawn + 1] = text end
+        function e:drawRectBorder() end
         function e:drawSelection() end
         function e:drawMouseOverHighlight() end
         function e:isMouseOver() return false end
@@ -1002,6 +1105,29 @@ do
             return l
         end,
     }
+    -- The game's 3D scene: the commands it was sent, by name (the last arguments of each).
+    ISUI3DScene = {}
+    function ISUI3DScene:derive(_)
+        local class = {}
+        setmetatable(class, { __index = ISUI3DScene })
+        class.__index = class
+        return class
+    end
+    function ISUI3DScene.new(class, x, y, w, h)
+        local o = Element(x, y, w, h)
+        o.sent, o.calls = {}, {}
+        local function record(name, ...)
+            o.sent[name] = { ... }
+            o.calls[#o.calls + 1] = name
+        end
+        o.javaObject = {}
+        for n = 0, 6 do
+            o.javaObject["fromLua" .. n] = function(_, name, ...) record(name, ...) end
+        end
+        return setmetatable(o, { __index = function(t, k) return rawget(class, k) or ISUI3DScene[k] end })
+    end
+    function ISUI3DScene:initialise() end
+    function ISUI3DScene:setView(v) self.view = v end
     ISButton = {
         new = function(_, x, y, w, h, title, target, onclick)
             local b = Element(x, y, w, h)
@@ -1120,6 +1246,112 @@ do
     click("Base.Katana/primary/blade_alt")
     page.enableButton:click()
     check(active(p, "primary") == "blade_alt", "page: Enable on a disabled style turns it on and picks it")
+
+    -- Chain: offered for a style with attacks; the editor builds one and the details show it.
+    SF.registerStyle{ id = "page_chain", slot = "both", items = { "Base.Katana" }, name = "Chain style",
+        attacks = { combo = { "c1", "c2" }, clips = { c2 = "Bob_AttackBat03_Hit" } } }
+    function ISPanelJoypad:addToUIManager() self.shown = true end
+    function ISPanelJoypad:removeFromUIManager() self.shown = false end
+    function ISPanelJoypad:setVisible(v) self.visible = v end
+    getCore = function() return { getScreenWidth = function() return 1920 end } end
+    function katana:getStaticModel() return "Katana" end
+    function katana:getModule() return "Base" end
+    function p:isFemale() return false end
+    local scripts = getScriptManager
+    getScriptManager = function()
+        local m = scripts()
+        function m:getModelScript(name) return name == "Base.Katana" and {} or nil end
+        return m
+    end
+    page:refresh(true)
+    check(click("Base.Katana/both/blade2h") and not page.chainButton.enabled, "page: no Chain for a style without attacks")
+    check(click("Base.Katana/both/page_chain") and page.chainButton.enabled, "page: Chain for a style with attacks")
+    local chainLine
+    for _, line in ipairs(page:detailLines(page:selectedRow())) do
+        if line.text:find("UI_SF_Detail_Chain", 1, true) then chainLine = line.text end
+    end
+    check(chainLine == "UI_SF_Detail_ChainStyle c1 > c2", "page: the details show the style's own chain (" .. tostring(chainLine) .. ")")
+    page.chainButton:click()
+    local SFChainEditor = require "StyleFramework/SF_ChainEditor"
+    local editor = SFChainEditor.instance
+    check(editor and editor.shown and editor.styleId == "page_chain", "page: Chain opens the editor for the style")
+    editor:createChildren()
+    check(editor.slotButtons[1].title == "> UI_SF_ChainSwing 1 c1 (Chain style)" and editor.chain[3] == "c1"
+        and editor.chain[4] == "c2", "editor: starts from the style's own combo, repeated to four swings (" ..
+        editor.slotButtons[1].title .. ")")
+    local function pick(id)
+        for _, row in ipairs(editor.list.items) do
+            if row.item.move and row.item.move.id == id then editor:onPick(row.item) return true end
+        end
+        return false
+    end
+    local headings = 0
+    for _, row in ipairs(editor.list.items) do if row.item.heading then headings = headings + 1 end end
+    check(headings == 7, "editor: the moves are listed under their groups (the five of the library, the test mod's), the style's own last (" .. headings .. ")")
+    check(pick("sf.2h_overhead") and editor.chain[1] == "sf.2h_overhead" and editor.slot == 2,
+        "editor: a move goes in the selected swing, and the next swing is selected")
+    editor:onSlot(editor.slotButtons[4])
+    check(pick("sf.spear_lunge") and editor.chain[4] == "sf.spear_lunge" and editor.slot == 1, "editor: any swing can be picked")
+    editor:onPick({ heading = true })
+    check(editor.slot == 1, "editor: a heading does nothing")
+
+    -- The preview: a mannequin of the player's sex holding the katana they hold, looping the clip of the move
+    -- just picked (or of the swing clicked); a style's own move previews by its attacks.clips.
+    local preview = editor.preview
+    check(preview.sent.createCharacter and preview.sent.setCharacterAnimSet[2] == "player-editor"
+        and preview.sent.setCharacterState[2] == "runtime" and preview.sent.setCharacterFemale[2] == false,
+        "preview: a mannequin of the player's sex, in the editor AnimSet that loops a clip")
+    check(preview.held.primary == "Base.Katana" and preview.sent.createModel[2] == "Base.Katana"
+        and preview.sent.setObjectParent[4] == "Bip01_Prop1" and preview.sent.setModelWeaponRotationHack[2] == true
+        and preview.held.secondary == nil, "preview: the katana in hand, on the main hand's bone, turned as held")
+    check(preview.sent.setCharacterAnimationClip[2] == "Bob_AttackSpear01_CritHit" and preview.clip
+        == "Bob_AttackSpear01_CritHit" and editor.previewMove == "sf.spear_lunge",
+        "preview: loops the clip of the move just picked")
+    editor:onSlot(editor.slotButtons[2])
+    check(preview.clip == "Bob_AttackBat03_Hit" and editor.slot == 2,
+        "preview: clicking a swing shows its move, a style's own by its attacks.clips")
+    editor:onSlot(editor.slotButtons[3])
+    check(preview.clip == nil and preview.sent.setCharacterAnimationClip[2] == "Bob_Idle",
+        "preview: a move without a clip: the mannequin stands")
+    check(preview.dressed == false, "preview: without the Preview mod's Java, the mannequin")
+    local dressedWith
+    StyleFrameworkPreview = { dress = function(scene, id, character)
+        dressedWith = { scene, id, character }
+        return true
+    end }
+    preview:setup(p)
+    check(preview.dressed and dressedWith[1] == preview.javaObject and dressedWith[2] == "sfPreviewCharacter"
+        and dressedWith[3] == p, "preview: with it, the scene's character is dressed as the player")
+    StyleFrameworkPreview = { dress = function() error("boom") end }
+    preview:setup(p)
+    check(preview.dressed == false, "preview: a failing helper leaves the mannequin, without an error")
+    StyleFrameworkPreview = nil
+    editor:onSlot(editor.slotButtons[1])
+    local okDraw, drawProblem = pcall(function()
+        for _, row in ipairs(editor.list.items) do SFChainEditor.drawRow(editor.list, 0, row, false) end
+        editor:render()
+    end)
+    check(okDraw, "editor: rows and title draw (" .. tostring(drawProblem) .. ")")
+    editor.saveButton:click()
+    local saved = SF.getChain(p, "page_chain")
+    check(saved and table.concat(saved, ",") == "sf.2h_overhead,c2,c1,sf.spear_lunge" and SFChainEditor.instance == nil
+        and not editor.shown, "editor: Save keeps the chain and closes")
+    chainLine = nil
+    for _, line in ipairs(page:detailLines(page:selectedRow())) do
+        if line.text:find("UI_SF_Detail_Chain", 1, true) then chainLine = line.text end
+    end
+    check(chainLine and chainLine:find("^UI_SF_Detail_ChainOwn T:UI_SF_Move_TwoHandOverhead > c2") ~= nil,
+        "page: the details show the player's chain (" .. tostring(chainLine) .. ")")
+    page.chainButton:click()
+    SFChainEditor.instance:createChildren()
+    check(SFChainEditor.instance.chain[1] == "sf.2h_overhead", "editor: reopened, it starts from the saved chain")
+    SFChainEditor.instance.cancelButton:click()
+    check(SF.getChain(p, "page_chain") ~= nil and SFChainEditor.instance == nil, "editor: Cancel changes nothing")
+    page.chainButton:click()
+    SFChainEditor.instance:createChildren()
+    SFChainEditor.instance.ownButton:click()
+    check(SF.getChain(p, "page_chain") == nil, "editor: Style's own forgets the chain")
+    SF.setEnabled(p, "page_chain", false)
 
     -- A carried item that's no longer carried drops out.
     p.carried = { katana }
@@ -1558,6 +1790,16 @@ do
     package.path = patch .. "?.lua;" .. package.path
     require "StyleFrameworkPhotonSword/SFPS_Style"
     local style = SF.getStyle("sfps_photon_sword")
+    -- The clips the chain editor previews its moves by are the clips its nodes play.
+    local sfpsNodes = here .. "/StyleFrameworkPhotonSword/Contents/mods/StyleFrameworkPhotonSword/42/media/AnimSets/player/melee/2handed/"
+    local clipsMatch = 0
+    for move, clip in pairs(style.attacks.clips) do
+        local f = io.open(sfpsNodes .. "SFPSPhotonSword" .. move:gsub("^%l", string.upper) .. ".xml")
+        if f and f:read("*a"):find("<m_AnimName>" .. clip .. "</m_AnimName>", 1, true) then clipsMatch = clipsMatch + 1 end
+        if f then f:close() end
+    end
+    check(clipsMatch == #style.attacks.combo, "photon sword: its attacks.clips are the clips its nodes play (" ..
+        clipsMatch .. ")")
     check(style and style.slot == "both", "patch: the photon sword style registers for both hands")
     check(SF.accepts("sfps_photon_sword", "PhotonSword.PhotonSword") and
         not SF.accepts("sfps_photon_sword", "PhotonSword.PhotonSwordHilt") and
