@@ -19,7 +19,7 @@ character window) is written; actions are next.
   and the committed files must match what it writes.
 - No closed lists: every registry is open to other mods, and nothing is keyed by a hard-coded prefix.
 - The public API (`shared/StyleFramework/SF_API.lua`) is what other mods build on: keep it backward compatible after the
-  first release. Awakened (`../awakend`) uses only that API, so a feature it needs belongs here.
+  first release. Awakened (`../awakened`) uses only that API, so a feature it needs belongs here.
 - Every style belongs to one hand slot (`primary`, `secondary`, `both`); each live slot has its own active style,
   and picks are per item, per slot. Keep new features per slot too.
 - Which items a style is for is always explicit: its `items` acceptance list (full types, or "empty"), extended by

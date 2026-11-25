@@ -9,7 +9,7 @@ that fits, and drives that style's animations and actions. Other mods add styles
 | Style Framework - Photon Sword | `StyleFrameworkPhotonSword` | `StyleFrameworkPhotonSword/` | A patch mod: Photon Sword's style on the framework — an ignited blade in both hands, a three-cut chain and a heavy cut. Requires Style Framework and Photon Sword; incompatible with Photon Sword Forms. |
 
 Patch mods for other mods live in this repo next to the framework, the way `photon_sword` keeps its patches. The
-framework itself never depends on them. Users so far: [Awakened](../awakend/README.md), a magic mod.
+framework itself never depends on them. Users so far: [Awakened](../awakened/README.md), a magic mod.
 
 Status: **in development**. The core and the style window worked in game with one active style per player. They
 are now reworked around [hand slots](#hand-slots) (main hand, off hand, both hands, each with its own style and
