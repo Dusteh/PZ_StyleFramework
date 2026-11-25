@@ -13,6 +13,10 @@ character window) is written; actions are next.
 - The framework requires no other mod. Support for another mod goes in a patch mod in this repo (the first:
   `StyleFrameworkPhotonSword`), which changes nothing unless its target is loaded.
 - `StyleFrameworkPhotonSword` is `incompatible=\PhotonSwordForms`: both take over the same sword.
+- `StyleFrameworkPreview` is an optional companion, the repo's only Java: a ZombieBuddy mod built against
+  ZombieBuddy's public API only (`Exposer`; FJL's ZombieBuddy shim runs it too). It patches nothing: it dresses the
+  chain editor's preview as the player through reflection. Style Framework works without it (the preview is the
+  mannequin), so never make the framework require it or ZombieBuddy.
 - A patch mod builds on the public API only, the way any other mod would: `StyleFrameworkPhotonSword` registers
   its style with `SF.registerStyle` and reads nothing else. Its AnimSet nodes are written by
   `tools/gen_sfps_animsets.py` and its art by `tools/gen_art.py`; re-run a generator after changing its inputs,
@@ -52,7 +56,11 @@ character window) is written; actions are next.
 
 - `lua5.1 tests/offline.lua`: offline tests of the core, and a smoke test of the Styles page, with the game
   stubbed.
-- `./deploy.sh` installs the mods with the dev kit as client Lua (`--release` without).
+- `./deploy.sh` installs the mods with the dev kit as client Lua (`--release` without). It builds
+  `StyleFrameworkPreview`'s Java first, against a ZombieBuddy jar: the game folder has none, so set `PZ_GAME` to a
+  folder linking the game's `projectzomboid.jar`, `FadedJavaLoader/` and `media/` with the Workshop ZombieBuddy
+  mod's `libs/ZombieBuddy.jar`.
 - In game: `SFTest.run()` (results in `~/Zomboid/Lua/StyleFrameworkTests.log`); `SFDevKit.give()`,
   `SFDevKit.status()`, `SFDevKit.choose(id)`, `SFDevKit.toggle(id)`, `SFDevKit.trace()`.
 - `./release.sh` checks and builds the Workshop copies.
+- `python3 -I tools/gen_art.py` paints both companions' art (`StyleFrameworkPhotonSword`, `StyleFrameworkPreview`).

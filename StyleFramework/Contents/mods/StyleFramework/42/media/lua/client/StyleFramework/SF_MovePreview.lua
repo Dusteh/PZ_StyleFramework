@@ -21,6 +21,7 @@ local HAND_BONE = { primary = "Bip01_Prop1", secondary = "Bip01_Prop2" }
 local IDLE_CLIP = "Bob_Idle"
 
 local SFMovePreview = ISUI3DScene:derive("SFMovePreview")
+local undressedReported = false -- the helper's failure is printed once a session, not on every editor open
 
 function SFMovePreview:new(x, y, width, height)
     local o = ISUI3DScene.new(self, x, y, width, height)
@@ -76,7 +77,8 @@ function SFMovePreview:setup(character)
     if character and helper and helper.dress then
         local ok, dressed = pcall(helper.dress, scene, CHARACTER, character)
         self.dressed = ok and dressed == true
-        if not self.dressed then
+        if not self.dressed and not undressedReported then
+            undressedReported = true
             print("[StyleFramework] event=preview_undressed reason=" .. (ok and "no_character" or tostring(dressed)))
         end
     end

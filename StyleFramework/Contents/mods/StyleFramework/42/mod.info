@@ -2,6 +2,6 @@ name=Style Framework
 id=StyleFramework
 description=A framework for combat styles: reads what a character holds and wears, picks the fighting style that fits, and drives its animations and actions. Other mods register styles with it. Work in progress.
 author=Dustin Hittenmiller
-modversion=0.0.1
+modversion=0.1.0
 versionMin=42.22.0
 poster=poster.png

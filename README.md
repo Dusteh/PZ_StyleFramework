@@ -572,7 +572,8 @@ release.sh                      checks and builds the Workshop copies into relea
 tools/gen_sfps_animsets.py      writes the patch's AnimSet nodes from its MOVES table
 tools/gen_move_library.py       writes the move library's AnimSet nodes and SF_MoveLibrary.lua from its MOVES table
 tools/anim/make_heavy.py        authors heavy clips of our own, set aside for now (with animlib.py, on pzanim)
-tools/gen_art.py                paints the patch's preview, poster and icon (Pillow, DejaVu fonts)
+tools/gen_art.py                paints the Photon Sword patch's and the Preview mod's preview, poster and icon
+                                (Pillow, DejaVu fonts)
 tools/common/                   vendored from pz_modtools by its sync.py: change it there, never here
 LICENSE                         MIT
 ```
@@ -592,7 +593,9 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
   - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's
     acceptance lists and the item scripts they name, the catalogue on the real inventory, a real player's loadout,
-    and the variables. Results go to `~/Zomboid/Lua/StyleFrameworkTests.log`.
+    the variables, and that the preview's 3D scene is there (and, with Style Framework - Preview loaded, that its
+    Java reaches the scene's characters on this version of the game). Results go to
+    `~/Zomboid/Lua/StyleFrameworkTests.log`.
   - The dev kit registers sample styles for each slot, all under the group Dev kit. Each prints and shows a halo
     note when it becomes active.
     - Both hands: `sf_dev_unarmed` (empty), `sf_dev_blade_both` (a sword, priority 1) and

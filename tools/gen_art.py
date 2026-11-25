@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Paints the Photon Sword patch's art: an ignited photon sword inside the framework's three hand slots.
+"""Paints the art of Style Framework's companion mods: the Photon Sword patch and the Preview mod.
 
     python3 -I tools/gen_art.py
 
-Writes, for StyleFrameworkPhotonSword:
+Writes, for StyleFrameworkPhotonSword and StyleFrameworkPreview (each its own Workshop folder):
   StyleFrameworkPhotonSword/preview.png                          256x256 Workshop thumbnail (the poster, titled)
   .../Contents/mods/StyleFrameworkPhotonSword/42/poster.png      256x256 mod list poster
   .../Contents/mods/StyleFrameworkPhotonSword/42/icon.png        32x32 mod list icon (transparent)
 
 Our own drawing: a white blade (the photon sword's white crystal) with a soft halo, a banded hilt, and behind
 it three glowing arc segments -- the framework's three hand slots (main hand, off hand, both hands). Everything
-is drawn upright at 4x, turned 45 degrees, and downscaled for clean edges. Needs Pillow and the DejaVu fonts
-(for the preview title).
+is drawn upright at 4x, turned 45 degrees, and downscaled for clean edges.
+
+The Preview mod's (our own drawing too): the chain editor's preview panel, a dressed character in it (hair,
+shirt and trousers: the player, not the game's mannequin) swinging a blade with a glowing swing trail, on a
+turntable ring (the preview turns). The same 4x drawing and downscale. Needs Pillow and the DejaVu fonts (for the
+preview titles).
 """
 
 import math
@@ -172,12 +176,169 @@ def icon():
     return render_sword(32, radial=3.2, glow=0.55, fill=0.86).resize((32, 32), Image.LANCZOS)
 
 
+# The Preview mod --------------------------------------------------------------------------------------------
+
+PREVIEW_MOD = "StyleFrameworkPreview"
+PV_BG_INNER, PV_BG_OUTER = (28, 46, 58), (5, 9, 13)
+PV_FRAME = (150, 200, 215)
+PV_TRAIL = (150, 225, 255)
+SKIN, HAIR = (226, 186, 148), (52, 36, 26)
+SHIRT, SHIRT_DARK = (196, 92, 54), (140, 60, 36)
+PANTS, BOOTS = (54, 62, 86), (30, 26, 24)
+STEEL = (232, 238, 246)
+INK = (8, 10, 14)
+
+# The figure, in a unit square (y down): a two-handed swing coming down from over the right shoulder.
+FIGURE = {
+    "head": (0.475, 0.235, 0.058),
+    "torso": [(0.405, 0.330), (0.560, 0.322), (0.540, 0.520), (0.430, 0.524)],
+    "leg_l": [(0.448, 0.515), (0.395, 0.640), (0.355, 0.760)],
+    "leg_r": [(0.520, 0.515), (0.575, 0.635), (0.620, 0.755)],
+    "arm_back": [(0.420, 0.345), (0.505, 0.300), (0.640, 0.265)],
+    "arm_front": [(0.545, 0.340), (0.615, 0.320), (0.650, 0.270)],
+    "blade": [(0.645, 0.268), (0.835, 0.115)],
+    "turntable": (0.488, 0.765, 0.215, 0.050),
+    "trail": (0.505, 0.400, 0.345, -52, 58),  # center, radius, from and to (degrees, clockwise from 3 o'clock)
+}
+
+
+def _px(side, point):
+    return (point[0] * side, point[1] * side)
+
+
+def _limb(draw, side, points, width, color, outline):
+    """A limb: a thick polyline with round joints, outlined."""
+    pts = [_px(side, p) for p in points]
+    for w, c in ((width + outline * 2, INK), (width, color)):
+        draw.line(pts, fill=c, width=int(w), joint="curve")
+        for x, y in (pts[0], pts[-1]):
+            draw.ellipse([x - w / 2, y - w / 2, x + w / 2, y + w / 2], fill=c)
+
+
+def _glow(img, layer, radius, color):
+    halo = Image.new("RGBA", img.size, color + (0,))
+    halo.putalpha(layer.getchannel("A").filter(ImageFilter.GaussianBlur(radius)))
+    img.alpha_composite(halo)
+    img.alpha_composite(layer)
+
+
+def render_figure(side, chunky=1.0, frame=True, trail=True, turntable=True):
+    """The preview panel and the swinging figure on a transparent canvas side pixels wide."""
+    img = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    unit = side
+    line = side * 0.011 * chunky
+
+    if frame:
+        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).rounded_rectangle([side * 0.13, side * 0.07, side * 0.87, side * 0.86],
+                                                radius=side * 0.05, outline=PV_FRAME + (150,), width=int(line))
+        _glow(img, layer, side * 0.01, PV_FRAME)
+
+    if turntable:
+        cx, cy, rx, ry = FIGURE["turntable"]
+        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        box = [(cx - rx) * unit, (cy - ry) * unit, (cx + rx) * unit, (cy + ry) * unit]
+        d.ellipse(box, fill=PV_FRAME + (40,))
+        d.arc(box, 200, 520, fill=PV_FRAME + (220,), width=int(line * 1.2))
+        # An arrowhead at the ring's front-right end: it turns.
+        a = math.radians(160)
+        tip = ((cx + rx * math.cos(a)) * unit, (cy + ry * math.sin(a)) * unit)
+        s = side * 0.028 * chunky
+        d.polygon([(tip[0] - s * 0.2, tip[1] - s * 0.9), (tip[0] + s * 0.25, tip[1] + s * 0.75),
+                   (tip[0] - s * 1.1, tip[1] + s * 0.15)], fill=PV_FRAME + (230,))
+        _glow(img, layer, side * 0.008, PV_FRAME)
+
+    if trail:
+        cx, cy, r, a0, a1 = FIGURE["trail"]
+        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        box = [(cx - r) * unit, (cy - r) * unit, (cx + r) * unit, (cy + r) * unit]
+        steps = 24
+        for i in range(steps):
+            t = i / steps
+            start = a0 + (a1 - a0) * t
+            end = a0 + (a1 - a0) * (t + 1 / steps) + 0.5
+            width = side * (0.055 * (1 - t) + 0.006) * chunky
+            d.arc(box, start, end, fill=PV_TRAIL + (int(210 * (1 - t) ** 1.4) + 20,), width=max(1, int(width)))
+        _glow(img, layer, side * 0.02, PV_TRAIL)
+
+    d = ImageDraw.Draw(img)
+    limb = side * 0.052 * chunky
+    # Back to front: the far leg and arm, the body, the near leg, the blade, the near arm, the head.
+    _limb(d, side, FIGURE["leg_l"], limb, PANTS, line)
+    _limb(d, side, FIGURE["arm_back"], limb * 0.82, SHIRT_DARK, line)
+    torso = [_px(side, p) for p in FIGURE["torso"]]
+    mask = Image.new("L", img.size, 0)
+    ImageDraw.Draw(mask).polygon(torso, fill=255)
+    ring = mask.filter(ImageFilter.MaxFilter(int(line * 2) | 1))
+    img.paste(Image.new("RGBA", img.size, INK + (255,)), (0, 0), ring)
+    img.paste(Image.new("RGBA", img.size, SHIRT + (255,)), (0, 0), mask)
+    d = ImageDraw.Draw(img)
+    _limb(d, side, FIGURE["leg_r"], limb, PANTS, line)
+    for foot in (FIGURE["leg_l"][-1], FIGURE["leg_r"][-1]):
+        x, y = _px(side, foot)
+        w = limb * 0.75
+        d.ellipse([x - w, y - w * 0.45, x + w, y + w * 0.55], fill=BOOTS, outline=INK, width=int(line))
+
+    blade = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    bd = ImageDraw.Draw(blade)
+    (x0, y0), (x1, y1) = (_px(side, p) for p in FIGURE["blade"])
+    bw = side * 0.022 * chunky ** 1.4
+    bd.line([(x0, y0), (x1, y1)], fill=INK + (255,), width=int(bw + line * 2))
+    bd.line([(x0, y0), (x1, y1)], fill=STEEL + (255,), width=int(bw))
+    gx, gy = x0 + (x1 - x0) * 0.08, y0 + (y1 - y0) * 0.08  # the guard
+    nx, ny = -(y1 - y0), x1 - x0
+    n = math.hypot(nx, ny)
+    g = side * 0.035 * chunky
+    if chunky <= 1.0:  # the guard muddies the icon at 32 pixels
+        bd.line([(gx - nx / n * g, gy - ny / n * g), (gx + nx / n * g, gy + ny / n * g)], fill=INK + (255,),
+                width=int(bw * 1.1))
+    _glow(img, blade, side * 0.012, STEEL)
+    d = ImageDraw.Draw(img)
+
+    _limb(d, side, FIGURE["arm_front"], limb * 0.86, SHIRT, line)
+    hx, hy = _px(side, FIGURE["arm_front"][-1])
+    hw = limb * 0.5
+    d.ellipse([hx - hw, hy - hw, hx + hw, hy + hw], fill=SKIN, outline=INK, width=int(line))
+
+    hx, hy, hr = FIGURE["head"]
+    x, y, r = hx * unit, hy * unit, hr * unit * chunky ** 0.5
+    d.ellipse([x - r - line, y - r - line, x + r + line, y + r + line], fill=INK)
+    d.ellipse([x - r, y - r, x + r, y + r], fill=SKIN)
+    d.chord([x - r, y - r, x + r, y + r * 0.9], 180, 360, fill=HAIR)  # hair: the head's top half
+    d.ellipse([x - r * 1.02, y - r * 1.05, x + r * 0.75, y - r * 0.05], fill=HAIR)
+    return img
+
+
+def preview_background(side):
+    grad = Image.radial_gradient("L").resize((side, side), Image.BICUBIC)
+    return Image.composite(Image.new("RGBA", (side, side), PV_BG_OUTER + (255,)),
+                           Image.new("RGBA", (side, side), PV_BG_INNER + (255,)), grad)
+
+
+def preview_art():
+    side = 256 * SS
+    img = preview_background(side)
+    img.alpha_composite(render_figure(side))
+    poster = img.resize((256, 256), Image.LANCZOS)
+    preview = pzart.titled(poster, ("STYLE FRAMEWORK", "PREVIEW"), shade=(3, 6, 9), ink=(238, 244, 248))
+    # The icon: the figure, its blade and trail, chunkier, no panel or turntable, so it reads at 32 pixels.
+    icon = render_figure(32 * SS * 2, chunky=1.6, frame=False, turntable=False)
+    icon = icon.crop((int(icon.width * 0.12), int(icon.height * 0.02), int(icon.width * 0.92),
+                      int(icon.height * 0.82))).resize((32, 32), Image.LANCZOS)
+    return poster, preview, icon
+
+
 def main():
     poster = framed(256)
     preview = pzart.titled(poster, ("STYLE FRAMEWORK", "\u00d7 PHOTON SWORD"), shade=(4, 5, 10),
                            ink=(240, 242, 250))
     pzart.save(os.path.join(ROOT, MOD), MOD, poster, preview, icon())
     print(f"Wrote preview.png (256), poster.png (256), and icon.png (32) for {MOD}")
+    poster, preview, icon_img = preview_art()
+    pzart.save(os.path.join(ROOT, PREVIEW_MOD), PREVIEW_MOD, poster, preview, icon_img)
+    print(f"Wrote preview.png (256), poster.png (256), and icon.png (32) for {PREVIEW_MOD}")
 
 
 if __name__ == "__main__":

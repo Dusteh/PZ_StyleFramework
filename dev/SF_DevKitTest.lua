@@ -29,6 +29,17 @@ function SFTest.run()
     local okMissing, missing = pcall(function() return ItemTag.get(ResourceLocation.of("sftest:nothing")) end)
     check(not okMissing or missing == nil, "an unknown tag gives nil or an error (both mean no match)")
 
+    -- The chain editor's preview: the game's 3D scene and the editor AnimSet it loops clips in, and with the
+    -- Style Framework - Preview mod, its Java reaching the scene's characters in this version of the game.
+    check(UI3DScene ~= nil, "UI3DScene (the preview's 3D scene) is exposed to Lua")
+    local helper = rawget(_G, "StyleFrameworkPreview")
+    if helper then
+        local okAvail, available = pcall(helper.isAvailable)
+        check(okAvail and available == true, "Style Framework - Preview reaches the scene's characters")
+    else
+        lines[#lines + 1] = "skip Style Framework - Preview isn't loaded: the preview is the mannequin"
+    end
+
     -- Real items against compiled matches.
     local katana = instanceItem("Base.Katana")
     local crowbar = instanceItem("Base.Crowbar")

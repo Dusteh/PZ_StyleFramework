@@ -21,56 +21,69 @@ import zombie.vehicles.UI3DScene;
  */
 @Exposer.LuaClass(name = "StyleFrameworkPreview")
 public final class Preview {
-    private static Method findObject;
-    private static Field animatedModel;
-    private static String broken;
+    /** The scene's lookup and its characters' model field, resolved together so they're published together. */
+    private record Access(Method findObject, Field animatedModel) {
+    }
+
+    private static volatile Access access;
+    private static volatile String broken;
+    private static volatile boolean dressFailureLogged;
 
     private Preview() {
     }
 
-    private static synchronized boolean resolve() {
-        if (findObject != null) {
-            return true;
+    private static Access resolve() {
+        Access found = access;
+        if (found != null || broken != null) {
+            return found;
         }
-        if (broken != null) {
-            return false;
-        }
-        try {
-            findObject = UI3DScene.class.getDeclaredMethod("getSceneObjectById", String.class, boolean.class);
-            findObject.setAccessible(true);
-            Class<?> character = Class.forName("zombie.vehicles.UI3DScene$SceneCharacter");
-            animatedModel = character.getDeclaredField("animatedModel");
-            animatedModel.setAccessible(true);
-            return true;
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            findObject = null;
-            broken = e.toString();
-            System.out.println("[StyleFrameworkPreview] event=unavailable reason=\"" + broken + "\"");
-            return false;
+        synchronized (Preview.class) {
+            if (access == null && broken == null) {
+                try {
+                    Method findObject = UI3DScene.class.getDeclaredMethod("getSceneObjectById", String.class,
+                            boolean.class);
+                    findObject.setAccessible(true);
+                    Field animatedModel = Class.forName("zombie.vehicles.UI3DScene$SceneCharacter")
+                            .getDeclaredField("animatedModel");
+                    animatedModel.setAccessible(true);
+                    access = new Access(findObject, animatedModel);
+                } catch (ReflectiveOperationException | RuntimeException e) {
+                    broken = e.toString();
+                    System.out.println("[StyleFrameworkPreview] event=unavailable reason=\"" + broken + "\"");
+                }
+            }
+            return access;
         }
     }
 
-    /** Dresses the scene's character `id` as `character`; false if the scene has no such character. */
+    /** Dresses the scene's character `id` as `character`; false if it can't (logged once). */
     public static boolean dress(UI3DScene scene, String id, IsoGameCharacter character) {
-        if (scene == null || id == null || character == null || !resolve()) {
+        if (scene == null || id == null || character == null) {
+            return false;
+        }
+        Access found = resolve();
+        if (found == null) {
             return false;
         }
         try {
-            Object object = findObject.invoke(scene, id, false);
-            if (object == null || !animatedModel.getDeclaringClass().isInstance(object)) {
-                return false;
+            Object object = found.findObject().invoke(scene, id, false);
+            if (!found.animatedModel().getDeclaringClass().isInstance(object)) {
+                return false; // no such character in this scene (or not a character)
             }
-            AnimatedModel model = (AnimatedModel) animatedModel.get(object);
+            AnimatedModel model = (AnimatedModel) found.animatedModel().get(object);
             model.setCharacter(character);
             return true;
         } catch (ReflectiveOperationException | RuntimeException e) {
-            System.out.println("[StyleFrameworkPreview] event=dress_failed id=" + id + " reason=\"" + e + "\"");
+            if (!dressFailureLogged) {
+                dressFailureLogged = true;
+                System.out.println("[StyleFrameworkPreview] event=dress_failed id=" + id + " reason=\"" + e + "\"");
+            }
             return false;
         }
     }
 
-    /** Whether the helper can reach the scene's characters in this version of the game. */
+    /** Whether the helper can reach the scene's characters in this version of the game (SFTest.run checks it). */
     public static boolean isAvailable() {
-        return resolve();
+        return resolve() != null;
     }
 }
