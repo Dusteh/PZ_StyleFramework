@@ -13,8 +13,12 @@ if not SFO.openKey then
     -- Caps Lock light, so the framework keeps its own on/off state, flipped by each press.
     SFO.heavyKey = options:addKeyBind("heavyKey", getText("UI_SF_Options_HeavyKey"), Keyboard.KEY_CAPITAL,
         "UI_SF_Options_HeavyKey_tooltip")
+    -- Held: the player's guard is up (SF_Guard.lua). Tab: the game uses it only while a placement cursor is up
+    -- (Toggle Mode) or the chat is open (Switch Chat Stream), and the guard ignores the key then (SF_AttackInput.lua).
+    SFO.guardKey = options:addKeyBind("guardKey", getText("UI_SF_Options_GuardKey"), Keyboard.KEY_TAB,
+        "UI_SF_Options_GuardKey_tooltip")
     -- Off: a heavy fires only on a fresh click, and holding the button after one attacks no more until it is
-    -- released. On: held swings chain heavies like the normal combo.
+    -- released. On: held swings chain heavies like the normal combo. Normal swings always run on while held.
     SFO.continuousHeavy = options:addTickBox("continuousHeavy", getText("UI_SF_Options_ContinuousHeavy"), false,
         "UI_SF_Options_ContinuousHeavy_tooltip")
 end

@@ -4,7 +4,9 @@
 --   client (SF_RelayClient.lua)  --"state"-->  server (SF_RelayServer.lua)  --"state" + id-->  every client
 --   a client joining sends "hello", and the server answers with every state it holds.
 --
--- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy), primaryLayer,
+-- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy), guard (SFGuard),
+-- guardPose (SFGuardPose), restPose (SFRestPose),
+-- primaryLayer,
 -- secondaryLayer, bothLayer (layer ids, "" for none) }; the server adds the sender's online id. Untested in real
 -- multiplayer so far.
 local SF = require "StyleFramework/SF_API"
@@ -12,14 +14,18 @@ local SF = require "StyleFramework/SF_API"
 local Relay = {}
 Relay.MODULE = "StyleFramework"
 
-local STRING_FIELDS = { "primary", "secondary", "both", "move", "primaryLayer", "secondaryLayer", "bothLayer" }
+local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "primaryLayer", "secondaryLayer",
+    "bothLayer" }
 local MAX_LENGTH = 64
 local ID_PATTERN = "^[%w_%.%-]*$"
 
 -- The state of a local player, as it's sent.
 function Relay.snapshot(character)
     local state = { move = SF.getNextMove and SF.getNextMove(character) or "",
-        heavy = SF.isHeavyMode and SF.isHeavyMode(character) or false }
+        heavy = SF.isHeavyMode and SF.isHeavyMode(character) or false,
+        guard = SF.isGuarding and SF.isGuarding(character) or false,
+        guardPose = SF.getShownGuardPose and SF.getShownGuardPose(character) or "",
+        restPose = SF.getShownRestPose and SF.getShownRestPose(character) or "" }
     local layers = SF.getActiveLayers and SF.getActiveLayers(character) or {}
     for _, slot in ipairs(SF.SLOTS) do
         local style = SF.getActiveStyle(character, slot)
@@ -47,6 +53,7 @@ function Relay.clean(args)
         state[field] = value
     end
     state.heavy = args.heavy == true
+    state.guard = args.guard == true
     if args.id ~= nil then
         if type(args.id) ~= "number" then
             return nil
@@ -65,7 +72,7 @@ function Relay.same(a, b)
             return false
         end
     end
-    return a.heavy == b.heavy
+    return a.heavy == b.heavy and a.guard == b.guard
 end
 
 -- apply(character, state): sets a remote player's variables from a state.
@@ -78,6 +85,9 @@ function Relay.apply(character, state)
     character:setVariable(SF.VARIABLES.active, any)
     character:setVariable(SF.VARIABLES.move, state.move)
     character:setVariable(SF.VARIABLES.heavy, state.heavy)
+    character:setVariable(SF.VARIABLES.guard, state.guard == true)
+    character:setVariable(SF.VARIABLES.guardPose, state.guardPose or "")
+    character:setVariable(SF.VARIABLES.restPose, state.restPose or "")
     for _, slot in ipairs(SF.SLOTS) do
         character:setVariable(SF.VARIABLES[slot .. "Layer"], state[slot .. "Layer"])
     end

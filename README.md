@@ -6,10 +6,10 @@ that fits, and drives that style's animations and actions. Other mods add styles
 | Mod | ID | Folder | What it is |
 |---|---|---|---|
 | Style Framework | `StyleFramework` | `StyleFramework/` | The framework itself. It requires no other mod. |
-| Style Framework - Photon Sword | `StyleFrameworkPhotonSword` | `StyleFrameworkPhotonSword/` | A patch mod: Photon Sword's style on the framework — an ignited blade in both hands, a three-cut chain and a heavy cut. Requires Style Framework and Photon Sword; incompatible with Photon Sword Forms. |
 
-Patch mods for other mods live in this repo next to the framework, the way `photon_sword` keeps its patches. The
-framework itself never depends on them. Users so far: [Awakened](../awakened/README.md), a magic mod.
+Patch mods for other mods' styles live in this repo next to the framework; the framework itself never depends on
+them. Users so far: [Awakened](../awakened/README.md), a magic mod, and [Photon Sword](../photon_sword/README.md),
+which requires the framework and registers its sword's style itself.
 
 Status: **in development**. The core and the style window worked in game with one active style per player. They
 are now reworked around [hand slots](#hand-slots) (main hand, off hand, both hands, each with its own style and
@@ -44,10 +44,12 @@ should feel. Its styles, animations and clips are its own or come from the mods 
    type, tag, weapon category, or an empty hand), plus any conditions on the rest of the loadout (worn items, the
    other hand, aiming), or a `matches` function for anything else. Among a slot's fitting styles, the player's pick
    for that item wins; without one, priority picks the default.
-3. **The player chooses, per item and slot.** When several styles fit (say, two staff styles, or a spell school and
-   a quarterstaff style for the same staff in both hands), the player picks one for that item held that way, from a
-   single style window organised by slot. Each style is enabled or disabled there. A disabled style, or no fitting
-   style at all, leaves that hand to the game's own behavior.
+3. **The player builds their own chain.** One chain of four moves per player, kept across weapons, with each
+   move's grip deciding the hands the weapon is in for that swing; a guard pose per item; one school for every
+   focus. Styles give the defaults and their own moves, and each is enabled or disabled in the style window. A
+   disabled style, or no fitting style at all, leaves that hand to the game's own behavior. (Per-item style picks,
+   from the first version, stay in the API but the window no longer offers them: the user found the chain worked
+   better as the player's own.)
 4. **No closed lists.** Every registry (styles, moves, actions, item matchers, UI tabs, settings) is open.
    Registering a style is one call, and nothing is keyed by a hard-coded prefix.
 5. **Styles bring animations; the framework owns the switches.** The framework sets a small, fixed set of
@@ -79,8 +81,9 @@ animation variable, so a sword style in the main hand and a torch style in the o
 empty hand is a slot like any other: an off-hand unarmed style can run beside a torch, and both hands empty is
 `both` empty, for full unarmed styles.
 
-The player's **picks are per item, per slot**: "katana in the main hand uses style A; katana in both hands uses
-style B". With no pick for what a slot holds, priority decides.
+Which style is active in a slot is decided by priority (and `SF.choose`'s per-item picks, kept in the API for
+mods). The player's chain moves the weapon between slots as its moves need (see
+[Chains of your own](#chains-of-your-own)).
 
 ## The core
 
@@ -92,13 +95,21 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Loadout.lua` | The loadout snapshot: hand items, the slots (which are live and what each holds), the grip (two-handed, one-handed, off-handed, empty-handed), worn items by body location id, aiming, sneaking, in a vehicle, and a signature that changes with any of them. |
 | `shared/StyleFramework/SF_Match.lua` | Compiles a style's `item` spec and its declarative `match`, and refuses unknown fields when the style registers. |
 | `client/StyleFramework/SF_Selector.lua` | Keeps each local player's slots current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
-| `client/StyleFramework/SF_StylePage.lua` | The Styles page: everything the player carries that can be held, each with its grips and the styles they know for it, with Enable / Disable. Built only on the public API. |
+| `client/StyleFramework/SF_StylePage.lua` | The Styles page: the player's chain with each step's grip, the held item's guard pose, the school on a focus, and the styles they know. Built only on the public API. |
 | `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, and opens it with the Open Styles key. |
 | `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default, the Heavy attacks on/off key, Caps Lock by default, and Continuous heavy attacks, off by default. |
 | `shared/StyleFramework/SF_Attacks.lua` | [Attacks](#attacks): the combo chain, heavy attacks and their costs, keeping `SFMove` current. |
 | `shared/StyleFramework/SF_Relay.lua`, `client/StyleFramework/SF_RelayClient.lua`, `server/StyleFramework/SF_RelayServer.lua` | The [multiplayer relay](#multiplayer-relay): other players' styles and moves. |
 | `shared/StyleFramework/SF_Layers.lua` | [Tags and layers](#tags-and-layers): marks on single items, and layers that add to an item on top of its style. |
 | `shared/StyleFramework/SF_Effects.lua` | [Effects](#effects): what a style or layer does to the world, run on the server and shown on every client. |
+| `shared/StyleFramework/SF_Environment.lua` | [Breaking the environment](#breaking-the-environment): a strike that breaks doors, windows, walls, furniture and vegetation by the caller's own rules. |
+| `client/StyleFramework/SF_SandboxSections.lua` | [Sandbox sections](#sandbox-sections): titled sections on a mod's sandbox page. |
+| `shared/StyleFramework/SF_Guard.lua` | [Guard](#guard): the player's raised guard, held with the Guard key. |
+| `shared/StyleFramework/SF_Moves.lua` | [Chains of your own](#chains-of-your-own) and [Guard](#guard): the move library, the player's chain, and guard poses. |
+| `shared/StyleFramework/SF_Grip.lua` | The chain drives the grip: the weapon moves to the next move's hands between swings, and the guard pose (`SFGuardPose`). |
+| `shared/StyleFramework/SF_GuardLibrary.lua` | The game's four held stances as guard poses and three weapon idles as rest poses (written by `tools/gen_move_library.py`). |
+| `shared/StyleFramework/SF_Combat.lua` | [Combat](#combat): hit guards that stop or soften any hit, and NPC kinds. |
+| `shared/StyleFramework/SF_NpcMods.lua` | [Combat](#combat): the NPC mods the framework knows, and their hit adapters. |
 | `client/StyleFramework/SF_AttackInput.lua` | Wires attacks and layers to the game: every player update, the game's swing and hit events, and the Heavy attacks key. |
 | `shared/Translate/EN/UI.json` | The window's text. |
 
@@ -195,48 +206,44 @@ A **Styles** tab in the character window, after the game's own tabs. Like any ta
 window of its own, and the page widens its window to fit every tab. The Open Styles key (Options > Mods > Style
 Framework, unbound by default) opens it.
 
-The menu is organised **by item**, from what the player carries and the styles they've learned:
+The page shows what the player's swings do now, and what they can change:
 
 ```
 Main hand: Katana   Off hand: empty
 Fighting with: One-handed blade (Main hand)
-- Katana                              in hand: Main hand
-    Main hand
-      One-handed blade                Active
-      One-handed blade (alt)
-    Both hands
-      Two-handed blade                Your pick
-    Off hand
-      No style learned: as in the base game
-+ Empty hands
-+ Flashlight
-+ Nightstick
+Chain: yours, for every melee weapon
+  1  Side swing (Two-handed)            Both hands   next
+  2  Overhead (One-handed)              Main hand
+  3  cut1 (Photon Sword)                Both hands
+  4  Spear lunge (Spear)                Both hands
+  Heavy: slam > cleave
+Guard: Katana
+  Center block                          Both hands   Your pick
+At rest: Katana
+  Sword at rest                         Main hand    Default
+School (on a focus)
+  Fire                                  Chosen
 ```
 
 - At the top: what each live slot holds, and the styles in use, or "no style (as in the base game)".
-- The list: every item type the player carries that can be held (bags included), plus **Empty hands**. Under each
-  item are the ways it can be held (Main hand, Off hand, Both hands), and under each of those the styles the player
-  knows (`known`) for it, with their `group` beside the name; a grip with none says it works as in the base game.
-  Items in hand come first and start expanded; the rest follow by name, collapsed. Clicking an item expands or
-  collapses it.
-- Nothing is listed by hand: the ways an item can be held come from the item itself (`SF.gripsFor`, below), so
-  items from any mod show up, and its styles are the ones whose acceptance filter lists it.
-- Each style's state is on the right: **Active**, **Your pick** (the pick for that item held that way), or
-  **Disabled**.
-- Below the list: the selected style's `description`, the chain its swings go through (for a style with attacks:
-  the style's own, or the player's), and what its state means for that item and grip, wrapped to the page, four
-  lines at most; the state and the chain always show.
-- Three buttons:
-  - **Enable** turns the style on and makes it the pick for that item held that way (`SF.setEnabled`, then
-    `SF.choose` with the item's type), whether or not it's in hand now. Offered unless it's on and already the pick.
-  - **Disable** turns the style off, for every item (`SF.setEnabled(false)`). Without another style, the game's
-    default behavior runs. Offered for an enabled style.
-  - **Chain...** opens the chain editor for the style (see [Chains of your own](#chains-of-your-own)). Offered for
-    a style with attacks that allows it.
+- **Chain:** the player's chain (see [Chains of your own](#chains-of-your-own)), used for every melee weapon; or,
+  without one, the held style's combo; or none, the game's own swing. Each step shows its grip, the hands the
+  weapon moves to before that swing, and the step the next swing plays is marked. The held weapon's heavy moves
+  follow (its style's, whichever grip the chain has it in: `SF.heavyStyle`). **Chain...** opens the editor;
+  **Default** makes the chain the held item's own four swings (`SF.defaultChain`: the combo of the style that takes
+  it, repeated to four, else the game's swings for its kind, `SF.DEFAULT_CHAINS`).
+- **Guard:** the guard pose of what the main hand holds (see [Guard](#guard)): the player's pick for that item, or
+  its style's. **Pick pose...** opens the editor on the guard poses, **Default** forgets the pick.
+- **School:** shown only while the player holds an item a layer accepts (a focus): the layers they know for it.
+  **Choose** makes one theirs, for every such item they hold, across the whole chain; **Clear** drops it.
+- There's no list of styles: the styles the player knows give the defaults (chain, guard pose, rest grip, heavy)
+  and their own moves to the editor. `SF.setEnabled` stays in the API for mods.
+- Below the list: the selection's description and state, wrapped to the page, four lines at most.
 
-The page re-reads the inventory and styles every 20 frames while it's shown, and rebuilds its rows only when
-something changed, keeping the selection, what's expanded and the scroll. Names, groups and descriptions are
-translation keys or plain text. Gamepad navigation of the page isn't done yet.
+The page re-reads what's held and chosen every 20 frames while it's shown, and rebuilds its rows only when
+something changed, keeping the selection and the scroll. Names, groups and descriptions are translation keys or
+plain text. Gamepad navigation of the page isn't done yet. (Per-item style picks, `SF.choose`, stay in the API but
+aren't offered on the page: the chain is the player's.)
 
 ### Animation variables
 
@@ -251,6 +258,9 @@ The framework owns these, and only it sets them. Styles' AnimSets read them.
 
 | `SFMove` | the move the attacking hand's style plays on its next (or current) swing, `""` with none (see [Attacks](#attacks)) |
 | `SFHeavy` | true while heavy attacks are on |
+| `SFGuard` | true while the player holds their guard up (see [Guard](#guard)) |
+| `SFGuardPose` | while guarding, the guard pose of the held item, `""` with none |
+| `SFRestPose` | holding a melee weapon, not aiming or guarding, its rest pose, `""` with none |
 | `SFPrimaryLayer`, `SFSecondaryLayer`, `SFBothLayer` | the layer of the item in that slot, `""` with none (see [Tags and layers](#tags-and-layers)) |
 
 ## Attacks
@@ -272,20 +282,22 @@ attacks = {
 
 - **The attacking hand** is both hands when that slot is live, else the main hand; an off-hand style can't have
   attacks.
-- **The chain:** each swing moves to the next move, then back to the first. Holding the attack button keeps
-  swinging, so it runs through the chain too. The chain starts over when the player stops aiming, or doesn't swing
-  again within `window` seconds of the last swing ending.
+- **The chain:** each swing moves to the next move, then back to the first. The chain starts over when the player doesn't swing again within
+  `window` seconds of the last swing ending. Letting go of aim doesn't restart it: a player clicking without holding
+  aim isn't aiming between swings.
 - **Heavy attacks** are turned on and off with the **Heavy attacks on/off** key (Options > Mods > Style
-  Framework; Caps Lock by default, which nothing in the game uses). While on, every swing is the style's next
-  heavy move — `heavy.move`, or the next of `heavy.combo` — costs its `endurance` (stamina) and adds its
+  Framework; Caps Lock by default, which nothing in the game uses). While on, every swing is the held weapon's
+  heavy style's next heavy move (the attacking style's, else the first style that takes the main hand's item and
+  has a heavy; its heavy takes that style's grip, so it plays even from a one-handed step) — `heavy.move`, or the next of `heavy.combo` — costs its `endurance` (stamina) and adds its
   `fatigue` (tiredness), and starts the normal chain over. The heavy chain starts over on the same rules as the
-  normal one (aim let go, the window, a style change), and when heavy attacks come on. The game can't read
+  normal one (the window, a change of source), and when heavy attacks come on. The game can't read
   the keyboard's Caps Lock light, so the framework keeps its own state, flipped by each press and shown as a note
   above the character; it starts off each session.
-- **Continuous heavy attacks** (Options > Mods > Style Framework, off by default) decides what holding the attack
-  button does while heavy attacks are on. Off: each click fires the next heavy, and holding the button after one
-  attacks no more until it is released — the framework bans attacking with the game's own `bannedAttacking` flag
-  while the button is held after a heavy, and lifts the ban on release. It remembers whether the game had banned
+- **Holding the attack button** runs on through the chain, as the game's own swings do. **Continuous heavy
+  attacks** (Options > Mods > Style Framework, off by default) decides what it does while heavy attacks are on.
+  Off: each click fires the next heavy, and holding the button after one attacks no more until it is released —
+  the framework bans attacking with the game's own `bannedAttacking` flag while the button is held after a heavy,
+  and lifts the ban on release. It remembers whether the game had banned
   attacking first (vanilla's timed actions and UI pages use the same flag) and never clears a ban it didn't set.
   On: held swings chain heavies like the normal combo. The option is per client; other players see the moves
   through the relay as usual.
@@ -333,34 +345,58 @@ attacks = {
 
 ### Chains of your own
 
-A player can build a chain of their own for any style with attacks: **four moves** (`SF.CHAIN_LENGTH`) its swings
-go through in place of the style's `combo`. The heavy attack stays the style's own. A style that wants its combo
-kept says `customChain = false` in its `attacks`.
+A player has **one chain** of their own, kept whatever they hold: **four moves** (`SF.CHAIN_LENGTH`) the swings
+of every melee weapon go through. Without one, the attacking style's combo is the chain. The heavy attack stays the
+held style's own. A style that keeps its combo to itself says `customChain = false` in its `attacks`: its combo
+then always plays while it's the attacking style, and its moves aren't offered to chains.
 
-The moves come from the **move library**, and from the style's own combo. Every move is offered for every style:
-a one-handed swing on a two-handed weapon is the player's call. A library move is a complete swing whose AnimSet
-node needs only `SFMove` (the move's id) and `AimFloorAnim` false, so it plays under whichever style names it.
-The game chooses among a state's nodes by `m_ConditionPriority`, then by how many conditions they have, never by
-`m_Priority`. The game's own swings have two conditions, as a library node does, so a library node sets
-`m_ConditionPriority` 10 to win; other mods' moves must do the same.
+**The chain drives the grip.** Each move carries a grip (`"one"`, the main hand; `"two"`, both hands; or none,
+leaving it as it is), and between swings the weapon moves to the grip of the move the next swing plays
+(`SF_Grip.lua`). So the game's hand indicators, its aim and idle, and its own rule that a two-handed weapon in one
+hand hits for less, all follow the chain: start in a two-handed stance, swing a one-handed move and the weapon goes
+to the main hand, then back to both hands for a two-handed one. Exceptions:
+
+- an item the game marks two-handed only (a sledgehammer, `isRequiresEquippedBothHands`) stays in both hands;
+- a two-handed move with something else in the off hand swings one-handed: the off-hand item is never moved;
+- nothing changes during a swing, a timed action or in a vehicle, nor within a quarter second of the last change;
+- at rest (not aiming, not guarding), the weapon takes its rest pose's grip (see [Guard](#guard)), so the hands
+  match the rest pose (Photon Sword rests one-handed); aiming, the next move's grip again;
+- guns and other items that aren't melee weapons keep their grip and swing no chain.
+
+Changing grip can change the active style (a both-hands style lets go when the weapon goes to one hand); the chain
+carries on through it, and starts over only when its source changes or the usual rules restart it. In multiplayer
+the client moves the weapon at once and sends `sf:grip`; the server checks the weapon is the one in the player's
+main hand, applies the same rules to its copy and sends everyone the hands with the game's own `sendEquip`.
+Prepared for multiplayer but untested.
+
+The moves come from the **move library**, and from styles' own combos. Every move is offered for every weapon:
+a one-handed swing on a two-handed weapon is the player's call, and the grip follows. A library move is a complete
+swing whose AnimSet node needs only `SFMove` (the move's id) and `AimFloorAnim` false, so it plays whatever the
+style. A style's own move is named `"<style id>:<move>"` in a chain, takes its style's slot as its grip, and plays
+only while its style is active; until then that swing is the game's own. The game chooses among a state's nodes
+by `m_ConditionPriority`, then by how many conditions they have, never by `m_Priority`. The game's own swings have
+two conditions, as a library node does, so a library node sets `m_ConditionPriority` 10 to win; other mods' moves
+must do the same.
 
 - **The game's swings:** Style Framework registers 24 of them (`SF_MoveLibrary.lua` and
   `AnimSets/player/melee/library/`, both written by `tools/gen_move_library.py`): one-handed (side swings,
-  overhead, rising strike and their power versions), the knife's stab, two-handed, the spear's thrusts and lunge,
-  and heavy weapons'. Our nodes name the game's clips, with the game's own hit point and zombie hit reaction for
-  each swing, and copy nothing.
-- **Other mods' moves:** `SF.registerMove{ id = "mymod.spin_cut", name, group, description, clip }`, shipping a node
-  like the library's (needing only `SFMove = "mymod.spin_cut"`). Ids carry a mod prefix and a dot, which a style's
-  own move names can't have, so they never collide.
+  overhead, rising strike and their power versions) and the knife's stab, held in the main hand; two-handed, the
+  spear's thrusts and lunge, and heavy weapons', held in both hands. Our nodes name the game's clips, with the
+  game's own hit point and zombie hit reaction for each swing, and copy nothing.
+- **Other mods' moves:** `SF.registerMove{ id = "mymod.spin_cut", name, group, description, clip, grip }`,
+  shipping a node like the library's (needing only `SFMove = "mymod.spin_cut"`). Ids carry a mod prefix and a dot,
+  which a style's own move names can't have, so they never collide.
 - **The editor** (the Styles page's Chain button, `SF_ChainEditor.lua`): four swings, and the moves under their
-  groups. Click a swing, then a move: the move goes in that swing and the next is selected. **Save** keeps the
-  chain, **Style's own** forgets it, **Cancel** changes nothing.
+  groups, each with its grip. Click a swing, then a move: the move goes in that swing and the next is selected.
+  **Save** keeps the chain, **Default** fills the four swings with the held item's own (to save or change),
+  **Cancel** changes nothing. The same window, with one slot,
+  picks an item's guard pose.
   - **Preview** (`SF_MovePreview.lua`): beside the list, a 3D mannequin of the player's sex swings the move just
     picked (or the move of the swing clicked) on a loop, holding what the player holds: each hand's item as its
     own model on the hand's bone (`Bip01_Prop1`, `Bip01_Prop2`). It's the game's own 3D scene (as its animation
     clip viewer and attachment editor use), which loops a clip at its own length, so a move is previewed by its
     clip: a library move's `clip`, or `attacks.clips = { cut1 = "Bob_AttackBat01_Hit", ... }` for a style's own
-    moves (the Photon Sword patch and the dev kit give theirs). A move without one shows "(no preview)". Drag to
+    moves (Photon Sword's style and the dev kit give theirs). A move without one shows "(no preview)". Drag to
     turn the view, the wheel zooms. On its own the scene's character is the game's plain mannequin (the player's
     sex): Lua can't reach its look. The optional **Style Framework - Preview** mod (`StyleFrameworkPreview/`,
     needs ZombieBuddy) dresses it as the player: body, hair, beard, clothes and what's on their belt and back. Its
@@ -370,8 +406,9 @@ The game chooses among a state's nodes by `m_ConditionPriority`, then by how man
     it, the mannequin stays. Its one jar (`42/java/StyleFrameworkPreview.jar`) loads under either Java loader:
     ZombieBuddy calls `Main.main`, and Faded Java Loader reads the jar's `META-INF/faded-java-mod.json` (client
     only, FJL 0.6.11 or later, Build 42.22) and calls `FjlEntry`; both make the same `Exposer` call.
-- **Kept** per player and style in the player's modData, with their picks. A chain naming a move that isn't loaded
-  (its mod removed) is kept but not used, and the style's own combo plays until the move is back.
+- **Kept** per player in their modData (chains kept per style before this change are dropped once). A chain naming
+  a move that isn't loaded (its mod removed) is kept but not used, and the held style's combo plays until the move
+  is back.
 - **Multiplayer:** nothing new is sent. The move each swing plays is already relayed (`SFMove`), and every client
   has the library's nodes. Prepared for multiplayer but untested.
 
@@ -379,11 +416,14 @@ The game chooses among a state's nodes by `m_ConditionPriority`, then by how man
 |---|---|
 | `SF.registerMove(definition)` | adds a move to the library |
 | `SF.getMove(id)`, `SF.getMoves()` | one move, or all in registration order |
-| `SF.canCustomizeChain(styleId)` | whether players may build a chain for the style |
-| `SF.chainMoves(styleId)` | what a chain for the style may use: the library, then its own moves (`own = true`) |
-| `SF.setChain(character, styleId, moves)` | sets the player's chain (four move ids), or `nil` for the style's own |
-| `SF.getChain(character, styleId)` | the player's chain (a copy), or `nil` |
-| `SF.getCombo(character, style)` | the moves the style's swings go through for the player now |
+| `SF.canCustomizeChain(styleId)` | whether chains may use the style's own moves |
+| `SF.chainMoves(character)` | what a chain may use, as steps: the library, then styles' own moves (`own = true`) |
+| `SF.resolveMove(ref)` | a chain entry as a step `{ ref, move, grip, style, name, group, clip }`, or nil if not loaded |
+| `SF.setChain(character, moves)` | sets the player's chain (four refs), or `nil` for the held style's combo |
+| `SF.getChain(character)` | the player's chain (a copy), or `nil` |
+| `SF.getCombo(character)` | the steps the swings go through now, and their source (`"player"` or a style id) |
+| `SF.getNextStep(character)`, `SF.isSwinging(character)` | the step the next swing plays (its grip included); whether a swing is playing |
+| `SF.wantedGrip(character)`, `SF.applyGrip(character, grip)` | the grip the weapon should be in now; moving it there, if the rules allow |
 
 ### Limits for now
 
@@ -401,10 +441,11 @@ The game chooses among a state's nodes by `m_ConditionPriority`, then by how man
 - A **layer** adds to an item on top of whatever style it fights with (or the game's own swing, with none). A Fire
   layer on an enchanted katana keeps the katana's style and adds fire to its hits. Layers are explicit like styles:
   `items` lists full types and tags (`"tag:mymod:focus"`), and other mods add more with `SF.acceptLayerItems`.
-- A layer is **assigned per item, on the item itself** (its modData `SFLayer`): each item carries at most one, and
-  keeps it when dropped or traded. `SF.assignLayer(character, item, id)` assigns or clears it. In multiplayer the
-  client asks the server, which checks the item is in the sender's own inventory and the layer accepts it, stores
-  it and syncs it.
+- A layer is **the player's choice**: they choose one (`SF.chooseLayer(character, id)`, kept in their modData), and
+  it applies to any item they hold that it accepts, across their whole chain. Holding a focus, the chosen school is
+  on it; holding anything it doesn't accept, no layer is. In multiplayer the client tells the server (again each
+  time it joins), which checks the layer is registered and known to the player and keeps it on its copy of the
+  player, where hits read it. (Layers kept on items before, in their modData `SFLayer`, are no longer read.)
 - **Hooks:** `onHit(character, target, info)` runs just after the item hits a character, melee or a bullet (not a
   shove), with `info = { weapon, damage, slot, heavy }` (heavy: heavy attacks were on): on the next tick, once the game has applied its own hit and
   reaction, so a stagger or knockdown set there isn't overwritten. It runs where the game decided the hit: the
@@ -413,16 +454,17 @@ The game chooses among a state's nodes by `m_ConditionPriority`, then by how man
 - **Animations:** `SFPrimaryLayer`, `SFSecondaryLayer` and `SFBothLayer` name the layer of the item in each live
   slot, so a layer's nodes can add or swap clips for a style's moves (with `SFMove` and the slot's style
   variable). The relay sends them with the styles.
-- **Styles page:** an item a layer accepts gets a heading of its own (its tag labels after its name, "Katana
-  (Focus)"), and under its grips a **Layer** section: the layers the player knows for it, with Assign and Remove.
+- **Styles page:** while the player holds an item a layer accepts, a **School** section lists the layers they know
+  for it, with Choose and Clear.
 
 | Call | What it does |
 |---|---|
 | `SF.registerTag(id, def)`, `SF.getTag(id)`, `SF.hasTag(item, id)`, `SF.getItemTags(item)` | tags |
 | `SF.registerLayer(def)`, `SF.getLayer(id)`, `SF.getLayers()`, `SF.acceptLayerItems(id, items)` | the layer registry |
 | `SF.layerAccepts(id, item)`, `SF.layersFor(item)` | what a layer can go on |
-| `SF.assignLayer(character, item, id)`, `SF.canAssignLayer(character, item, id)` | assign (nil clears) |
-| `SF.getItemLayer(item[, character])`, `SF.getAssignedLayerId(item)` | the layer that applies now (assigned, accepted, known), and the stored id |
+| `SF.chooseLayer(character, id)`, `SF.canChooseLayer(character, id)`, `SF.getChosenLayerId(character)` | the player's layer (nil clears) |
+| `SF.assignLayer(character, item, id)`, `SF.canAssignLayer(character, item, id)` | choose it, checking it accepts the item first |
+| `SF.getItemLayer(item, character)` | the layer on the item while the character holds it: their choice, if accepted and known |
 | `SF.getActiveLayers(character)` | the layer ids of the items in each live slot |
 | `SF.getItemSkills(item)`, `SF.getItemSkillLevel(character, item)`, `SF.setItemSkills(fullType, perks)` | the game skill an item's hits train (Aiming for a gun, the melee skill by category, none for anything else), the character's level in it, and a type's skills set by a mod; for a layer that grows with skill |
 
@@ -454,12 +496,128 @@ SF.runEffect(character, "mymod:fire_hit", target, data) -- from the caster's cli
 - The same effect from one caster on one target twice within 300 ms runs once, so a hit that both the client and
   the server report counts once.
 
+### Breaking the environment
+
+`require "StyleFramework/SF_Environment"`. A strike that breaks what stands in the world, for a heavy strike or a
+spell, called from an effect's `server` part:
+
+```lua
+SF.strikeEnvironment(character, square, dx, dy, {
+    doorsAndWindows = true, walls = false, worldObjects = true, playerBuilt = false, vegetation = true,
+    fire = false, -- true: set a fire beyond the edge instead of destroying
+    tool = item,  -- optional: an item the sledgehammer code mustn't wear down
+}) -- how many things it struck
+```
+
+- From `square` towards its neighbour (`dx`, `dy`, each -1, 0 or 1): the opening, wall or fence on each edge crossed,
+  then, if nothing is left in between, the topmost loose object and the vegetation in the square beyond.
+- The rules are the caller's, so each mod keeps its own sandbox options (Awakened's Spell Breaks options; Photon
+  Sword's Cut options once its cutting moves here). Player-built objects follow `playerBuilt` whatever the others say.
+- Breaking is the game's own sledgehammer code, with its sounds; never inside a safehouse the character doesn't
+  belong to. On a multiplayer client it does nothing and returns 0.
+
+## Sandbox sections
+
+`require "StyleFramework/SF_SandboxSections"` (client). A mod with many sandbox options splits its page into titled
+sections:
+
+```lua
+SF.addSandboxSection(10, "MyMod_Combat", "^MyMod%.Damage", "^MyMod%.Range$") -- order, title, name patterns...
+SF.addSandboxSection(20, "MyMod_Loot", "^MyMod%.Loot")
+```
+
+- The title shown is the translation of `Sandbox_Title_<title>` in the mod's `Sandbox.json`. Each option goes in the
+  first section (lowest order) whose Lua pattern matches its full name; options keep their file order within a
+  section, and any option no section claims goes at the end, untitled.
+- It sorts the pages `ServerSettingsScreen.getSandboxSettingsTable` hands out, which the new-game sandbox screen and
+  the in-game admin window are built from. The new-game screen draws the titles; the admin window keeps the order
+  but draws none. Pages with none of the registered options are left alone.
+- Generalized from Photon Sword's `PS_SandboxPage.lua`; Awakened's ten sections are the first user.
+
+## Guard
+
+`require "StyleFramework/SF_Guard"`. The player's guard is up while they hold the **Guard** key (Options > Mods >
+Style Framework; Tab by default). The game uses Tab only while a placement cursor is up (Toggle Mode: furniture, 3D
+items, building) or the chat is open (Switch Chat Stream), so the guard ignores the key at those times. The framework
+keeps the state and the pose; what else a raised guard does is up to the mods that read it. Photon Sword's deflect
+and block rise with it. Guarding doesn't aim.
+
+**Guard poses** are what the character holds up while the guard is up, standing still: a registry like the
+move library's. Style Framework registers four of the game's own held stances (low guard, ready over the shoulder,
+heavy ready, one-handed ready; `SF_GuardLibrary.lua` and `AnimSets/player/idle`, written by
+`tools/gen_move_library.py`), and styles register their own (Photon Sword's center block, `PSF_Block`). A pose's
+nodes need `SFGuard` true and `SFGuardPose` (its id), at `m_ConditionPriority` 120, in the idle state only: the
+game moves a walking character by the walk clip's own motion, so a held pose there would stop it. Walking with the
+guard up plays the game's walk (the guard itself, and what mods do with it, stays up). The pose is picked **per item** on the Styles page; without a pick, the item's style's `guard` (a pose
+id in its registration). A pose has a grip like a move, and the weapon takes it while the guard is up. The relay
+sends `SFGuardPose` with the guard.
+
+**Rest poses** work the same way, for what the character holds standing still with a melee weapon while not
+aiming, guarding, sneaking or busy with an action (walking is driven by the walk clip's own motion, so the game's
+walk plays): `SF.registerRestPose`, `SF.setRestPose`, `SF.getRestPose`, a style's `rest` field as the
+default, and the page's **At rest** section with **Pick pose...** and **Default**. The weapon rests in the pose's
+grip. The library has the game's three weapon idles (one hand relaxed, two hands relaxed, heavy), and Photon Sword
+registers its rest (`photonsword.rest`, `PS_Rest`, one hand). Nodes (in the idle state only) need `SFRestPose` (the pose's id)
+and `sneaking` false, at `m_ConditionPriority` 100: above the game's idles, which would otherwise win (the
+game picks its one-handed idle once a weapon is in one hand), below a guard pose. With no rest pose, the game's own
+idle plays. The relay sends `SFRestPose`. Sneaking keeps the game's sneak idles for now.
+
+| Function | |
+|---|---|
+| `SF.isGuarding(character)` | a local player's own state; anyone else's from `SFGuard`, which the relay sets |
+| `SF.setGuarding(character, on)` | for a local player (the key does this every update) |
+| `SF.onGuardChanged(fn)` | `fn(character, on)` after a local player's guard goes up or down |
+| `SF.registerGuardPose(def)`, `SF.getGuardPoseInfo(id)`, `SF.getGuardPoses()` | the pose registry: `{ id, name, group, description, clip, grip }` |
+| `SF.setGuardPose(character, item, id)`, `SF.getGuardPick(character, item)` | the player's pick for an item (an item or a full type; nil clears) |
+| `SF.getGuardPose(character, item)` | the pose in use for it (pick, else its style's), and whether it's the pick |
+| `SF.registerRestPose`, `SF.getRestPoses`, `SF.setRestPose`, `SF.getRestPose`, `SF.restGrip(character, item)` | the same for rest poses, and the grip the item rests in |
+
+## Combat
+
+`require "StyleFramework/SF_Combat"`. One place to stop or soften a hit on anyone, whichever mod lands it: a shield
+spell, a sword's guard or a parry registers a **hit guard** once, and it sees the game's own hits and every
+supported NPC mod's. It replaces a patch per NPC mod per feature (Photon Sword's three patches each caught hits their
+own way, one of them in Java).
+
+```lua
+SF.addHitGuard("mymod_shield", function(hit)
+    -- hit.attacker, hit.target, hit.weapon (nil bare-handed), hit.damage (when known), hit.ranged, hit.spread,
+    -- hit.authority, hit.source, hit.npc (the attacker's NPC kind)
+    return true      -- stopped: it deals nothing. Or a share 0-1 soaked; nil: no say
+end)
+```
+
+- Guards run in the order they were added, each under `pcall`. The first to stop a hit ends it; otherwise the largest
+  share is soaked. The same attacker on the same target within 150 ms is one hit (a blast's pellets, or a hit two
+  paths report), so guards run once per blast.
+- `hit.authority` is true where the hit is settled for good: the server, single player, or the client where a
+  player's hit on a zombie is decided. It is false on a multiplayer client's own view of an NPC's hit at its local
+  player (some NPC mods hurt players on the client): roll and show, but ask the server for anything that must last.
+- Where hits are caught:
+
+  | Source | What | Who lands hits this way |
+  |---|---|---|
+  | `hit` | `OnWeaponHitCharacter`; a stopped hit sets `avoidDamage`, which the game's `Hit` reads right after (a soaked blast's pellets each stopped with the share's chance) | the game, Echoes of Humanity, Knoxbound Survivors |
+  | `wounds` | `BodyDamage.DamageFromWeapon`, replaced for Lua callers through the class metatable; a soaked wound gives back its share | Project A-Life |
+  | `bandits` | `PlayerDamageModel.BulletHit`, `MeleeHit` and `BareHandHit`, wrapped | Bandits, and mods built on it |
+  | `alife_fence` | A-Life's `AIFence.shield`, when a player's blow on its NPC is weighed | Project A-Life |
+
+- Never `Hook.WeaponHitCharacter`: while any function is on that hook, the game cancels every weapon hit, whatever it
+  returns (found with the NPC probe on 2026-11-25).
+- **NPC kinds** tell NPCs from players and zombies, and hurt an NPC its own mod's way: `SF.registerNpcKind(id, { is,
+  hit, serverHits })`, `SF.npcKind`, `SF.isNpc`, `SF.isRealPlayer`, `SF.hitNpc(npc, attacker, weapon, damage)`.
+  `SF_NpcMods.lua` registers the built-in ones (`echoes`, `knoxbound`, `alife`, `bandits`), each inert unless its
+  mod is loaded, and the adapters above. Another mod can add a kind and an adapter for an NPC mod we don't know, with
+  `SF.judgeHit`, `SF.withAttacker`, `SF.soak` and `SF.justStopped` (to mute the pain cry after a stopped hit).
+- Verified in single player against Echoes of Humanity, Knoxbound Survivors, Project A-Life and Bandits with the NPC
+  probe (`../npc_bridge/probe`). Prepared for multiplayer but untested.
+
 ## Multiplayer relay
 
 The game doesn't sync animation variables, so the framework does. Every feature ships with its relay, tested
 offline with the network stubbed.
 
-- Each client sends its local players' state when it changes: the style in each slot, `SFMove` and `SFHeavy`
+- Each client sends its local players' state when it changes: the style in each slot, `SFMove`, `SFHeavy` and `SFGuard`
   (`sendClientCommand`, module `StyleFramework`, command `state`). Single player sends nothing.
 - The server (`server/StyleFramework/SF_RelayServer.lua`) checks the state's shape (ids of letters, digits, `_`
   `.` `-`, at most 64 characters), stamps it with the sending player's own online id (never one named in the
@@ -481,54 +639,15 @@ offline with the network stubbed.
 - Multiplayer: the relay is built and tested offline, not in a real multiplayer game. Until it is, it's
   "Prepared for multiplayer but untested."
 
-## Photon Sword patch
+## Photon Sword's style
 
-`StyleFrameworkPhotonSword` registers Photon Sword's fighting style with the framework, so a lit photon sword
-has a fighting style without Senator's mods. Photon Sword Forms, the version built on Senator's mods, stays in
-`photon_sword` unchanged.
-
-- **The style** (`shared/StyleFrameworkPhotonSword/SFPS_Style.lua`, prefix `SFPS`): `sfps_photon_sword`, slot
-  `both`, items `{ "PhotonSword.PhotonSword" }`. The ignited blade is its own item — Photon Sword swaps hilt and
-  blade in Lua — so the acceptance filter alone keeps the style to a lit sword; the inert hilt gets the game's
-  own behavior. It has attacks: a three-cut chain (`cut1`, `cut2`, `cut3`, window 1.0 s) and a chain of three
-  heavies (`slam`, `cleave`, `thrust`, endurance 0.10, fatigue 0.005 each), one per click with the framework's
-  Continuous heavy attacks off (its default). `SFPS.trace` turns on its swing lines.
-- **The moves** (`42/media/AnimSets/player/melee/2handed`): six complete nodes of our own, written by
-  `tools/gen_sfps_animsets.py` from its `MOVES` table. They need `SFBothStyle` = `sfps_photon_sword` and
-  `SFMove`. All six name the game's katana clips (the katana swings as a bat) as stand-ins until the style has
-  its own: the cuts `Bob_AttackBat01/03/02_Hit`, the heavies their critical hits (`Bob_AttackBat02/01/03_CritHit`
-  for slam, cleave and thrust; the game has no two-handed thrust, so the thrust is the uppercut), all hitting at
-  vanilla's 0.25. Re-run the tool after changing `MOVES`.
-- **Our own heavy clips are set aside**: their grip turned in the hands mid-swing, where a real strike keeps
-  the wrists locked in line with the forearms and hands. They don't ship; to revisit, run
-  `tools/anim/make_heavy.py`, which writes `common/media/anims_X/SFPS/SFPS_Heavy{Slam,Cleave,Thrust}.x`, and
-  point `MOVES` back at them. It works from vanilla's two-handed aim, on `tools/anim/animlib.py` (a copy of photon
-  sword's helper, on pzanim). An overhead slam, a wide cleave and a lunging thrust: the weapon's path through
-  windup, strike and follow-through, the torso yawing or leaning into the blow, the body sinking into planted
-  feet, both hands on the hilt. Each arm is a true hinge at the elbow; the hand may turn round the hilt and the
-  elbow swing, and the twist the grip needs is split between the forearm's roll and the wrist, all chosen over
-  the whole move at once (pinned to the aim pose at both ends, never wrapping a twist, no forearm or hand
-  snapping round faster than the blade's own swing can hide) to keep the wrist within the range vanilla's own
-  two-handed attacks use. The slam's blade, which strikes nearly opposite the aim, has its roll carried along
-  its arc (parallel transport) instead of turned straight from the aim, and its recovery retraces the chop. Where the blade would swing faster than the hands can travel,
-  the grip is drawn toward the shoulders until both hands reach it. The root stays put, as the game's own
-  attack clips do. Re-run after changing its `MOVES`; it prints each clip's hand slip, foot slide, lowest tip,
-  furthest reach and worst wrist twist, flexion and deviation.
-- **The stance is the sword's own**: Photon Sword's `PS_Stance.lua` holds between moves for every ignited
-  sword, with its beckons and deflecting gunfire; the patch adds nothing to it. The stance, guard and deflect
-  as the style's own actions come when the framework grows them.
-- **Effects come next**: what the lit blade does to the world goes through `SF_Effects`, once the style is
-  proven in game.
-- **Art**: `tools/gen_art.py` paints the patch's three images — a white blade inside three glowing arc
-  segments, the framework's three hand slots.
-
-The patch and Photon Sword Forms are **incompatible**: each takes over the same sword, so a player runs one or
-the other. The patch's `mod.info` says so with `incompatible=\PhotonSwordForms` (the game's `ChooseGameInfo`
-reads the field; what the mod menu does with it is to be checked in game). Its Workshop page names Photon Sword
-Forms as incompatible; Photon Sword Forms' page is to name this patch in turn.
-
-Status: written and tested offline (the patch's style registers, accepts only the ignited blade, and runs its
-chain and heavy move on the framework); **not yet tested in game**.
+Photon Sword's fighting style was a patch mod here (`StyleFrameworkPhotonSword`) until 2026-11-25. Now that Photon
+Sword requires the framework, the style ships in Photon Sword itself: `shared/PhotonSword/PS_Style.lua` (style
+`photonsword`, slot `both`, items `PhotonSword.PhotonSword`, a three-cut chain and a chain of three heavies), its
+AnimSet nodes written by photon_sword's `tools/gen_style_animsets.py`, and the set-aside heavy clips' tool,
+`tools/anim/make_style_heavy.py`. It stays out while Photon Sword Forms is loaded (`known`), so the two no longer
+need to be marked incompatible. The offline tests here still load it from `../photon_sword` as a check of the API
+from outside (skipped when that repo isn't there).
 
 ## Plan
 
@@ -543,26 +662,32 @@ chain and heavy move on the framework); **not yet tested in game**.
    - ~~Attacks: a combo chain and heavy attacks on the game's own swing (`SFMove`), with the dev katana.~~ Works
      in game: three cuts in a chain, and the heavy swing with heavy attacks on.
    - ~~The multiplayer relay for styles and moves.~~ Tested offline; untested in real multiplayer.
-   - Chains of the player's own: a four-move chain per style from the move library (the game's 24 swings, and
-     other mods' through `SF.registerMove`) and the style's own moves, built in the Styles page's chain editor.
-     Written and tested offline; to test in game. Then: moves of our own (clips on `tools/common/pzanim`, as
-     `tools/anim/make_heavy.py`'s) added to the library.
-   - Tags, layers (per item, with on-hit hooks and layer variables) and effects, with their relay and the Layer
-     section of the Styles page. Written and tested offline, with Awakened's Fire, Ice and Arcane; to test in
+   - Chains of the player's own: one four-move chain per player from the move library (the game's 24 swings, and
+     other mods' through `SF.registerMove`) and styles' own moves, built in the Styles page's chain editor, each
+     move's grip moving the weapon between one hand and both (`SF_Grip.lua`), and guard poses per item. Written
+     and tested offline; to test in game. Then: moves of our own (clips on `tools/common/pzanim`, as
+     photon_sword's `tools/anim/make_style_heavy.py`'s) added to the library.
+   - Tags, layers (one per player, on any held item they accept, with on-hit hooks and layer variables) and
+     effects, with their relay and the School section of the Styles page. Written and tested offline, with Awakened's Fire, Ice and Arcane; to test in
      game.
+   - `SF.strikeEnvironment` (breaking doors, windows, walls, furniture and vegetation by the caller's rules), first
+     used by Awakened's heavy Arcane Bolt and Photon Sword's heavy-swing cutting. Tested offline (its client side);
+     to test in game.
+   - Combat (hit guards, NPC kinds and the NPC mods' adapters) and the Guard key. Tested offline; the hit paths
+     were verified in single player with the NPC probe; to test in game.
    - Then: actions that aren't swings (stances, techniques, spells), blocking, dodging, cooldowns and resources,
      each with its relay.
 5. Progression (learning, mastery) as opt-in features.
 6. Prove the API with Awakened's first school, and fix anything in the framework it shows to be missing.
-7. The Photon Sword patch: ~~the style with its attack chain~~ (written, tested offline; to test in game),
-   then its effects, and the stance, guard and deflect as actions when the framework grows them.
+7. Photon Sword's style (now in Photon Sword): ~~the style with its attack chain~~ (written, tested offline; to
+   test in game), ~~its cutting on the heavy strike~~, ~~its guard and deflect through the Guard key and hit
+   guards~~, then the stance as an action when the framework grows them.
 8. Art, Workshop pages, and a first release.
 
 ## Layout
 
 ```
 StyleFramework/                 Workshop folder: workshop.txt, preview.png, Contents/mods/StyleFramework/
-StyleFrameworkPhotonSword/      Workshop folder of the Photon Sword patch (see above)
 StyleFrameworkPreview/          Workshop folder of the optional preview companion (ZombieBuddy Java in java/; the
                                 jar is built by tools/common/build_java.sh, not committed)
 dev/SF_DevKit.lua               sample styles and SFDevKit commands (dev only, deployed as client Lua)
@@ -571,13 +696,12 @@ tests/offline.lua               offline tests of the core and the patch's style,
 modtools.conf                   the mods this repo builds (read by the scripts below)
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
 release.sh                      checks and builds the Workshop copies into releases/ and ~/Zomboid/Workshop/
-tools/gen_sfps_animsets.py      writes the patch's AnimSet nodes from its MOVES table
-tools/gen_move_library.py       writes the move library's AnimSet nodes and SF_MoveLibrary.lua from its MOVES table
-tools/anim/make_heavy.py        authors heavy clips of our own, set aside for now (with animlib.py, on pzanim)
+tools/gen_move_library.py       writes the move library's and guard poses' AnimSet nodes, SF_MoveLibrary.lua and
+                                SF_GuardLibrary.lua from its MOVES, POSES and REST_POSES tables
 tools/build_java_fjl.sh         builds the Preview mod's Java against FJL's ZombieBuddy API (deploy.sh uses it)
-tools/gen_art.py                paints the Photon Sword patch's and the Preview mod's preview, poster and icon
+tools/gen_art.py                paints the framework's and the Preview mod's preview, poster and icon
                                 (Pillow, DejaVu fonts)
-tools/common/                   vendored from pz_modtools by its sync.py: change it there, never here
+tools/common/                   a link to pz_modtools/common: change it there, never here
 LICENSE                         MIT
 ```
 
@@ -586,11 +710,12 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (333 checks: the loadout and slots, matching, validation, acceptance lists,
-  selection and picks, attacks, chains of the player's own and the move library, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
+- Offline: `lua5.1 tests/offline.lua` (430 checks: the loadout and slots, matching, validation, acceptance lists,
+  selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
   a smoke test of the Styles page, the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks
-  right, and the Photon Sword patch's style on the framework: registration, acceptance of only the ignited blade,
+  right, combat (hit guards, NPC kinds, the catchers and the Bandits adapter) and the guard, and Photon Sword's style
+  (from `../photon_sword`) on the framework: registration, acceptance of only the ignited blade,
   its chain and heavy chain, and no style for the inert hilt), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
@@ -618,11 +743,11 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   - `SFDevKit.give()` adds a katana, a nightstick and a flashlight. `SFDevKit.status()` prints each slot: what it
     holds, its candidates, its pick and its active style. `SFDevKit.choose("primary", "sf_dev_blade_main_alt")`
     picks a style for what the main hand holds. `SFDevKit.toggle(id)` and `SFDevKit.trace()` round it out.
-  - The Photon Sword patch: deploy `photon_sword` too (`../photon_sword/deploy.sh`), and in game
+  - Photon Sword's style: deploy `photon_sword` too (`../photon_sword/deploy.sh`), and in game
     `PSDevKit.give(getPlayer())` hands over an ignited sword in both hands. The Styles tab lists **Photon Sword**
-    under it (Both hands); `SFDevKit.status()` shows `sfps_photon_sword` active, swings run through the three
-    cuts (`SFPS.trace = true` prints each), and the Heavy attacks key switches to the heavy cut. Extinguish the
-    sword and the style steps aside for the game's own behavior.
+    under it (Both hands); `SFDevKit.status()` shows `photonsword` active, swings run through the three cuts
+    (`PhotonSword.styleTrace = true` prints each), and the Heavy attacks key switches to the heavy moves, which also
+    cut. Extinguish the sword and the style steps aside for the game's own behavior.
 
 ## License
 

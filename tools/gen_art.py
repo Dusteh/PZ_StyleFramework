@@ -1,16 +1,11 @@
 #!/usr/bin/env python3
-"""Paints the art of Style Framework's companion mods: the Photon Sword patch and the Preview mod.
+"""Paints the art of Style Framework and its Preview companion mod.
 
     python3 -I tools/gen_art.py
 
-Writes, for StyleFrameworkPhotonSword and StyleFrameworkPreview (each its own Workshop folder):
-  StyleFrameworkPhotonSword/preview.png                          256x256 Workshop thumbnail (the poster, titled)
-  .../Contents/mods/StyleFrameworkPhotonSword/42/poster.png      256x256 mod list poster
-  .../Contents/mods/StyleFrameworkPhotonSword/42/icon.png        32x32 mod list icon (transparent)
-
-Our own drawing: a white blade (the photon sword's white crystal) with a soft halo, a banded hilt, and behind
-it three glowing arc segments -- the framework's three hand slots (main hand, off hand, both hands). Everything
-is drawn upright at 4x, turned 45 degrees, and downscaled for clean edges.
+The framework's own (StyleFramework/preview.png, 42/poster.png, 42/icon.png): the three hand slots as a ring of
+three arcs, each its own colour (main hand, off hand, both hands), round a chain of moves rising to the one that
+plays, lit. The icon keeps the ring and a shorter chain.
 
 The Preview mod's (our own drawing too): the chain editor's preview panel, a dressed character in it (hair,
 shirt and trousers: the player, not the game's mannequin) swinging a blade with a glowing swing trail, on a
@@ -28,152 +23,62 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "com
 import pzart  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-MOD = "StyleFrameworkPhotonSword"
 SS = 4  # supersampling
-COLOR = (225, 235, 250)  # the white crystal's blade
-OUTLINE = (8, 10, 18)
-
-# The sword's own silhouette, in meters along the blade (tip up) and radius across it.
-POMMEL_Y, EMITTER_Y, TIP_Y = -0.16, 0.12, 1.02
-BLADE_RADIUS = 0.016
-PROFILE = [(-0.160, 0.014), (-0.155, 0.021), (-0.140, 0.023), (-0.050, 0.021), (0.055, 0.021),
-           (0.060, 0.025), (0.090, 0.025), (0.095, 0.022), (0.120, 0.022)]
 
 
-def mix(a, b, t):
-    return tuple(int(x + (y - x) * t) for x, y in zip(a, b))
+CORE_MOD = "StyleFramework"
+# The three hand slots, each in its own colour (main hand, off hand, both hands), round a chain of four moves.
+CORE_SLOTS = [(255, 196, 92), (96, 220, 210), (186, 140, 255)]
+CORE_BG = ((26, 30, 48), (5, 6, 12))
 
 
-def render_sword(size, radial, glow, fill=0.8):
-    """The sword upright on a transparent square canvas size*SS wide, then turned 45 degrees so the tip
-    points to the top right. radial widens hilt and blade; glow scales the blade's halo."""
-    side = size * SS
-    k = fill * side * math.sqrt(2) / (TIP_Y - POMMEL_Y)  # px per meter along the blade
-    mid = (POMMEL_Y + TIP_Y) / 2
-    big = int(side * math.sqrt(2)) + 2  # room to turn without clipping
-    cx = big / 2
-
-    def row(y):
-        return big / 2 - (y - mid) * k
-
-    def across(r):
-        return r * k * radial
-
-    img = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-
-    # Blade: a soft halo in the blade color, the blade itself lifted toward white, and a white core.
-    blade_w = across(BLADE_RADIUS) * 2
-    top, bottom = row(TIP_Y) + blade_w / 2, row(EMITTER_Y)
-
-    def capsule(draw, width, fill_color):
-        draw.line([(cx, top), (cx, bottom)], fill=fill_color, width=int(width))
-        draw.ellipse([cx - width / 2, top - width / 2, cx + width / 2, top + width / 2], fill=fill_color)
-
-    for width, blur, alpha in ((3.2, 0.9, 150), (1.9, 0.45, 210), (1.25, 0.18, 255)):
-        halo = Image.new("RGBA", img.size, COLOR + (0,))
-        mask = Image.new("L", img.size, 0)
-        capsule(ImageDraw.Draw(mask), blade_w * width * glow, alpha)
-        mask = mask.filter(ImageFilter.GaussianBlur(blade_w * blur * glow))
-        halo.putalpha(mask)
-        img = Image.alpha_composite(img, halo)
-    draw = ImageDraw.Draw(img)
-    capsule(draw, blade_w, mix(COLOR, (255, 255, 255), 0.45) + (255,))
-    capsule(draw, blade_w * 0.5, (255, 255, 255, 255))
-
-    # Hilt: the silhouette outlined, filled with paint bands, shaded round.
-    outline_pts = [(cx + across(r), row(y)) for y, r in PROFILE]
-    outline_pts += [(cx - across(r), row(y)) for y, r in reversed(PROFILE)]
-    mask = Image.new("L", img.size, 0)
-    ImageDraw.Draw(mask).polygon(outline_pts, fill=255)
-    edge = max(3, int(across(0.0035)))
-    ring = mask.filter(ImageFilter.MaxFilter(edge * 2 + 1))
-    img.paste(Image.new("RGBA", img.size, OUTLINE + (255,)), (0, 0), ring)
-
-    paint = Image.new("RGBA", img.size, (0, 0, 0, 255))
-    pd = ImageDraw.Draw(paint)
-    wide = across(0.03)
-
-    def band(y0, y1, c, x0=-wide, x1=wide):
-        pd.rectangle([cx + x0, row(y1), cx + x1, row(y0)], fill=c)
-
-    band(POMMEL_Y, -0.140, (78, 80, 88))  # pommel steel
-    band(-0.140, 0.055, (26, 26, 30))  # rubber grip
-    y = -0.135
-    while y < 0.050:
-        band(y + 0.004, y + 0.009, (58, 58, 64))  # grip ridges
-        y += 0.014
-    band(0.055, 0.095, (166, 169, 176))  # body
-    band(0.062, 0.064, (60, 60, 66))  # seam
-    band(0.068, 0.088, (34, 34, 40), -across(0.008), across(0.008))  # control plate
-    band(0.073, 0.083, (200, 35, 35), -across(0.004), across(0.004))  # activation button
-    band(0.095, EMITTER_Y, (206, 208, 214))  # emitter shroud
-    for i in range(-2, 3):
-        x = across(0.0062) * i
-        band(0.100, 0.115, (40, 40, 46), x - across(0.0016), x + across(0.0016))  # vent slots
-
-    shade = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shade)
-    for (y0, r0), (y1, r1) in zip(PROFILE, PROFILE[1:]):
-        if y0 == y1:
-            continue
-        sd.polygon([(cx - across(r0) * 0.62, row(y0)), (cx - across(r0) * 0.28, row(y0)),
-                    (cx - across(r1) * 0.28, row(y1)), (cx - across(r1) * 0.62, row(y1))],
-                   fill=(255, 255, 255, 70))
-        sd.polygon([(cx + across(r0) * 0.45, row(y0)), (cx + across(r0), row(y0)),
-                    (cx + across(r1), row(y1)), (cx + across(r1) * 0.45, row(y1))],
-                   fill=(0, 0, 0, 95))
-    paint = Image.alpha_composite(paint, shade)
-    img.paste(paint, (0, 0), mask)
-
-    # A bloom where the blade leaves the emitter.
-    bloom = Image.new("RGBA", img.size, (255, 255, 255, 0))
-    bm = Image.new("L", img.size, 0)
-    r = blade_w * 1.1 * glow
-    ImageDraw.Draw(bm).ellipse([cx - r, bottom - r, cx + r, bottom + r], fill=150)
-    bloom.putalpha(bm.filter(ImageFilter.GaussianBlur(r * 0.7)))
-    img = Image.alpha_composite(img, bloom)
-
-    img = img.rotate(-45, resample=Image.BICUBIC)
-    off = (big - side) // 2
-    return img.crop((off, off, off + side, off + side))
-
-
-def background(size):
-    """Deep navy, lighter at the center, tinted toward the blade color."""
-    side = size * SS
-    grad = Image.radial_gradient("L").resize((side, side), Image.BICUBIC)  # 0 center, 255 edge
-    inner = mix((22, 28, 52), COLOR, 0.18)
-    outer = (5, 6, 12)
-    return Image.composite(Image.new("RGBA", (side, side), outer + (255,)),
-                           Image.new("RGBA", (side, side), inner + (255,)), grad)
-
-
-def slots(img, side):
-    """The framework's three hand slots: three glowing arc segments of one ring round the sword."""
-    cx = cy = side / 2
-    radius = side * 0.40
-    for i in range(3):
-        start = 90 + i * 120 + 12
-        end = 90 + (i + 1) * 120 - 12
+def core_emblem(side, chunky=1.0, nodes=4, panel=True):
+    """The slot ring and a chain of moves, on a transparent (panel=False) or dark square side pixels wide."""
+    if panel:
+        grad = Image.radial_gradient("L").resize((side, side), Image.BICUBIC)
+        img = Image.composite(Image.new("RGBA", (side, side), CORE_BG[1] + (255,)),
+                              Image.new("RGBA", (side, side), CORE_BG[0] + (255,)), grad)
+    else:
+        img = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    c = side / 2
+    radius = side * (0.40 if panel else 0.42)
+    for i, color in enumerate(CORE_SLOTS):
+        start, end = 90 + i * 120 + 12, 90 + (i + 1) * 120 - 12
         layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
-        ImageDraw.Draw(layer).arc([cx - radius, cy - radius, cx + radius, cy + radius], start, end,
-                                  fill=mix(COLOR, (255, 255, 255), 0.3) + (200,), width=int(side * 0.016))
-        halo = Image.new("RGBA", img.size, COLOR + (0,))
-        halo.putalpha(layer.getchannel("A").filter(ImageFilter.GaussianBlur(side * 0.014)))
+        ImageDraw.Draw(layer).arc([c - radius, c - radius, c + radius, c + radius], start, end,
+                                  fill=color + (235,), width=int(side * 0.022 * chunky))
+        halo = Image.new("RGBA", img.size, color + (0,))
+        halo.putalpha(layer.getchannel("A").filter(ImageFilter.GaussianBlur(side * 0.016)))
         img.alpha_composite(halo)
         img.alpha_composite(layer)
+    # The chain: moves as rounded squares on a rising diagonal, linked, the last (the one playing) lit.
+    span = side * (0.40 if nodes > 2 else 0.30)
+    pts = [(c - span / 2 + span * k / (nodes - 1), c + span / 2 - span * k / (nodes - 1)) for k in range(nodes)]
+    link = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    ImageDraw.Draw(link).line(pts, fill=(200, 208, 230, 220), width=int(side * 0.014 * chunky))
+    img.alpha_composite(link)
+    half = side * 0.045 * chunky
+    for k, (x, y) in enumerate(pts):
+        lit = k == nodes - 1
+        layer = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        h = half * (1.25 if lit else 1.0)
+        d.rounded_rectangle([x - h, y - h, x + h, y + h], radius=h * 0.35,
+                            fill=(255, 255, 255, 255) if lit else (34, 40, 64, 255),
+                            outline=(236, 240, 250, 255), width=max(1, int(side * 0.010 * chunky)))
+        if lit:
+            glow = Image.new("RGBA", img.size, (255, 255, 255, 0))
+            glow.putalpha(layer.getchannel("A").filter(ImageFilter.GaussianBlur(side * 0.025)))
+            img.alpha_composite(glow)
+        img.alpha_composite(layer)
+    return img
 
 
-def framed(size):
-    img = background(size)
-    slots(img, size * SS)
-    img = Image.alpha_composite(img, render_sword(size, radial=1.9, glow=1.0))
-    return img.resize((size, size), Image.LANCZOS)
-
-
-def icon():
-    # Chunkier and with a tighter halo than the poster, so it reads at 32 pixels.
-    return render_sword(32, radial=3.2, glow=0.55, fill=0.86).resize((32, 32), Image.LANCZOS)
+def core_art():
+    poster = core_emblem(256 * SS).resize((256, 256), Image.LANCZOS)
+    preview = pzart.titled(poster, ("STYLE FRAMEWORK",), shade=(4, 5, 10), ink=(240, 242, 250))
+    icon_img = core_emblem(32 * SS * 2, chunky=1.8, nodes=3, panel=False).resize((32, 32), Image.LANCZOS)
+    return poster, preview, icon_img
 
 
 # The Preview mod --------------------------------------------------------------------------------------------
@@ -331,11 +236,9 @@ def preview_art():
 
 
 def main():
-    poster = framed(256)
-    preview = pzart.titled(poster, ("STYLE FRAMEWORK", "\u00d7 PHOTON SWORD"), shade=(4, 5, 10),
-                           ink=(240, 242, 250))
-    pzart.save(os.path.join(ROOT, MOD), MOD, poster, preview, icon())
-    print(f"Wrote preview.png (256), poster.png (256), and icon.png (32) for {MOD}")
+    poster, preview, icon_img = core_art()
+    pzart.save(os.path.join(ROOT, CORE_MOD), CORE_MOD, poster, preview, icon_img)
+    print(f"Wrote preview.png (256), poster.png (256), and icon.png (32) for {CORE_MOD}")
     poster, preview, icon_img = preview_art()
     pzart.save(os.path.join(ROOT, PREVIEW_MOD), PREVIEW_MOD, poster, preview, icon_img)
     print(f"Wrote preview.png (256), poster.png (256), and icon.png (32) for {PREVIEW_MOD}")

@@ -6,8 +6,8 @@
 #
 # Writes the same jar to the same place as tools/common/build_java.sh (javaJarFile=), after the same advice check.
 # Needs a JDK 25 (JAVA25_HOME, or sdkman's 25.0.5.0+8-tem) and FJL installed in the game folder (PZ_GAME: the game's
-# projectzomboid folder, if not Steam's usual place). tools/common/build_java.sh stays the shared builder (vendored
-# from pz_modtools); this is the repo's own.
+# projectzomboid folder, if not Steam's usual place). tools/common/build_java.sh stays the shared builder (in
+# pz_modtools); this is the repo's own.
 set -euo pipefail
 jdk="${JAVA25_HOME:-$HOME/.sdkman/candidates/java/25.0.5.0+8-tem}"
 export PATH="$jdk/bin:$PATH"

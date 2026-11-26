@@ -1,9 +1,10 @@
 -- The relay's server side (SF_Relay.lua): keeps each player's latest style state, passes every change on to all
 -- clients, and answers a joining client with every state it holds. It also runs effects (SF_Effects.lua) and
--- stores layer assignments (SF_Layers.lua) that clients ask for, after checking them. Only on a multiplayer server.
+-- keeps the layer each player chose (SF_Layers.lua), after checking them. Only on a multiplayer server.
 local Relay = require "StyleFramework/SF_Relay"
 local SF = require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Effects"
+require "StyleFramework/SF_Grip" -- the grip effect (sf:grip) the server runs
 local Effects = SF._Effects
 
 local states = {} -- online id -> state
@@ -19,18 +20,17 @@ Events.OnWeaponHitCharacter.Add(function(character, target, weapon, damage)
     end
 end)
 
--- A layer assignment: the item must be in the sender's own inventory, and the layer must accept it here too.
-local function assignLayer(player, args)
-    if type(args) ~= "table" or type(args.item) ~= "number" or type(args.layer) ~= "string" then
+-- A layer choice: the layer must be registered and known to the player here too. Kept on the server's copy of the
+-- player, where the layer's hits (SF.getItemLayer) read it.
+local function chooseLayer(player, args)
+    if type(args) ~= "table" or type(args.layer) ~= "string" or #args.layer > 64 then
         return
     end
-    local item = player:getInventory():getItemWithIDRecursiv(args.item)
     local layer = args.layer ~= "" and args.layer or nil
-    if not item or SF.canAssignLayer(player, item, layer) then
+    if SF.canChooseLayer(player, layer) then
         return
     end
-    SF._storeLayer(item, layer)
-    syncItemModData(player, item)
+    SF._storeLayer(player, layer)
 end
 
 local function onClientCommand(module, command, player, args)
@@ -52,7 +52,7 @@ local function onClientCommand(module, command, player, args)
     elseif command == "effect" then
         runEffect(player, args)
     elseif command == "layer" then
-        assignLayer(player, args)
+        chooseLayer(player, args)
     elseif command == "hello" then
         for _, state in pairs(states) do
             sendServerCommand(player, Relay.MODULE, "state", state)

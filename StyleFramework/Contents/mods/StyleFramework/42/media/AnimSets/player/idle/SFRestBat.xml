@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Style Framework's rest pose "sf.rest_bat" (standing): our own node naming one of the game's clips (Bob_IdleBat). It needs
+     SFRestPose "sf.rest_bat" and sneaking false. Written by tools/gen_move_library.py. -->
+<animNode>
+	<m_Name>SFRestBat</m_Name>
+	<m_AnimName>Bob_IdleBat</m_AnimName>
+	<m_Priority>260</m_Priority>
+	<m_ConditionPriority>100</m_ConditionPriority>
+	<m_Looped>true</m_Looped>
+	<m_BlendTime>0.2</m_BlendTime>
+	<m_BlendOutTime>0.2</m_BlendOutTime>
+	<m_Conditions><m_Name>SFRestPose</m_Name><m_Type>STRING</m_Type><m_Value>sf.rest_bat</m_Value></m_Conditions>
+	<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>
+</animNode>

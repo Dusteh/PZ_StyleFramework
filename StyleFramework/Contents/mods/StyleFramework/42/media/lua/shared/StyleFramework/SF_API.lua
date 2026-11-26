@@ -37,8 +37,7 @@
 --                                      -- heavy = { combo = { "slam", "cleave" }, ... }: a chain of heavy moves,
 --                                      -- one per swing. With the Continuous heavy attacks option off (the
 --                                      -- default), each click fires the next heavy and holding the button
---                                      -- after a heavy swing attacks no more until it is released; with it
---                                      -- on, held swings chain heavies like the normal combo
+--                                      -- after a heavy swing attacks no more until it is released
 --           onSwing = function(character, slot, move, weapon) end, -- optional, after each counted swing
 --           customChain = false,       -- optional: players may build a chain of their own for the style (four
 --                                      -- moves from the move library and the style's own combo; SF_Moves.lua)
@@ -49,8 +48,15 @@
 --       },
 --   }
 --
--- Players may build chains of their own for a style with attacks, from the move library (SF_Moves.lua:
--- SF.registerMove, SF.setChain, SF.getCombo, ...).
+--       rest = "mymod.low_rest",       -- optional: the default rest pose (SF.registerRestPose) for the items it
+--                                      -- accepts, held standing, not aiming or guarding; the weapon rests in
+--                                      -- the pose's grip
+--       guard = "mymod.high_guard",    -- optional: the default guard pose (SF.registerGuardPose) for the items it
+--                                      -- accepts, held while the Guard key is down
+--
+-- A player has one chain of their own, for every melee weapon, built from the move library and styles' own moves;
+-- each move's grip decides the hands the weapon is in before its swing (SF_Moves.lua: SF.registerMove,
+-- SF.setChain, SF.getCombo; SF_Grip.lua). Without one, the attacking style's combo is the chain.
 --
 -- Fields the framework doesn't know yet (actions, resources, learn, ...) are kept on the style untouched.
 --
@@ -67,11 +73,19 @@
 --   SFBothStyle        the both-hands style's id, "" with none
 --   SFMove             the move the attacking hand's style plays on its next (or current) swing, "" with none
 --   SFHeavy            true while heavy attacks are on
+--   SFGuard            true while the player holds their guard up (the Guard key; SF_Guard.lua)
+--   SFGuardPose        while guarding, the guard pose of the held item (SF_Moves.lua), "" with none
+--   SFRestPose         standing with a melee weapon, not aiming or guarding, its rest pose, "" with none
 --   SFPrimaryLayer, SFSecondaryLayer, SFBothLayer   the layer of the item in that slot, "" with none
 --                      (SF_Layers.lua)
 --
--- Player picks, disabled styles and chains of the player's own (SF_Moves.lua) persist in the player's modData under
--- "StyleFramework".
+-- Combat (SF_Combat.lua): hit guards that stop or soften any hit, whichever mod lands it (SF.addHitGuard), and NPC
+-- kinds for the NPC mods (SF.registerNpcKind, SF.npcKind, SF.isNpc, SF.hitNpc; SF_NpcMods.lua has the built-in
+-- ones). Guard (SF_Guard.lua): SF.isGuarding, SF.setGuarding, SF.onGuardChanged.
+--
+-- Player picks, disabled styles, the player's chain and guard poses (SF_Moves.lua) and chosen layer (SF_Layers.lua)
+-- persist in the player's modData under "StyleFramework". (SF.choose's per-item picks stay in the API, but the
+-- Styles page no longer offers them: the chain is the player's.)
 local Loadout = require "StyleFramework/SF_Loadout"
 local Match = require "StyleFramework/SF_Match"
 
@@ -83,7 +97,7 @@ SF.trace = SF.trace or false
 SF.SLOTS = { "primary", "secondary", "both" }
 SF.VARIABLES = {
     active = "SFActive", primary = "SFPrimaryStyle", secondary = "SFSecondaryStyle", both = "SFBothStyle",
-    move = "SFMove", heavy = "SFHeavy",
+    move = "SFMove", heavy = "SFHeavy", guard = "SFGuard", guardPose = "SFGuardPose", restPose = "SFRestPose",
     primaryLayer = "SFPrimaryLayer", secondaryLayer = "SFSecondaryLayer", bothLayer = "SFBothLayer",
 }
 
@@ -417,9 +431,21 @@ local function choices(character)
     if type(mine.disabled) ~= "table" then
         mine.disabled = {}
     end
-    -- Chains of the player's own, per style (SF_Moves.lua): style id -> list of move ids.
-    if type(mine.chains) ~= "table" then
-        mine.chains = {}
+    -- Version 2 kept chains per style (mine.chains); since version 3 a player has one chain (mine.chain, a list of
+    -- move refs: SF_Moves.lua), whatever they hold. The old per-style chains named a style's own moves bare, so
+    -- they're dropped.
+    if mine.chainVersion ~= 3 then
+        mine.chainVersion = 3
+        mine.chains = nil
+        mine.chain = nil
+    end
+    -- Guard poses picked per item (SF_Moves.lua): full type -> pose id.
+    if type(mine.guards) ~= "table" then
+        mine.guards = {}
+    end
+    -- Rest poses picked per item, the same way.
+    if type(mine.rests) ~= "table" then
+        mine.rests = {}
     end
     return mine
 end
@@ -875,5 +901,6 @@ end
 -- For the framework's own modules (SF_Attacks.lua): call a style's function the way the selector does. Not part of
 -- the public API.
 SF._callStyle = call
+SF._knownBy = knownBy
 
 return SF

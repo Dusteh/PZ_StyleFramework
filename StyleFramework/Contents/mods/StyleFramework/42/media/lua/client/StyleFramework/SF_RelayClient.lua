@@ -1,6 +1,8 @@
 -- The relay's client side (SF_Relay.lua): sends each local player's style state when it changes, and sets the
 -- states the server passes on onto the other players. Only on a multiplayer client.
 require "StyleFramework/SF_Attacks" -- the move and heavy state the snapshot sends
+require "StyleFramework/SF_Guard"   -- and the guard
+require "StyleFramework/SF_Grip"    -- and the guard pose, and the grip effect
 local SF = require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Effects"
 local Effects = SF._Effects
@@ -10,8 +12,8 @@ local Relay = require "StyleFramework/SF_Relay"
 Effects.setSender(function(character, message)
     sendClientCommand(character, Relay.MODULE, "effect", message)
 end)
-SF._setAssignSender(function(character, item, id)
-    sendClientCommand(character, Relay.MODULE, "layer", { item = item:getID(), layer = id or "" })
+SF._setAssignSender(function(character, id)
+    sendClientCommand(character, Relay.MODULE, "layer", { layer = id or "" })
 end)
 
 local sent = {}    -- local player num -> the last state sent
@@ -49,6 +51,8 @@ local function onCreatePlayer(_, character)
     end
     sent[character:getPlayerNum()] = nil
     sendClientCommand(character, Relay.MODULE, "hello", {})
+    -- The server keeps the player's chosen layer only while they're connected: tell it again.
+    sendClientCommand(character, Relay.MODULE, "layer", { layer = SF.getChosenLayerId(character) or "" })
 end
 
 -- Another player's effect: shown here (the caster's own client showed it already).

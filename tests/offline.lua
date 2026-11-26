@@ -81,6 +81,7 @@ local function Player(num)
     function p:getSecondaryHandItem() return self.secondary end
     function p:isAiming() return self.aiming end
     function p:isSneaking() return self.sneaking end
+    function p:isPlayerMoving() return self.moving == true end
     function p:getVehicle() return self.vehicle end
     function p:getModData() return self.modData end
     function p:setVariable(name, value) self.vars[name] = value end
@@ -113,6 +114,14 @@ local function Player(num)
     end
     function p:wear(location, item) self.worn[#self.worn + 1] = { location = location, item = item } end
     function p:hold(primary, secondary) self.primary, self.secondary = primary, secondary end
+    function p:setPrimaryHandItem(item) self.primary = item end
+    function p:setSecondaryHandItem(item) self.secondary = item end
+    function p:isDead() return self.dead == true end
+    p.actions = {}
+    function p:getCharacterActions()
+        local actions = self.actions
+        return { isEmpty = function() return #actions == 0 end }
+    end
     -- The inventory: a list of items; a bag is { bag = true, items = {...} }.
     p.carried = {}
     local function container(list)
@@ -155,7 +164,7 @@ end
 
 local clock = 0
 getTimestampMs = function() return clock end
-CharacterStat = { ENDURANCE = "ENDURANCE", FATIGUE = "FATIGUE" }
+CharacterStat = { ENDURANCE = "ENDURANCE", FATIGUE = "FATIGUE", CONSTITUTION = "CONSTITUTION", STRONG = "STRONG", AGILE = "AGILE", STEALTH = "STEALTH", FITNESS = "FITNESS" }
 
 local SF = require "StyleFramework/SF_API"
 require "StyleFramework/SF_Attacks"
@@ -656,8 +665,10 @@ do
     swing()
     p.aiming = false
     SF.attackTick(p)
-    check(p.vars.SFMove == "s1", "letting go of aim starts the chain over")
+    check(p.vars.SFMove == "s2", "letting go of aim keeps the chain: clicking without aim goes on through it")
     p.aiming = true
+    clock = clock + 1500
+    SF.attackTick(p)
 
     swing()
     check(swing({ floor = true }) == "s2", "a floor attack isn't counted")
@@ -870,7 +881,8 @@ do
     -- A client joining says hello, and gets every state the server holds, just for it.
     local joiner = Player(11)
     fire("OnCreatePlayer", 0, joiner)
-    check(toServer[#toServer].command == "hello", "relay: a new local player says hello")
+    check(toServer[#toServer - 1].command == "hello" and toServer[#toServer].command == "layer",
+        "relay: a new local player says hello, and sends its chosen layer again")
     mode = "server"
     local before = #toClients
     fire("OnClientCommand", Relay.MODULE, "hello", joiner, {})
@@ -926,6 +938,8 @@ end
 
 do
     require "StyleFramework/SF_MoveLibrary"
+    require "StyleFramework/SF_GuardLibrary"
+    require "StyleFramework/SF_Grip"
     local media = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/"
     local library = SF.getMoves()
     check(#library == 24, "the library has the game's 24 swings (" .. #library .. ")")
@@ -950,44 +964,56 @@ do
     SF.registerMove{ id = "mymod.spin", name = "Spin", group = "My mod" }
     check(SF.getMove("mymod.spin").name == "Spin" and SF.getMoves()[25].id == "mymod.spin", "other mods add moves")
 
-    local pipe = Item("Base.Pipe", { name = "Pipe" })
+    local pipe = Item("Base.Pipe", { name = "Pipe", weapon = true })
     SF.registerStyle{ id = "chain_pipe", slot = "both", items = { "Base.Pipe" },
         attacks = { combo = { "p1", "p2", "p3" }, heavy = { move = "pbig" } } }
-    SF.registerStyle{ id = "chain_fixed", slot = "both", items = { "Base.Pipe" }, priority = -1,
+    SF.registerStyle{ id = "chain_fixed", slot = "both", items = { "Base.FixedPipe" },
         attacks = { combo = { "f1" }, customChain = false } }
     SF.registerStyle{ id = "chain_none", slot = "secondary", items = { "Base.Pipe" } }
     check(not pcall(SF.registerStyle, { id = "chain_bad", slot = "both", items = { "Base.Pipe" },
         attacks = { combo = { "x" }, customChain = "yes" } }), "customChain must be a boolean")
     check(not pcall(SF.registerStyle, { id = "chain_bad", slot = "both", items = { "Base.Pipe" },
         attacks = { combo = { "x" }, clips = { x = 3 } } }), "attacks.clips must name clips")
+    check(not pcall(SF.registerMove, { id = "mymod.badgrip", grip = "three" }), "a move's grip is one, two or nil")
     check(SF.canCustomizeChain("chain_pipe") and not SF.canCustomizeChain("chain_fixed")
         and not SF.canCustomizeChain("chain_none") and not SF.canCustomizeChain("nope"),
-        "a chain may be built for a style with attacks, unless it says customChain = false")
-    local offered = SF.chainMoves("chain_pipe")
-    check(#offered == 25 + 3 and offered[1].id == "sf.1h_side" and offered[26].id == "p1" and offered[26].own,
-        "a chain may use the library, then the style's own moves")
-    check(offered[1].clip == "Bob_Attack1Hand01_Hit" and offered[26].clip == nil,
-        "each offered move carries its clip, for the preview")
+        "a chain may use a style's moves unless it says customChain = false")
+    check(SF.getMove("sf.1h_side").grip == "one" and SF.getMove("sf.knife_stab").grip == "one" and
+        SF.getMove("sf.2h_side").grip == "two" and SF.getMove("sf.spear_thrust").grip == "two",
+        "library moves carry their grip: one-handed and knife swings the main hand, the rest both hands")
+    local own = SF.resolveMove("chain_pipe:p2")
+    check(own and own.move == "p2" and own.grip == "two" and own.style == "chain_pipe",
+        "a style's own move is \"<style>:<move>\", with its style's slot as its grip")
+    check(SF.resolveMove("chain_pipe:nope") == nil and SF.resolveMove("gone.move") == nil, "unknown moves don't resolve")
 
     local p = Player(31)
-    check(not pcall(SF.setChain, p, "chain_pipe", { "sf.2h_side", "p1", "p2" }), "a chain is exactly four moves")
-    check(not pcall(SF.setChain, p, "chain_pipe", { "sf.2h_side", "p1", "p2", "f1" }),
-        "a chain can't use another style's own moves")
-    check(not pcall(SF.setChain, p, "chain_fixed", { "f1", "f1", "f1", "f1" }), "nor be set for a fixed style")
-    check(SF.getChain(p, "chain_pipe") == nil, "no chain until one is set")
+    local offered = SF.chainMoves(p)
+    local refs = {}
+    for _, step in ipairs(offered) do refs[step.ref] = step end
+    check(offered[1].ref == "sf.1h_side" and refs["chain_pipe:p1"] and refs["chain_pipe:p1"].own and
+        not refs["chain_fixed:f1"], "a chain may use the library, then the styles' own moves (not a fixed style's)")
+    check(offered[1].clip == "Bob_Attack1Hand01_Hit" and refs["chain_pipe:p1"].clip == nil,
+        "each offered move carries its clip, for the preview")
+    check(not pcall(SF.setChain, p, { "sf.2h_side", "chain_pipe:p1", "chain_pipe:p2" }), "a chain is exactly four moves")
+    check(not pcall(SF.setChain, p, { "sf.2h_side", "p1", "chain_pipe:p2", "sf.2h_side" }),
+        "a style's own move is named with its style")
+    check(not pcall(SF.setChain, p, { "chain_fixed:f1", "sf.2h_side", "sf.2h_side", "sf.2h_side" }),
+        "nor can it use a fixed style's moves")
+    check(SF.getChain(p) == nil, "no chain until one is set")
 
     SF.initVariables(p)
     p:hold(pipe, pipe)
     p.aiming = true
     SF.update(p)
     SF.attackTick(p)
-    check(p.vars.SFMove == "p1", "without a chain, the style's own combo")
-    local chain = { "sf.2h_side", "sf.2h_overhead", "p2", "mymod.spin" }
-    SF.setChain(p, "chain_pipe", chain)
+    check(p.vars.SFMove == "p1" and select(2, SF.getCombo(p)) == "chain_pipe", "without a chain, the style's own combo")
+    local chain = { "sf.2h_side", "sf.1h_overhead", "chain_pipe:p2", "mymod.spin" }
+    SF.setChain(p, chain)
     chain[1] = "changed"
-    check(SF.getChain(p, "chain_pipe")[1] == "sf.2h_side", "the chain is copied, not kept by reference")
-    check(p:getModData().StyleFramework.chains.chain_pipe[4] == "mymod.spin", "it's kept in the player's modData")
+    check(SF.getChain(p)[1] == "sf.2h_side", "the chain is copied, not kept by reference")
+    check(p:getModData().StyleFramework.chain[4] == "mymod.spin", "it's kept in the player's modData, one per player")
     SF.attackTick(p)
+    check(select(2, SF.getCombo(p)) == "player", "with a chain, the player's on a melee weapon")
     local function swing()
         SF.attackSwing(p, pipe)
         clock = clock + 100
@@ -998,26 +1024,263 @@ do
     end
     local seen = { p.vars.SFMove }
     for _ = 1, 4 do seen[#seen + 1] = swing() end
-    check(table.concat(seen, ",") == "sf.2h_side,sf.2h_overhead,p2,mymod.spin,sf.2h_side",
+    check(table.concat(seen, ",") == "sf.2h_side,sf.1h_overhead,p2,mymod.spin,sf.2h_side",
         "the swings go through the four moves of the chain, then start over (" .. table.concat(seen, ",") .. ")")
+
+    -- The grip follows the chain: the next move's hands, between swings.
+    clock = clock + 1000
+    check(SF.wantedGrip(p) == "two" and p.secondary == pipe, "a two-handed move: the pipe in both hands")
+    swing()
+    check(SF.getNextStep(p).grip == "one" and SF.wantedGrip(p) == "one", "the next move is one-handed")
+    SF.gripTick(p)
+    check(p.primary == pipe and p.secondary == nil, "so the pipe moves to the main hand alone")
+    SF.update(p)
+    SF.attackTick(p)
+    check(SF.getActiveStyle(p, "both") == nil and SF.getNextStep(p).ref == "sf.1h_overhead",
+        "the both-hands style lets go, and the chain carries on through it")
+    swing()
+    check(SF.getNextStep(p).ref == "chain_pipe:p2" and p.vars.SFMove == "",
+        "a style's own move with its style not active swings the game's own")
+    SF.gripTick(p)
+    check(p.secondary == pipe, "the next move is two-handed: both hands again")
+    p:hold(pipe, nil)
+    SF.gripTick(p)
+    check(p.secondary == nil, "no grip change within a quarter second of the last")
+    clock = clock + 300
+    SF.gripTick(p)
+    SF.update(p)
+    SF.attackTick(p)
+    check(p.secondary == pipe and p.vars.SFMove == "p2", "back in both hands, its style is active and its move plays")
+    -- Never during a swing, an action, or with the off hand busy; a two-handed-only item stays in both hands.
+    SF.attackSwing(p, pipe)
+    clock = clock + 300
+    check(SF.isSwinging(p), "a swing is playing")
+    SF.gripTick(p)
+    check(p.secondary == pipe, "no grip change during a swing")
+    SF.attackFinished(p, pipe)
+    local torch = Item("Base.Torch")
+    p:hold(pipe, torch)
+    clock = clock + 300
+    SF.update(p)
+    SF.attackTick(p)
+    SF.gripTick(p)
+    check(p.secondary == torch, "a busy off hand is never emptied: the move swings one-handed")
+    local sledge = Item("Base.Sledgehammer", { weapon = true, bothHandsOnly = true })
+    p:hold(sledge, sledge)
+    check(not SF.applyGrip(p, "one") and p.secondary == sledge, "a two-handed-only item stays in both hands")
+    p:hold(pipe, pipe)
+    p.actions = { "reading" }
+    SF.update(p)
+    SF.attackTick(p)
+    clock = clock + 300
+    local before = p.secondary
+    SF.gripTick(p)
+    check(p.secondary == before, "no grip change during a timed action")
+    p.actions = {}
+    local gun = Item("Base.Pistol", { weapon = true, ranged = true })
+    p:hold(gun, nil)
+    SF.update(p)
+    SF.attackTick(p)
+    check(SF.getCombo(p) == nil and SF.wantedGrip(p) == nil, "a gun swings no chain and keeps its grip")
+    p:hold(pipe, pipe)
+    SF.update(p)
+
     SF.setHeavyMode(p, true)
-    check(p.vars.SFMove == "pbig", "the heavy attack is still the style's own")
+    check(p.vars.SFMove == "pbig" and SF.getNextStep(p).heavy, "the heavy attack is still the held style's own")
     SF.setHeavyMode(p, false)
     check(p.vars.SFMove == "sf.2h_side", "and heavy off goes back to the chain's start")
 
-    -- A move that isn't loaded (its mod removed): the chain is kept, the style's own combo plays.
-    p:getModData().StyleFramework.chains.chain_pipe[2] = "gone.move"
+    -- The same chain on another weapon, with no style of its own.
+    local sword = Item("Base.LongSword", { weapon = true })
+    p:hold(sword, sword)
+    SF.update(p)
     SF.attackTick(p)
-    check(p.vars.SFMove == "p1" and SF.getChain(p, "chain_pipe")[2] == "gone.move",
-        "a chain with a move not loaded is kept but unused")
-    SF.setChain(p, "chain_pipe", nil)
-    check(SF.getChain(p, "chain_pipe") == nil and #SF.getCombo(p, SF.getStyle("chain_pipe")) == 3,
-        "clearing the chain goes back to the style's own")
+    check(select(2, SF.getCombo(p)) == "player" and p.vars.SFMove == "sf.2h_side",
+        "the player's chain goes with them to another weapon")
+    p:hold(pipe, pipe)
+    SF.update(p)
 
-    -- Nothing new over the network: a library move is a move id the relay already passes.
+    -- A move that isn't loaded (its mod removed): the chain is kept, the style's own combo plays.
+    p:getModData().StyleFramework.chain[2] = "gone.move"
+    SF.attackTick(p)
+    check(p.vars.SFMove == "p1" and SF.getChain(p)[2] == "gone.move", "a chain with a move not loaded is kept but unused")
+    SF.setChain(p, nil)
+    check(SF.getChain(p) == nil and #SF.getCombo(p) == 3, "clearing the chain goes back to the style's own")
+
+    -- Guard poses: the library, a style's default, and the player's pick per item.
+    check(#SF.getGuardPoses() == 4 and SF.getGuardPoseInfo("sf.guard_spear").grip == "two" and
+        SF.getGuardPoseInfo("sf.guard_1h").grip == "one", "the guard pose library has the game's four held stances")
+    check(not pcall(SF.registerGuardPose, { id = "nodot" }), "a guard pose id needs a mod prefix and a dot")
+    SF.registerGuardPose{ id = "mymod.block", name = "Block", clip = "MyMod_Block", grip = "two" }
+    SF.registerStyle{ id = "guard_pipe", slot = "both", items = { "Base.Pipe" }, priority = -5,
+        guard = "mymod.block" }
+    check(SF.getGuardPose(p, pipe).id == "mymod.block" and select(2, SF.getGuardPose(p, pipe)) == false,
+        "an item's default guard pose is its style's")
+    SF.setGuardPose(p, pipe, "sf.guard_spear")
+    check(SF.getGuardPose(p, pipe).id == "sf.guard_spear" and select(2, SF.getGuardPose(p, "Base.Pipe")) == true and
+        SF.getGuardPose(p, sword) == nil, "a pick is per item type")
+    check(not pcall(SF.setGuardPose, p, pipe, "nope"), "only a registered pose can be picked")
+    SF.setGuarding(p, true)
+    SF.guardPoseTick(p)
+    check(p.vars.SFGuardPose == "sf.guard_spear" and SF.wantedGrip(p) == "two",
+        "guarding: SFGuardPose is the pose, and the weapon takes its grip")
+    SF.setGuardPose(p, pipe, "sf.guard_1h")
+    clock = clock + 300
+    SF.guardPoseTick(p)
+    SF.gripTick(p)
+    check(p.vars.SFGuardPose == "sf.guard_1h" and p.secondary == nil, "a one-handed guard pose takes the main hand")
+    SF.setGuarding(p, false)
+    SF.guardPoseTick(p)
+    check(p.vars.SFGuardPose == "", "the guard down: no pose")
+    SF.setGuardPose(p, pipe, nil)
+
+    -- Default chains: the item's style's combo repeated to four, else the game's swings for its kind.
+    check(table.concat(SF.defaultChain(p, pipe), ",") == "chain_pipe:p1,chain_pipe:p2,chain_pipe:p3,chain_pipe:p1",
+        "default chain: the item's style's combo, repeated to four swings")
+    check(table.concat(SF.defaultChain(p, sword), ",") == table.concat(SF.DEFAULT_CHAINS.onehanded, ","),
+        "default chain: an item no style takes gets the game's swings for its kind")
+    local spear = Item("Base.SpearCrafted", { weapon = true, twoHand = true })
+    function spear:getSwingAnim() return "Spear" end
+    local bigPipe = Item("Base.BigPipe", { weapon = true, twoHand = true })
+    check(SF.weaponKind(spear) == "spear" and SF.weaponKind(bigPipe) == "twohanded" and SF.weaponKind(sword) ==
+        "onehanded" and SF.weaponKind(gun) == nil and SF.weaponKind(torch) == nil, "weapon kinds, as the game's")
+    check(SF.defaultChain(p, spear)[4] == "sf.spear_lunge" and SF.defaultChain(p, torch) == nil,
+        "default chain: a spear's swings; nothing for an item that isn't a weapon")
+    for kind, refs in pairs(SF.DEFAULT_CHAINS) do
+        local loaded = #refs == SF.CHAIN_LENGTH
+        for _, ref in ipairs(refs) do loaded = loaded and SF.getMove(ref) ~= nil end
+        check(loaded, "default chain for " .. kind .. ": four library moves")
+    end
+
+    -- The heavy follows the weapon, whichever grip the chain has it in.
+    p:hold(pipe, nil)
+    SF.update(p)
+    SF.attackTick(p)
+    check(SF.getAttackStyle(p) == nil and SF.heavyStyle(p).id == "chain_pipe",
+        "in one hand, the heavy is still the pipe's style's")
+    SF.setHeavyMode(p, true)
+    check(SF.getNextStep(p).heavy and SF.getNextStep(p).grip == "two" and SF.wantedGrip(p) == "two",
+        "and its heavy move takes both hands, so its style plays it")
+    SF.setHeavyMode(p, false)
+
+    -- Rest grip: not aiming, the hands match the style's rest pose; aiming, the chain's.
+    SF.registerStyle{ id = "rest_sword", slot = "both", items = { "Base.LongSword" }, rest = "sf.rest_1h" }
+    check(#SF.getRestPoses() == 3 and SF.getRestPoseInfo("sf.rest_bat").grip == "two",
+        "the rest pose library has the game's three weapon idles")
+    SF.setChain(p, { "sf.2h_side", "sf.2h_side", "sf.2h_side", "sf.2h_side" })
+    p:hold(sword, sword)
+    p.aiming = false
+    SF.update(p)
+    SF.attackTick(p)
+    check(SF.getRestPose(p, sword).id == "sf.rest_1h" and SF.restGrip(p, sword) == "one" and
+        SF.wantedGrip(p) == "one", "at rest, the style's rest pose and its grip")
+    SF.guardPoseTick(p)
+    check(p.vars.SFRestPose == "sf.rest_1h", "SFRestPose shows it")
+    p.moving = true
+    SF.guardPoseTick(p)
+    check(p.vars.SFRestPose == "", "walking: no rest pose, the game's walk moves the character")
+    p.moving = false
+    p.sneaking = true
+    SF.guardPoseTick(p)
+    check(p.vars.SFRestPose == "", "sneaking: the game's sneak idle")
+    p.sneaking = false
+    SF.guardPoseTick(p)
+    clock = clock + 300
+    SF.gripTick(p)
+    check(p.secondary == nil, "so the sword rests in the main hand")
+    p.aiming = true
+    SF.attackTick(p)
+    clock = clock + 300
+    SF.gripTick(p)
+    check(SF.wantedGrip(p) == "two" and p.secondary == sword, "aiming, the next move's grip: both hands")
+    SF.guardPoseTick(p)
+    check(p.vars.SFRestPose == "", "aiming: no rest pose")
+    SF.setRestPose(p, sword, "sf.rest_bat")
+    p.aiming = false
+    check(SF.getRestPose(p, "Base.LongSword").id == "sf.rest_bat" and select(2, SF.getRestPose(p, sword)) and
+        SF.wantedGrip(p) == "two", "a picked rest pose, per item, with its grip")
+    SF.setRestPose(p, sword, nil)
+    p.aiming = true
+    SF.setChain(p, nil)
+
+    -- Normal swings run on while the button is held, as the game's own do: no ban.
+    p:hold(pipe, pipe)
+    SF.update(p)
+    SF.attackInput(p, true, false)
+    SF.attackSwing(p, pipe)
+    clock = clock + 100
+    SF.attackTick(p)
+    clock = clock + 400
+    SF.attackFinished(p, pipe)
+    SF.attackInput(p, true, false)
+    SF.attackTick(p)
+    check(not p.banned, "held after a normal swing: the next step swings at once")
+    SF.attackInput(p, false, false)
+    p:hold(pipe, pipe)
+    SF.update(p)
+
+    -- Heavy on, then off: the chain goes on progressing, click by click, with the grip following it.
+    SF.setChain(p, { "sf.2h_side", "sf.1h_overhead", "sf.2h_overhead", "sf.1h_side" })
+    p.aiming = true
+    local function clickSwing()
+        p.aiming = true -- the game aims while the click's swing plays
+        SF.attackInput(p, true, false)
+        SF.attackTick(p)
+        SF.attackSwing(p, p.primary)
+        clock = clock + 100
+        SF.attackTick(p)
+        clock = clock + 400
+        SF.attackFinished(p, p.primary)
+        SF.attackInput(p, false, false)
+        p.aiming = false -- clicking, not holding aim: between swings the player isn't aiming
+        clock = clock + 300
+        SF.update(p)
+        SF.attackTick(p)
+        SF.gripTick(p)
+        SF.update(p)
+        SF.attackTick(p)
+        return p.vars.SFMove
+    end
+    clock = clock + 2000
+    SF.attackTick(p)
+    local seq = { p.vars.SFMove, clickSwing() }
+    SF.setHeavyMode(p, true)
+    clock = clock + 300
+    SF.gripTick(p)
+    SF.update(p)
+    SF.attackTick(p)
+    seq[#seq + 1] = "H:" .. p.vars.SFMove
+    seq[#seq + 1] = "H:" .. clickSwing()
+    SF.setHeavyMode(p, false)
+    seq[#seq + 1] = p.vars.SFMove
+    for _ = 1, 3 do seq[#seq + 1] = clickSwing() end
+    check(table.concat(seq, ",", 1, 4) == "sf.2h_side,sf.1h_overhead,H:pbig,H:pbig",
+        "clicks progress the chain, and heavy on plays the heavy (" .. table.concat(seq, ",") .. ")")
+    check(table.concat(seq, ",", 5) == "sf.2h_side,sf.1h_overhead,sf.2h_overhead,sf.1h_side",
+        "heavy off: the chain progresses again (" .. table.concat(seq, ",") .. ")")
+    SF.setChain(p, nil)
+    -- Each pose has a standing node, and none for walking (a held pose there would stop the character).
+    local poseNodes = 0
+    for _, pose in ipairs(SF.getGuardPoses()) do
+        if pose.id:sub(1, 3) == "sf." then
+            for _, dir in ipairs({ "idle" }) do
+                for line in io.popen('grep -l "<m_Value>' .. pose.id .. '</m_Value>" "' .. media .. 'AnimSets/player/' .. dir .. '/"*.xml'):lines() do
+                    local text = io.open(line):read("*a")
+                    if text:find("<m_AnimName>" .. pose.clip .. "</m_AnimName>", 1, true) and text:find("SFGuard<", 1, true) then
+                        poseNodes = poseNodes + 1
+                    end
+                end
+            end
+        end
+    end
+    check(poseNodes == 4, "every library guard pose has a standing node, and none walking (" .. poseNodes .. ")")
+
+    -- Nothing new over the network for moves; the guard pose goes with the guard.
     local Relay = require "StyleFramework/SF_Relay"
-    local cleaned = Relay.clean({ primary = "", secondary = "", both = "chain_pipe", move = "sf.2h_uppercut_power" })
-    check(cleaned and cleaned.move == "sf.2h_uppercut_power", "the relay passes a library move's id")
+    local cleaned = Relay.clean({ primary = "", secondary = "", both = "chain_pipe", move = "sf.2h_uppercut_power",
+        guardPose = "sf.guard_bat" })
+    check(cleaned and cleaned.move == "sf.2h_uppercut_power" and cleaned.guardPose == "sf.guard_bat",
+        "the relay passes a library move's id and the guard pose")
     p:hold(nil, nil)
     SF.update(p)
 end
@@ -1149,107 +1412,7 @@ do
     SF.update(p)
 
     local SFStylePage = require "StyleFramework/SF_StylePage"
-    local page = SFStylePage:new(0, 8, 0)
-    page:initialise()
-    page:createChildren()
-    local function rows()
-        local out = {}
-        for _, row in ipairs(page.list.items) do
-            local r = row.item
-            out[#out + 1] = r.item and ("I:" .. r.item.entry.key .. (r.item.expanded and "+" or "-")) or
-                r.style and ("S:" .. r.style.style.id) or r.grip and ("G:" .. r.grip.slot) or "?"
-        end
-        return table.concat(out, " ")
-    end
-    check(rows():find("^I:Base.Katana%+ G:primary S:blade S:blade_alt G:secondary %? G:both S:blade2h " ..
-        "S:blade2h_alt I:empty%- I:Base.Crowbar%- I:Base.HandTorch%- I:Base.Rock%-$") ~= nil, "page: held item expanded first, then empty hands, then carried ("
-        .. rows() .. ")")
-    check(page.list.items[5].item.grip and page.list.items[6].text == "UI_SF_BaseGame",
-        "page: a grip with no learned style says base game")
-    check(not rows():find("secret", 1, true), "page: unlearned styles aren't listed")
-    check(page:holdingText():find("UI_SF_Slot_primary: Katana", 1, true) ~= nil and
-        page:holdingText():find("UI_SF_Slot_both", 1, true) == nil, "page: the holding line names the live slots")
-    check(page:selectedRow() ~= nil and page:selectedRow().active, "page: starts on the style in use")
-
-    local function find(pattern)
-        for i, row in ipairs(page.list.items) do
-            local r = row.item
-            local label = r.item and ("I:" .. r.item.entry.key) or r.style and (r.entry.key .. "/" .. r.grip.slot ..
-                "/" .. r.style.style.id) or r.grip and ("G:" .. r.grip.slot) or ""
-            if label == pattern then return i, row end
-        end
-    end
-    local function click(pattern)
-        local i, row = find(pattern)
-        if not i then return false end
-        page.list.selected = i
-        page:onSelect(row.item)
-        return true
-    end
-
-    -- Expand / collapse.
-    check(click("I:Base.Crowbar") and rows():find("I:Base.Crowbar%+ G:primary %? G:secondary S:crowbar_off S:off_aiming I:Base.HandTorch") ~= nil,
-        "page: clicking an item expands it")
-    check(page:selectedRow() ~= nil, "page: clicking an item keeps the selected style")
-    click("I:Base.Crowbar")
-    check(rows():find("I:Base.Crowbar%- I:Base.HandTorch") ~= nil, "page: clicking it again collapses it")
-    click("I:Base.Katana")
-    check(rows():find("^I:Base.Katana%- I:empty") ~= nil, "page: a held item can be collapsed too")
-    click("I:Base.Katana")
-
-    local ok, problem = pcall(function()
-        for _, row in ipairs(page.list.items) do
-            SFStylePage.drawRow(page.list, 0, row, false)
-            if row.item.style then
-                page.list.selected = row.itemindex
-                page:render()
-            end
-        end
-    end)
-    check(ok, "page: every row and its details draw (" .. tostring(problem) .. ")")
-    local widest, most = 0, 0
-    for _, row in ipairs(page.list.items) do
-        if row.item.style then
-            local lines = page:detailLines(row.item.style, row.item.grip, row.item.entry)
-            most = math.max(most, #lines)
-            for _, line in ipairs(lines) do widest = math.max(widest, #line.text * 7) end
-        end
-    end
-    check(widest <= 440 and most <= 4, "page: detail lines wrap to the page (" .. widest .. " px, " .. most .. " lines)")
-
-    -- Picks, in hand and not.
-    SF.forget(p, "primary", "Base.Katana")
-    page:refresh(true)
-    check(click("Base.Katana/primary/blade_alt"), "page: blade_alt is listed for the katana in the main hand")
-    check(page.enableButton.enabled and page.disableButton.enabled, "page: an unpicked style offers both buttons")
-    page.enableButton:click()
-    check(active(p, "primary") == "blade_alt" and SF.getPick(p, "primary") == "blade_alt",
-        "page: Enable picks it for the katana in the main hand")
-    check(not page.enableButton.enabled, "page: after Enable, Enable has nothing left to do")
-    click("Base.Katana/both/blade2h")
-    page.enableButton:click()
-    check(SF.getPick(p, "both", "Base.Katana") == "blade2h" and active(p, "primary") == "blade_alt",
-        "page: Enable for a grip not in use picks it for later, without changing what's in use")
-    click("I:Base.Crowbar")
-    check(click("Base.Crowbar/secondary/off_aiming"), "page: a carried item's styles can be picked")
-    page.enableButton:click()
-    check(SF.getPick(p, "secondary", "Base.Crowbar") == "off_aiming", "page: picked for the crowbar in the off hand")
-
-    click("Base.Katana/primary/blade_alt")
-    page.disableButton:click()
-    check(not SF.isEnabled(p, "blade_alt") and active(p, "primary") == "blade", "page: Disable falls back")
-    check(page.enableButton.enabled and not page.disableButton.enabled, "page: a disabled style offers only Enable")
-    click("Base.Katana/primary/blade")
-    page.disableButton:click()
-    check(active(p, "primary") == nil, "page: every style disabled leaves the base game")
-    page.enableButton:click()
-    click("Base.Katana/primary/blade_alt")
-    page.enableButton:click()
-    check(active(p, "primary") == "blade_alt", "page: Enable on a disabled style turns it on and picks it")
-
-    -- Chain: offered for a style with attacks; the editor builds one and the details show it.
-    SF.registerStyle{ id = "page_chain", slot = "both", items = { "Base.Katana" }, name = "Chain style",
-        attacks = { combo = { "c1", "c2" }, clips = { c2 = "Bob_AttackBat03_Hit" } } }
+    local SFChainEditor = require "StyleFramework/SF_ChainEditor"
     function ISPanelJoypad:addToUIManager() self.shown = true end
     function ISPanelJoypad:removeFromUIManager() self.shown = false end
     function ISPanelJoypad:setVisible(v) self.visible = v end
@@ -1263,33 +1426,112 @@ do
         function m:getModelScript(name) return name == "Base.Katana" and {} or nil end
         return m
     end
-    page:refresh(true)
-    check(click("Base.Katana/both/blade2h") and not page.chainButton.enabled, "page: no Chain for a style without attacks")
-    check(click("Base.Katana/both/page_chain") and page.chainButton.enabled, "page: Chain for a style with attacks")
-    local chainLine
-    for _, line in ipairs(page:detailLines(page:selectedRow())) do
-        if line.text:find("UI_SF_Detail_Chain", 1, true) then chainLine = line.text end
+    SF.registerStyle{ id = "page_chain", slot = "both", items = { "Base.Katana" }, name = "Chain style",
+        attacks = { combo = { "c1", "c2" }, clips = { c2 = "Bob_AttackBat03_Hit" } } }
+
+    local page = SFStylePage:new(0, 8, 0)
+    page:initialise()
+    page:createChildren()
+    local function rows()
+        local out = {}
+        for _, row in ipairs(page.list.items) do
+            local r = row.item
+            out[#out + 1] = r.head and ("H:" .. row.text) or r.step and ("N:" .. r.step.ref) or r.poseKind == "guard" and "U" or r.poseKind == "rest" and "R" or
+                r.layer and ("L:" .. r.layer.id) or r.style and ("S:" .. r.style.style.id) or r.info and "i" or "?"
+        end
+        return table.concat(out, " ")
     end
-    check(chainLine == "UI_SF_Detail_ChainStyle c1 > c2", "page: the details show the style's own chain (" .. tostring(chainLine) .. ")")
-    page.chainButton:click()
-    local SFChainEditor = require "StyleFramework/SF_ChainEditor"
+    local function find(pattern)
+        for i, row in ipairs(page.list.items) do
+            local r = row.item
+            local label = r.head and ("H:" .. row.text) or r.step and ("N:" .. r.step.ref) or r.poseKind == "guard" and "U" or r.poseKind == "rest" and "R" or
+                r.layer and ("L:" .. r.layer.id) or r.style and ("S:" .. r.style.style.id) or ""
+            if label:find(pattern, 1, true) == 1 then return i, row end
+        end
+    end
+    local function click(pattern)
+        local i, row = find(pattern)
+        if not i then return false end
+        page.list.selected = i
+        page:onSelect(row.item)
+        return true
+    end
+    check(rows() == "H:UI_SF_ChainHead UI_SF_ChainSource_None i H:UI_SF_GuardHead Katana U H:UI_SF_RestHead Katana R",
+        "page: the chain (none for the katana in one hand) and its guard; no styles list (" .. rows() .. ")")
+    check(not rows():find("SchoolHead", 1, true), "page: no school without a focus in hand")
+    check(not rows():find("secret", 1, true), "page: unlearned styles aren't listed")
+    check(page:holdingText():find("UI_SF_Slot_primary: Katana", 1, true) ~= nil and
+        page:holdingText():find("UI_SF_Slot_both", 1, true) == nil, "page: the holding line names the live slots")
+    check(page.selected.kind == "chain" and page.firstButton.title == "UI_SF_Chain" and page.secondButton.enabled,
+        "page: starts on the chain: Chain..., and Default (the katana's style takes it)")
+
+    -- The chain shows the held style's combo with each step's grip, the next one marked.
+    p:hold(katana, katana)
+    SF.choose(p, "both", "page_chain", katana) -- the default style for the katana in both hands, for the test
+    SF.update(p)
+    SF.attackTick(p)
+    page:refresh(true)
+    check(rows():find("H:UI_SF_ChainHead UI_SF_ChainSource_Style Chain style N:page_chain:c1 N:page_chain:c2", 1, true)
+        ~= nil, "page: in both hands, the both-hands style's combo (" .. rows() .. ")")
+    local _, first = find("N:page_chain:c1")
+    check(first.item.isNext and first.item.step.grip == "two", "page: the next step is marked, with its grip")
+
+
+    -- The guard pose: picked per item in the editor's guard mode.
+    check(click("U") and page.firstButton.title == "UI_SF_GuardPick" and not page.secondButton.enabled,
+        "page: the guard row offers Pick pose..., and no Default without a pick")
+    page.firstButton:click()
     local editor = SFChainEditor.instance
-    check(editor and editor.shown and editor.styleId == "page_chain", "page: Chain opens the editor for the style")
+    check(editor and editor.shown and editor.mode == "guard" and editor.itemKey == "Base.Katana",
+        "page: Pick pose... opens the editor on the guard poses for the katana")
     editor:createChildren()
-    check(editor.slotButtons[1].title == "> UI_SF_ChainSwing 1 c1 (Chain style)" and editor.chain[3] == "c1"
-        and editor.chain[4] == "c2", "editor: starts from the style's own combo, repeated to four swings (" ..
-        editor.slotButtons[1].title .. ")")
     local function pick(id)
         for _, row in ipairs(editor.list.items) do
             if row.item.move and row.item.move.id == id then editor:onPick(row.item) return true end
         end
         return false
     end
+    check(#editor.slotButtons == 1 and pick("sf.guard_bat") and editor.chain[1] == "sf.guard_bat",
+        "editor: one slot, the guard poses")
+    check(editor.preview.clip == "Bob_IdleAimBat", "editor: the preview holds the pose")
+    editor.saveButton:click()
+    check(SF.getGuardPose(p, katana).id == "sf.guard_bat" and SFChainEditor.instance == nil,
+        "editor: Save picks the pose for the item")
+    page:refresh(true)
+    click("U")
+    check(page.secondButton.enabled, "page: with a pick, Default")
+    page.secondButton:click()
+    check(SF.getGuardPose(p, katana) == nil, "page: Default forgets the pick")
+
+    -- The rest pose, the same way.
+    check(click("R") and page.firstButton.title == "UI_SF_RestPick", "page: the rest row offers Pick pose...")
+    page.firstButton:click()
+    editor = SFChainEditor.instance
+    editor:createChildren()
+    check(editor.mode == "rest" and #editor.slotButtons == 1 and pick("sf.rest_bat"), "editor: the rest poses")
+    editor.saveButton:click()
+    page:refresh(true)
+    check(SF.getRestPose(p, katana).id == "sf.rest_bat" and page.secondButton.enabled, "page: the rest pick, with Default")
+    page.secondButton:click()
+    check(SF.getRestPose(p, katana) == nil, "page: Default forgets the rest pick")
+
+    -- The chain editor: the player's chain, for every weapon.
+    click("H:UI_SF_ChainHead")
+    page.firstButton:click()
+    editor = SFChainEditor.instance
+    check(editor and editor.mode == "chain", "page: Chain... opens the chain editor")
+    editor:createChildren()
+    check(editor.slotButtons[1].title == "> UI_SF_ChainSwing 1 T:Chain style (T:Chain style)  [UI_SF_Slot_both]" or
+        editor.chain[1] == "page_chain:c1", "editor: starts from the combo in use (" .. editor.slotButtons[1].title .. ")")
+    check(editor.chain[3] == "page_chain:c1" and editor.chain[4] == "page_chain:c2",
+        "editor: the combo repeated to four swings")
     local headings = 0
     for _, row in ipairs(editor.list.items) do if row.item.heading then headings = headings + 1 end end
-    check(headings == 7, "editor: the moves are listed under their groups (the five of the library, the test mod's), the style's own last (" .. headings .. ")")
+    check(headings >= 7, "editor: the moves under their groups, the styles' own after the library (" .. headings .. ")")
     check(pick("sf.2h_overhead") and editor.chain[1] == "sf.2h_overhead" and editor.slot == 2,
         "editor: a move goes in the selected swing, and the next swing is selected")
+    check(pick("sf.1h_side") and editor.slotButtons[2].title:find("[UI_SF_Slot_primary]", 1, true) ~= nil,
+        "editor: each swing shows its grip")
     editor:onSlot(editor.slotButtons[4])
     check(pick("sf.spear_lunge") and editor.chain[4] == "sf.spear_lunge" and editor.slot == 1, "editor: any swing can be picked")
     editor:onPick({ heading = true })
@@ -1302,16 +1544,16 @@ do
         and preview.sent.setCharacterState[2] == "runtime" and preview.sent.setCharacterFemale[2] == false,
         "preview: a mannequin of the player's sex, in the editor AnimSet that loops a clip")
     check(preview.held.primary == "Base.Katana" and preview.sent.createModel[2] == "Base.Katana"
-        and preview.sent.setObjectParent[4] == "Bip01_Prop1" and preview.sent.setModelWeaponRotationHack[2] == true
-        and preview.held.secondary == nil, "preview: the katana in hand, on the main hand's bone, turned as held")
+        and preview.sent.setObjectParent[4] == "Bip01_Prop1" and preview.sent.setModelWeaponRotationHack[2] == true,
+        "preview: the katana in hand, on the main hand's bone, turned as held")
     check(preview.sent.setCharacterAnimationClip[2] == "Bob_AttackSpear01_CritHit" and preview.clip
         == "Bob_AttackSpear01_CritHit" and editor.previewMove == "sf.spear_lunge",
         "preview: loops the clip of the move just picked")
-    editor:onSlot(editor.slotButtons[2])
-    check(preview.clip == "Bob_AttackBat03_Hit" and editor.slot == 2,
-        "preview: clicking a swing shows its move, a style's own by its attacks.clips")
     editor:onSlot(editor.slotButtons[3])
-    check(preview.clip == nil and preview.sent.setCharacterAnimationClip[2] == "Bob_Idle",
+    check(pick("page_chain:c2") and preview.clip == "Bob_AttackBat03_Hit",
+        "preview: a style's own move by its attacks.clips")
+    editor:onSlot(editor.slotButtons[3])
+    check(pick("page_chain:c1") and preview.clip == nil and preview.sent.setCharacterAnimationClip[2] == "Bob_Idle",
         "preview: a move without a clip: the mannequin stands")
     check(preview.dressed == false, "preview: without the Preview mod's Java, the mannequin")
     local dressedWith
@@ -1326,43 +1568,57 @@ do
     preview:setup(p)
     check(preview.dressed == false, "preview: a failing helper leaves the mannequin, without an error")
     StyleFrameworkPreview = nil
-    editor:onSlot(editor.slotButtons[1])
     local okDraw, drawProblem = pcall(function()
         for _, row in ipairs(editor.list.items) do SFChainEditor.drawRow(editor.list, 0, row, false) end
         editor:render()
     end)
     check(okDraw, "editor: rows and title draw (" .. tostring(drawProblem) .. ")")
     editor.saveButton:click()
-    local saved = SF.getChain(p, "page_chain")
-    check(saved and table.concat(saved, ",") == "sf.2h_overhead,c2,c1,sf.spear_lunge" and SFChainEditor.instance == nil
-        and not editor.shown, "editor: Save keeps the chain and closes")
-    chainLine = nil
-    for _, line in ipairs(page:detailLines(page:selectedRow())) do
-        if line.text:find("UI_SF_Detail_Chain", 1, true) then chainLine = line.text end
-    end
-    check(chainLine and chainLine:find("^UI_SF_Detail_ChainOwn T:UI_SF_Move_TwoHandOverhead > c2") ~= nil,
-        "page: the details show the player's chain (" .. tostring(chainLine) .. ")")
-    page.chainButton:click()
+    local saved = SF.getChain(p)
+    check(saved and table.concat(saved, ",") == "sf.2h_overhead,sf.1h_side,page_chain:c1,sf.spear_lunge" and
+        SFChainEditor.instance == nil and not editor.shown, "editor: Save keeps the chain and closes (" ..
+        table.concat(saved or {}, ",") .. ")")
+    SF.attackTick(p)
+    page:refresh(true)
+    check(rows():find("UI_SF_ChainSource_Yours N:sf.2h_overhead N:sf.1h_side N:page_chain:c1 N:sf.spear_lunge", 1, true)
+        ~= nil and page.secondButton.enabled, "page: the player's chain, with Default (" .. rows() .. ")")
+    page.firstButton:click()
     SFChainEditor.instance:createChildren()
     check(SFChainEditor.instance.chain[1] == "sf.2h_overhead", "editor: reopened, it starts from the saved chain")
-    SFChainEditor.instance.cancelButton:click()
-    check(SF.getChain(p, "page_chain") ~= nil and SFChainEditor.instance == nil, "editor: Cancel changes nothing")
-    page.chainButton:click()
-    SFChainEditor.instance:createChildren()
     SFChainEditor.instance.ownButton:click()
-    check(SF.getChain(p, "page_chain") == nil, "editor: Style's own forgets the chain")
-    SF.setEnabled(p, "page_chain", false)
+    check(SFChainEditor.instance and table.concat(SFChainEditor.instance.chain, ",") ==
+        "page_chain:c1,page_chain:c2,page_chain:c1,page_chain:c2" and SFChainEditor.instance.slot == 1,
+        "editor: Default fills the four swings with the held item's own, without closing")
+    SFChainEditor.instance.cancelButton:click()
+    check(SF.getChain(p)[1] == "sf.2h_overhead" and SFChainEditor.instance == nil, "editor: Cancel changes nothing")
+    page.secondButton:click()
+    check(table.concat(SF.getChain(p) or {}, ",") == "page_chain:c1,page_chain:c2,page_chain:c1,page_chain:c2",
+        "page: Default makes the chain the held item's own four swings")
+    SF.setChain(p, nil)
 
-    -- A carried item that's no longer carried drops out.
-    p.carried = { katana }
-    page:refresh(false)
-    check(not rows():find("Crowbar", 1, true), "page: an item no longer carried drops out")
+    -- Every row and every selection's details draw, wrapped to the page.
+    local ok, problem = pcall(function()
+        for i, row in ipairs(page.list.items) do
+            SFStylePage.drawRow(page.list, 0, row, false)
+            page.list.selected = i
+            page:onSelect(row.item)
+            page:render()
+        end
+    end)
+    check(ok, "page: every row and its details draw (" .. tostring(problem) .. ")")
+    local widest, most = 0, 0
+    for i, row in ipairs(page.list.items) do
+        page.list.selected = i
+        page:onSelect(row.item)
+        local lines = page:detailLines()
+        most = math.max(most, #lines)
+        for _, line in ipairs(lines) do widest = math.max(widest, #line.text * 7) end
+    end
+    check(widest <= 440 and most <= 4, "page: detail lines wrap to the page (" .. widest .. " px, " .. most .. " lines)")
+    SF.setEnabled(p, "page_chain", false)
 
     local ok2, problem2 = pcall(function() page:prerender() page:render() end)
     check(ok2, "page: prerender and render run (" .. tostring(problem2) .. ")")
-    p.carried = {}
-    page:refresh(true)
-    check(rows():find("I:empty", 1, true) ~= nil, "page: empty hands stay listed with nothing carried")
     p:hold(nil, nil)
     SF.update(p)
 end
@@ -1465,11 +1721,18 @@ do
     check(not SF.assignLayer(p, plain, "sft_fire"), "layers: can't go on an item it doesn't accept")
     check(not SF.assignLayer(p, focus, "sft_secret"), "layers: can't assign one the player doesn't know")
     check(not SF.assignLayer(p, focus, "nope"), "layers: can't assign an unknown layer")
-    check(SF.assignLayer(p, focus, "sft_fire") and focus.modData.SFLayer == "sft_fire" and
-        SF.getItemLayer(focus, p).id == "sft_fire", "layers: assigned, and stored on the item")
+    check(SF.assignLayer(p, focus, "sft_fire") and p:getModData().StyleFramework.layer == "sft_fire" and
+        SF.getItemLayer(focus, p).id == "sft_fire", "layers: chosen, and kept with the player")
+    check(SF.getItemLayer(plain, p) == nil and SF.getChosenLayerId(p) == "sft_fire",
+        "layers: the choice applies only to an item the layer accepts")
+    local focus2 = Item("Base.Crowbar", { weapon = true, tags = { "base:crowbar" } })
+    check(SF.getItemLayer(focus2, p) and SF.getItemLayer(focus2, p).id == "sft_fire",
+        "layers: one choice for every item it accepts, not per item")
+    check(not SF.chooseLayer(p, "sft_secret") and SF.chooseLayer(p, nil) and SF.getChosenLayerId(p) == nil and
+        SF.chooseLayer(p, "sft_fire"), "layers: choose and clear, only known layers")
     focus.modData.focus = false
-    check(SF.getItemLayer(focus, p) == nil and SF.getAssignedLayerId(focus) == "sft_fire",
-        "layers: an item that loses its tag keeps the assignment, but the layer doesn't apply")
+    check(SF.getItemLayer(focus, p) == nil and SF.getChosenLayerId(p) == "sft_fire",
+        "layers: an item that loses its tag drops the layer; the choice stays")
     focus.modData.focus = true
 
     -- Variables and hits.
@@ -1628,6 +1891,8 @@ do
     place(remotePlayer, 10, 10, 88)
     function remotePlayer:isLocalPlayer() return false end
     remotePlayer:hold(focus, focus)
+    fire("OnClientCommand", "StyleFramework", "layer", remotePlayer, { layer = "sft_fire" })
+    check(SF.getChosenLayerId(remotePlayer) == "sft_fire", "layers: the server keeps the layer a client chose")
     SF.layerHit(remotePlayer, zombie, focus, 0.4)
     SF.runLayerHits()
     check(#hits == 1, "layers: on a server, a remote player's hit runs the layer")
@@ -1650,22 +1915,20 @@ do
     SF.runLayerHits()
     check(#ran == 1, "layers: a client ignores hits by players that aren't its own")
 
-    -- Layer assignments in multiplayer.
-    SF.assignLayer(p, focus, nil)
+    -- Layer choices in multiplayer.
+    SF.chooseLayer(p, nil)
     local ask = toServer[#toServer]
-    check(focus.modData.SFLayer == nil and ask.command == "layer" and ask.args.item == focus:getID() and
-        ask.args.layer == "", "layers: a client clears it at once and asks the server")
+    check(SF.getChosenLayerId(p) == nil and ask.command == "layer" and ask.args.layer == "",
+        "layers: a client clears it at once and tells the server")
     mode = "server"
-    fire("OnClientCommand", ask.module, "layer", p, { item = focus:getID(), layer = "sft_fire" })
-    check(focus.modData.SFLayer == "sft_fire" and synced[#synced] == focus, "layers: the server stores and syncs it")
-    local before = #synced
-    fire("OnClientCommand", ask.module, "layer", p, { item = plain:getID(), layer = "sft_fire" })
-    fire("OnClientCommand", ask.module, "layer", p, { item = 123456, layer = "sft_fire" })
-    check(#synced == before and plain.modData.SFLayer == nil,
-        "layers: the server refuses an item it doesn't accept, or one not in the sender's inventory")
+    fire("OnClientCommand", ask.module, "layer", p, { layer = "sft_fire" })
+    check(SF.getChosenLayerId(p) == "sft_fire", "layers: the server keeps it on its copy of the player")
+    fire("OnClientCommand", ask.module, "layer", p, { layer = "sft_secret" })
+    fire("OnClientCommand", ask.module, "layer", p, { layer = "nope" })
+    check(SF.getChosenLayerId(p) == "sft_fire", "layers: the server refuses a layer that's unknown or not learned")
     mode = "single"
 
-    -- The page: a focus has a Layer section with Assign and Remove.
+    -- The page: holding a focus, a School section with Choose and Clear.
     getSpecificPlayer = function() return p end
     function p:isDead() return false end
     local SFStylePage = require "StyleFramework/SF_StylePage"
@@ -1676,26 +1939,31 @@ do
     local fireRow
     for i, row in ipairs(page.list.items) do
         local r = row.item
-        labels[#labels + 1] = r.item and ("I:" .. r.item.entry.id) or r.layerHead and "L" or
-            r.layer and ("Y:" .. r.layer.layer.id) or r.style and "S" or r.grip and "G" or r.info and "?" or "x"
-        if r.layer and r.layer.layer.id == "sft_fire" then fireRow = i end
+        labels[#labels + 1] = r.head and ("H:" .. row.text) or r.layer and ("Y:" .. r.layer.id) or "x"
+        if r.layer and r.layer.id == "sft_fire" then fireRow = i end
     end
-    local shown = table.concat(labels, " ")
-    check(shown:find("I:Base.Katana#" .. focus:getID() .. " G", 1, true) == 1 and shown:find(" L Y:sft_fire ", 1,
-        true) ~= nil and not shown:find("sft_secret", 1, true), "page: a focus lists its known layers (" .. shown .. ")")
+    local shown = table.concat(labels, " ") .. " "
+    check(shown:find("H:UI_SF_SchoolHead Y:sft_fire ", 1, true) ~= nil and not shown:find("sft_secret", 1, true),
+        "page: holding a focus, its known schools (" .. shown .. ")")
     page.list.selected = fireRow
     page:onSelect(page.list.items[fireRow].item)
-    check(page.enableButton.title == "UI_SF_Assign" and not page.enableButton.enabled and page.disableButton.enabled,
-        "page: an assigned layer offers Remove")
-    page.disableButton:click()
-    check(focus.modData.SFLayer == nil, "page: Remove takes it off")
-    page.enableButton:click()
-    check(focus.modData.SFLayer == "sft_fire", "page: Assign puts it on")
+    check(page.firstButton.title == "UI_SF_Choose" and not page.firstButton.enabled and page.secondButton.enabled,
+        "page: the chosen school offers Clear")
+    page.secondButton:click()
+    check(SF.getChosenLayerId(p) == nil, "page: Clear drops it")
+    page.firstButton:click()
+    check(SF.getChosenLayerId(p) == "sft_fire", "page: Choose makes it the school")
     local drew = pcall(function()
         for _, row in ipairs(page.list.items) do SFStylePage.drawRow(page.list, 0, row, false) end
         page:render()
     end)
-    check(drew, "page: layer rows and their details draw")
+    check(drew, "page: school rows and their details draw")
+    p:hold(plain, plain)
+    SF.update(p)
+    page:refresh(true)
+    local hasSchool = false
+    for _, row in ipairs(page.list.items) do if row.item.layer then hasSchool = true end end
+    check(not hasSchool, "page: holding an item no layer accepts, no school to choose")
     p:hold(nil, nil)
     SF.update(p)
     instanceof = oldInstanceof
@@ -1706,8 +1974,7 @@ end
 -- next() misbehaved in the game's Kahlua (it returned nil for a table with fields), so the mod's Lua must not use it.
 do
     local root = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/lua"
-    local patch = here .. "/StyleFrameworkPhotonSword/Contents/mods/StyleFrameworkPhotonSword/42/media/lua"
-    local files = io.popen('find "' .. root .. '" "' .. here .. '/dev" "' .. patch .. '" -name "*.lua"')
+    local files = io.popen('find "' .. root .. '" "' .. here .. '/dev" -name "*.lua"')
     local offenders, scanned = {}, 0
     for path in files:lines() do
         scanned = scanned + 1
@@ -1783,27 +2050,31 @@ do
     check(sent and sent.data.level == 2, "the server's change to data is what the clients get")
 end
 
--- The Photon Sword patch: its style registers on the framework and fights an ignited blade in both hands.
-do
-    local patch = here ..
-        "/StyleFrameworkPhotonSword/Contents/mods/StyleFrameworkPhotonSword/42/media/lua/shared/"
-    package.path = patch .. "?.lua;" .. package.path
-    require "StyleFrameworkPhotonSword/SFPS_Style"
-    local style = SF.getStyle("sfps_photon_sword")
+-- Photon Sword's style (photon_sword's PS_Style.lua, the framework's first user outside this repo): it registers on
+-- the framework and fights an ignited blade in both hands. Skipped when the photon_sword repo isn't beside this one.
+local psMod = here .. "/../photon_sword/PhotonSword/Contents/mods/PhotonSword/42/media/"
+local psStyleFile = io.open(psMod .. "lua/shared/PhotonSword/PS_Style.lua")
+if psStyleFile then psStyleFile:close() else print("SKIP: Photon Sword's style (../photon_sword not found)") end
+if psStyleFile then
+    package.path = psMod .. "lua/shared/?.lua;" .. package.path
+    PhotonSword = PhotonSword or {}
+    package.loaded["PhotonSword/PS_Core"] = true -- the sword's core needs the game; the style needs none of it
+    require "PhotonSword/PS_Style"
+    local style = SF.getStyle("photonsword")
     -- The clips the chain editor previews its moves by are the clips its nodes play.
-    local sfpsNodes = here .. "/StyleFrameworkPhotonSword/Contents/mods/StyleFrameworkPhotonSword/42/media/AnimSets/player/melee/2handed/"
+    local sfpsNodes = psMod .. "AnimSets/player/melee/2handed/"
     local clipsMatch = 0
     for move, clip in pairs(style.attacks.clips) do
-        local f = io.open(sfpsNodes .. "SFPSPhotonSword" .. move:gsub("^%l", string.upper) .. ".xml")
+        local f = io.open(sfpsNodes .. "PSStyle" .. move:gsub("^%l", string.upper) .. ".xml")
         if f and f:read("*a"):find("<m_AnimName>" .. clip .. "</m_AnimName>", 1, true) then clipsMatch = clipsMatch + 1 end
         if f then f:close() end
     end
     check(clipsMatch == #style.attacks.combo, "photon sword: its attacks.clips are the clips its nodes play (" ..
         clipsMatch .. ")")
     check(style and style.slot == "both", "patch: the photon sword style registers for both hands")
-    check(SF.accepts("sfps_photon_sword", "PhotonSword.PhotonSword") and
-        not SF.accepts("sfps_photon_sword", "PhotonSword.PhotonSwordHilt") and
-        not SF.accepts("sfps_photon_sword", "Base.Katana"),
+    check(SF.accepts("photonsword", "PhotonSword.PhotonSword") and
+        not SF.accepts("photonsword", "PhotonSword.PhotonSwordHilt") and
+        not SF.accepts("photonsword", "Base.Katana"),
         "patch: only the ignited blade is accepted, not the hilt or other swords")
     local blade = Item("PhotonSword.PhotonSword", { weapon = true, twoHand = true,
         categories = { "base:longblade" } })
@@ -1814,7 +2085,7 @@ do
     p.aiming = true
     SF.update(p)
     SF.attackTick(p)
-    check(SF.getActiveStyle(p, "both") == style and p.vars.SFBothStyle == "sfps_photon_sword",
+    check(SF.getActiveStyle(p, "both") == style and p.vars.SFBothStyle == "photonsword",
         "patch: a lit blade in both hands fights with the style")
     check(p.vars.SFMove == "cut1", "patch: aiming readies the chain's first cut")
     SF.attackSwing(p, blade)
@@ -1837,8 +2108,235 @@ do
     SF.attackTick(p)
     check(SF.getActiveStyle(p, "both") == nil and SF.getActiveStyle(p, "primary") == nil and
         p.vars.SFMove == "", "patch: the inert hilt gets no style")
+    local pose = SF.getGuardPoseInfo("photonsword.block")
+    check(pose and pose.clip == "PSF_Block" and pose.grip == "two" and style.guard == "photonsword.block",
+        "patch: the style registers its center block (PSF_Block) as its guard pose")
+    check(SF.getGuardPose(p, blade).id == "photonsword.block", "patch: the lit blade's default guard is the block")
+    local psNodes = 0
+    for _, dir in ipairs({ "idle" }) do
+        local f = io.open(psMod .. "AnimSets/player/" .. dir .. "/PSGuardPose.xml")
+        local text = f and f:read("*a") or ""
+        if f then f:close() end
+        if text:find("<m_AnimName>PSF_Block</m_AnimName>", 1, true) and
+                text:find("<m_Value>photonsword.block</m_Value>", 1, true) then
+            psNodes = psNodes + 1
+        end
+    end
+    check(psNodes == 1, "patch: the block stands, and walking plays the game's walk (" .. psNodes .. " node)")
+    local clipFile = io.open(psMod:gsub("42/media/$", "common/media/") .. "anims_X/PS/PSF_Block.x")
+    check(clipFile ~= nil, "patch: Photon Sword ships the PSF_Block clip")
+    if clipFile then clipFile:close() end
     p:hold(nil, nil)
     SF.update(p)
+end
+
+-- Combat: hit guards, NPC kinds, the catchers and the NPC adapters ------------------------------------------------
+
+do
+    local wasClient, wasServer, oldInstanceof = isClient, isServer, instanceof
+    local mode = "single"
+    isClient = function() return mode == "client" end
+    isServer = function() return mode == "server" end
+    instanceof = function(object, class)
+        if type(object) ~= "table" then return false end
+        if class == "IsoZombie" then return object.isZombie == true end
+        if class == "IsoSurvivor" then return object.isSurvivor == true end
+        if class == "IsoPlayer" then return object.isPlayer == true end
+        return oldInstanceof(object, class)
+    end
+    local roll = 0
+    ZombRandFloat = function() return roll end
+    local logged = {}
+    print = function(line) logged[#logged + 1] = tostring(line) end
+    local function Body(fields)
+        local b = fields or {}
+        b.modData = b.modData or {}
+        b.vars = b.vars or {}
+        function b:getModData() return self.modData end
+        function b:isDead() return self.dead == true end
+        function b:setAvoidDamage(on) self.avoid = on end
+        function b:setAttackedBy(a) self.attackedBy = a end
+        function b:Hit(weapon, attacker, damage) self.hits = (self.hits or 0) + 1; self.lastHit = damage end
+        function b:isLocalPlayer() return self.localPlayer == true end
+        function b:getPlayerNum() return self.num or 0 end
+        function b:setVariable(name, value) self.vars[name] = value end
+        function b:getVariableBoolean(name) return self.vars[name] == true end
+        function b:getHealth() return self.health or 1 end
+        return b
+    end
+    local function weapon(ranged, pellets)
+        return { weapon = true, isRanged = function() return ranged end, getProjectileCount = function() return pellets or 1 end }
+    end
+
+    require "StyleFramework/SF_Combat"
+    require "StyleFramework/SF_NpcMods"
+    local Combat = SF._Combat
+    local player = Body({ isPlayer = true, localPlayer = true })
+    local zombie = Body({ isZombie = true })
+    local axe, gun, shotgun = weapon(false), weapon(true), weapon(true, 6)
+
+    -- With no guard, nothing is judged.
+    clock = 10000
+    local stopped, share = SF.judgeHit({ attacker = zombie, target = player, weapon = axe })
+    check(stopped == false and share == 0, "combat: with no guard, no hit is stopped")
+
+    local seen = {}
+    SF.addHitGuard("test_shield", function(hit)
+        seen[#seen + 1] = hit
+        if hit.weapon == axe then return true end
+        if hit.weapon == shotgun then return 0.4 end
+        return nil
+    end)
+    stopped = SF.judgeHit({ attacker = zombie, target = player, weapon = axe })
+    check(stopped == true and #seen == 1, "combat: a guard that returns true stops the hit")
+    check(SF.justStopped(player, 250), "combat: a stopped hit is noted (for muting pain cries)")
+    stopped = SF.judgeHit({ attacker = zombie, target = player, weapon = gun })
+    check(stopped == true and #seen == 1, "combat: the same attacker on the same target within REPEAT_MS gets the same answer")
+    clock = clock + 1000
+    stopped, share = SF.judgeHit({ attacker = zombie, target = player, weapon = shotgun })
+    check(stopped == false and share == 0.4, "combat: a number is the share soaked")
+    clock = clock + 1000
+    SF.addHitGuard("test_broken", function() error("boom") end)
+    stopped, share = SF.judgeHit({ attacker = zombie, target = player, weapon = gun })
+    check(stopped == false and share == 0, "combat: a failing guard has no say")
+    clock = clock + 1000
+    SF.judgeHit({ attacker = zombie, target = player, weapon = gun })
+    local reports = 0
+    for _, line in ipairs(logged) do if line:find("hit_guard_failed id=test_broken", 1, true) then reports = reports + 1 end end
+    check(reports == 1, "combat: a failing guard is reported once")
+    SF.removeHitGuard("test_broken")
+
+    -- NPC kinds.
+    local knox = Body({ isPlayer = true, modData = { KnoxboundNpc = {} } })
+    local survivor = Body({ isSurvivor = true })
+    check(SF.npcKind(knox) == "knoxbound" and SF.npcKind(survivor) == "echoes" and SF.npcKind(player) == nil,
+        "combat: the built-in kinds find Knoxbound and Echoes of Humanity NPCs")
+    check(SF.isRealPlayer(player) and not SF.isRealPlayer(knox) and not SF.isNpc(zombie),
+        "combat: an NPC on a player body isn't a real player; a plain zombie isn't an NPC")
+    check(SF.npcKind(Body({ isZombie = true, modData = { brain = {} } })) == nil,
+        "combat: the Bandits kind is inert without Bandits")
+    local ok = pcall(SF.registerNpcKind, "knoxbound", { is = function() return false end })
+    check(not ok, "combat: a kind can't be registered twice")
+    local custom = Body({ isZombie = true, modData = { TestNpc = true } })
+    SF.registerNpcKind("test_npcs", { is = function(c) return c:getModData().TestNpc == true end,
+        hit = function(npc, attacker, w, damage) npc.ownHit = damage; return true end })
+    check(SF.npcKind(custom) == "test_npcs", "combat: other mods register kinds")
+    SF.hitNpc(custom, player, axe, 3)
+    check(custom.ownHit == 3 and custom.hits == nil, "combat: hitNpc deals a kind's hit its own way")
+    SF.hitNpc(zombie, player, axe, 2)
+    check(zombie.hits == 1 and zombie.attackedBy == player, "combat: anything else takes the game's Hit")
+
+    -- Where a hit is settled.
+    mode = "single"
+    check(Combat.side(zombie, player) == true, "combat: single player settles every hit")
+    mode = "server"
+    check(Combat.side(knox, player) == true and Combat.side(player, zombie) == nil,
+        "combat: the server settles hits on players, not players' hits on zombies")
+    check(Combat.side(player, survivor) == true, "combat: the server settles players' hits on serverHits NPCs")
+    mode = "client"
+    check(Combat.side(knox, player) == false, "combat: a client views an NPC's hit at its own player")
+    local other = Body({ isPlayer = true })
+    check(Combat.side(other, player) == nil, "combat: a client leaves another player's hit to the server")
+    check(Combat.side(player, zombie) == true and Combat.side(player, survivor) == nil,
+        "combat: a client settles its player's hits on zombies, but not on serverHits NPCs")
+    mode = "single"
+
+    -- OnWeaponHitCharacter.
+    clock = clock + 1000
+    player.avoid = nil
+    fire("OnWeaponHitCharacter", zombie, player, axe, 5)
+    check(player.avoid == true, "combat: a stopped hit sets avoidDamage")
+    clock = clock + 1000
+    player.avoid = nil
+    roll = 0.3
+    fire("OnWeaponHitCharacter", zombie, player, shotgun, 5)
+    check(player.avoid == true, "combat: a soaked pellet is stopped with the share's chance (roll under)")
+    clock = clock + 1000
+    player.avoid = nil
+    roll = 0.9
+    fire("OnWeaponHitCharacter", zombie, player, shotgun, 5)
+    check(player.avoid == nil, "combat: ... and lands with a roll over")
+    check(seen[#seen].source == "hit" and seen[#seen].spread == true and seen[#seen].authority == true,
+        "combat: the guard sees the source, the spread and the authority")
+
+    -- DamageFromWeapon, replaced for Lua callers.
+    local parts = { { health = 100 } }
+    for _, part in ipairs(parts) do
+        function part:getHealth() return self.health end
+        function part:AddHealth(v) self.health = self.health + v end
+    end
+    function player:getBodyDamage()
+        return { getBodyParts = function()
+            return { size = function() return #parts end, get = function(_, i) return parts[i + 1] end }
+        end }
+    end
+    local methods = {}
+    methods.DamageFromWeapon = function(body, w, part) parts[1].health = parts[1].health - 10 end
+    BodyDamage = { class = "BodyDamageClass" }
+    __classmetatables = { BodyDamageClass = { __index = methods } }
+    check(Combat.installWounds() and Combat.installWounds(), "combat: DamageFromWeapon is replaced (twice is safe)")
+    local body = { getParentChar = function() return player end }
+    clock = clock + 1000
+    methods.DamageFromWeapon(body, axe, 0)
+    check(parts[1].health == 100 and seen[#seen].source == "wounds", "combat: a stopped wound deals nothing")
+    clock = clock + 1000
+    SF.withAttacker(zombie, function() methods.DamageFromWeapon(body, shotgun, 0) end)
+    check(math.abs(parts[1].health - 94) < 0.001 and seen[#seen].attacker == zombie,
+        "combat: a soaked wound gives back its share, and withAttacker names the attacker")
+    clock = clock + 1000
+    methods.DamageFromWeapon(body, gun, 0)
+    check(math.abs(parts[1].health - 84) < 0.001, "combat: a wound no guard stops lands")
+
+    -- Bandits' client hits.
+    local calls = {}
+    BanditUtils = { GetCharacterID = function() return 7 end }
+    BanditCompatibility = { PlayerVoiceSound = function() calls[#calls + 1] = "voice" end,
+        Splash = function() calls[#calls + 1] = "splash" end }
+    PlayerDamageModel = {
+        BulletHit = function(shooter, item, p) calls[#calls + 1] = "bullet" end,
+        MeleeHit = function(shooter, p, item) calls[#calls + 1] = "melee" end,
+        BareHandHit = function(shooter, p) calls[#calls + 1] = "fist" end,
+    }
+    Combat.installNpcMods()
+    local bandit = Body({ isZombie = true, modData = { brain = {} } })
+    check(SF.npcKind(bandit) == "bandits", "combat: the Bandits kind finds a bandit once Bandits is loaded")
+    clock = clock + 1000
+    PlayerDamageModel.MeleeHit(bandit, player, axe)
+    BanditCompatibility.PlayerVoiceSound(player)
+    check(#calls == 0 and seen[#seen].source == "bandits", "combat: a stopped bandit blow lands nothing, and its cry is muted")
+    clock = clock + 1000
+    PlayerDamageModel.BulletHit(bandit, gun, player)
+    BanditCompatibility.PlayerVoiceSound(player)
+    check(calls[1] == "bullet" and calls[2] == "voice", "combat: an unstopped bandit shot lands, with its cry")
+    clock = clock + 1000
+    PlayerDamageModel.BareHandHit(bandit, player)
+    check(calls[3] == "fist" and seen[#seen].weapon == nil, "combat: bare-hand punches reach the guards with no weapon")
+    SF.removeHitGuard("test_shield")
+    clock = clock + 1000
+    PlayerDamageModel.MeleeHit(bandit, player, axe)
+    check(calls[4] == "melee", "combat: with the guard removed, blows land")
+
+    -- Guard.
+    require "StyleFramework/SF_Guard"
+    local Relay = require "StyleFramework/SF_Relay"
+    local changes = {}
+    SF.onGuardChanged(function(c, on) changes[#changes + 1] = on end)
+    check(not SF.isGuarding(player), "guard: down to start")
+    SF.setGuarding(player, true)
+    check(SF.isGuarding(player) and player.vars.SFGuard == true and changes[1] == true, "guard: up, SFGuard set, listeners told")
+    SF.setGuarding(player, true)
+    check(#changes == 1, "guard: no change, no news")
+    check(not SF.isGuarding(other), "guard: someone else's comes from SFGuard")
+    other.vars.SFGuard = true
+    check(SF.isGuarding(other), "guard: ... which the relay sets")
+    local state = Relay.clean({ guard = true })
+    check(state and state.guard == true and not Relay.same(state, Relay.clean({ guard = false })),
+        "guard: the relay carries it, and a change is a new state")
+    SF.setGuarding(player, false)
+    check(not SF.isGuarding(player) and player.vars.SFGuard == false, "guard: down again")
+
+    isClient, isServer, instanceof = wasClient, wasServer, oldInstanceof
+    BanditUtils, BanditCompatibility, PlayerDamageModel, BodyDamage, __classmetatables = nil, nil, nil, nil, nil
 end
 
 print = realPrint

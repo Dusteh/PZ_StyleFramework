@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copies this repo's mods (modtools.conf) into ~/Zomboid/mods for local testing; --release leaves the dev kit out.
-# The shared steps are pz_modtools' tools/common/lib.sh (vendored by pz_modtools/sync.py).
+# The shared steps are pz_modtools' tools/common/lib.sh (tools/common links to pz_modtools/common).
 root="$(cd "$(dirname "$0")" && pwd)"
 source "$root/tools/common/lib.sh" "$@"
 
@@ -19,11 +19,6 @@ if [ "$release" = 0 ]; then
     cp -r "$root/dev/AnimSets" "$HOME/Zomboid/mods/StyleFramework/42/media/"
 fi
 deployed StyleFramework
-
-# The Photon Sword patch. Testing it also needs PhotonSword installed: photon_sword's deploy.sh does that,
-# and its PSDevKit.give() hands over an ignited sword.
-deploy StyleFrameworkPhotonSword
-deployed StyleFrameworkPhotonSword "no dev kit of its own"
 
 # The preview companion (needs ZombieBuddy): dresses the chain editor's preview as the player.
 deploy StyleFrameworkPreview

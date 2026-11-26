@@ -11,8 +11,9 @@
 --   })
 --
 -- A layer adds to an item on top of whatever style it's fighting with (or the game's own behavior, with none): a
--- Fire layer on a katana keeps the katana's style, and adds fire to its hits. Layers are assigned per item, on the
--- item itself: each item carries at most one, which goes with it when it's dropped or traded.
+-- Fire layer on a focus keeps its style, and adds fire to its hits. A player chooses one layer (SF.chooseLayer),
+-- and it applies to whatever they hold that the layer accepts, across the whole chain: hold a focus and the chosen
+-- school is on it; hold anything it doesn't accept and no layer is.
 --
 --   SF.registerLayer{
 --       id = "mymod_fire",              -- unique; prefix it with your mod's
@@ -47,7 +48,6 @@ local SF = require "StyleFramework/SF_API"
 local tags, tagOrder = {}, {}  -- id -> { id, test, label }
 local layers, layerOrder = {}, {}
 local pendingItems = {}        -- layer id -> keys accepted before it registered
-local MODDATA_KEY = "SFLayer"
 local TAG_PATTERN = "^[%w_%.:%-]+$"
 
 local function warn(message)
@@ -284,34 +284,29 @@ function SF.layersFor(item)
     return list
 end
 
--- The layer id stored on an item, or nil: as stored, whether or not it still applies.
-function SF.getAssignedLayerId(item)
-    if not item then
+-- The layer the player chose, as stored (whether or not it's loaded), or nil. On a server, the player's copy holds
+-- what their client last sent.
+function SF.getChosenLayerId(character)
+    if not character then
         return nil
     end
-    local id = item:getModData()[MODDATA_KEY]
+    local id = SF._choices(character).layer
     return type(id) == "string" and id ~= "" and id or nil
 end
 
--- getItemLayer(item, character): the item's layer while it applies: assigned, registered, still accepting the item
--- (an enchantment can be lost) and, with a character, known to them. Else nil.
+-- getItemLayer(item, character): the layer on the item while the character holds it: their chosen layer, if
+-- registered, known to them and accepting the item (an enchantment can be lost). Else nil.
 function SF.getItemLayer(item, character)
-    local id = SF.getAssignedLayerId(item)
+    local id = SF.getChosenLayerId(character)
     local layer = id and layers[id]
-    if not layer or not SF.layerAccepts(id, item) then
-        return nil
-    end
-    if character and not knownBy(layer, character) then
+    if not layer or not item or not SF.layerAccepts(id, item) or not knownBy(layer, character) then
         return nil
     end
     return layer
 end
 
--- canAssign(character, item, id): nil if the layer (or nil, to clear) can be put on the item; else why not.
-function SF.canAssignLayer(character, item, id)
-    if not item then
-        return "no item"
-    end
+-- canChooseLayer(character, id): nil if the player can choose the layer (or nil, to clear it); else why not.
+function SF.canChooseLayer(character, id)
     if id == nil then
         return nil
     end
@@ -319,43 +314,62 @@ function SF.canAssignLayer(character, item, id)
     if not layer then
         return "no layer " .. tostring(id)
     end
-    if not SF.layerAccepts(id, item) then
-        return "layer " .. id .. " doesn't accept " .. item:getFullType()
-    end
-    if character and not knownBy(layer, character) then
+    if not knownBy(layer, character) then
         return "layer " .. id .. " isn't known"
     end
     return nil
 end
 
--- Sets the stored layer, here and now (the server, or single player). For the relay; mods call SF.assignLayer.
-function SF._storeLayer(item, id)
-    item:getModData()[MODDATA_KEY] = id
+-- canAssignLayer(character, item, id): as canChooseLayer, and the layer must accept the item.
+function SF.canAssignLayer(character, item, id)
+    if not item then
+        return "no item"
+    end
+    if id ~= nil and layers[id] and not SF.layerAccepts(id, item) then
+        return "layer " .. id .. " doesn't accept " .. item:getFullType()
+    end
+    return SF.canChooseLayer(character, id)
 end
 
-local assignSender -- set by the client relay: sends an assignment to the server in multiplayer
+-- Sets the stored choice, here and now (the client, the server, or single player). For the relay; mods call
+-- SF.chooseLayer.
+function SF._storeLayer(character, id)
+    SF._choices(character).layer = id
+end
 
--- assignLayer(character, item, id): puts layer id on the item (nil clears it). In multiplayer the client asks the
--- server, which checks it again, stores it on the item and syncs it; the client shows it at once. Returns true, or
--- false and why not.
+local chooseSender -- set by the client relay: sends the choice to the server in multiplayer
+
+-- chooseLayer(character, id): makes id the player's layer (nil clears it). In multiplayer the client tells the
+-- server, which checks it again and keeps it on its copy of the player; the client resends it when it joins.
+-- Returns true, or false and why not.
+function SF.chooseLayer(character, id)
+    local problem = SF.canChooseLayer(character, id)
+    if problem then
+        return false, problem
+    end
+    SF._storeLayer(character, id)
+    if isClient() and chooseSender then
+        chooseSender(character, id)
+    end
+    return true
+end
+
+-- assignLayer(character, item, id): chooses the layer, checking it accepts the item first (the earlier per-item
+-- call; the choice is the player's, for every item it accepts).
 function SF.assignLayer(character, item, id)
     local problem = SF.canAssignLayer(character, item, id)
     if problem then
         return false, problem
     end
-    SF._storeLayer(item, id)
-    if isClient() and assignSender then
-        assignSender(character, item, id)
-    end
-    return true
+    return SF.chooseLayer(character, id)
 end
 
 function SF._setAssignSender(fn)
-    assignSender = fn
+    chooseSender = fn
 end
 
 -- catalogue support (SF.catalogue): the layer rows for an item, or nil when no layer accepts it.
---   { assigned = id or nil, entries = { { layer, known, assigned } } }
+--   { assigned = id or nil, entries = { { layer, known, assigned } } }: assigned is the player's choice
 function SF._layerEntries(character, item)
     if not item then
         return nil
@@ -364,7 +378,7 @@ function SF._layerEntries(character, item)
     if #accepted == 0 then
         return nil
     end
-    local assigned = SF.getAssignedLayerId(item)
+    local assigned = SF.getChosenLayerId(character)
     local entries = {}
     for _, layer in ipairs(accepted) do
         entries[#entries + 1] = { layer = layer, known = knownBy(layer, character), assigned = assigned == layer.id }

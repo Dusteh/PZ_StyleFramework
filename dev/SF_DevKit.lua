@@ -133,14 +133,22 @@ function SFDevKit.attacks()
     say("attacking style: " .. (style and (style.id .. " (" .. slot .. ")") or "none") .. "; next move: " ..
         SF.getNextMove(character) .. "; heavy " .. (SF.isHeavyMode(character) and "on" or "off") ..
         "; endurance " .. string.format("%.3f", stats:get(CharacterStat.ENDURANCE)) .. ", fatigue " ..
-        string.format("%.3f", stats:get(CharacterStat.FATIGUE)))    -- The chain: the player's own for the style (if set), and the moves its swings go through now; and what the
-    -- animation system really holds.
-    if style then
-        local chain = SF.getChain(character, style.id)
-        say("chain set: " .. (chain and table.concat(chain, ", ") or "none (the style's own)") ..
-            "; swings go through: " .. table.concat(SF.getCombo(character, style), ", ") ..
-            "; SFMove variable=" .. tostring(character:getVariableString("SFMove")))
+        string.format("%.3f", stats:get(CharacterStat.FATIGUE)))
+    -- The chain: the player's own (if set), the steps the swings go through now, the next step's grip, the guard
+    -- pose; and what the animation system really holds.
+    local chain = SF.getChain(character)
+    local steps, source = SF.getCombo(character)
+    local refs = {}
+    for _, step in ipairs(steps or {}) do
+        refs[#refs + 1] = step.ref .. "[" .. tostring(step.grip) .. "]"
     end
+    local nextStep = SF.getNextStep(character)
+    local pose = SF.getGuardPose(character, character:getPrimaryHandItem())
+    say("chain set: " .. (chain and table.concat(chain, ", ") or "none") .. "; source: " .. tostring(source) ..
+        "; swings go through: " .. table.concat(refs, ", ") .. "; next: " ..
+        (nextStep and (nextStep.ref .. " grip " .. tostring(nextStep.grip)) or "none") ..
+        "; guard pose: " .. (pose and pose.id or "none") .. "; SFMove variable=" ..
+        tostring(character:getVariableString("SFMove")))
 end
 
 function SFDevKit.trace(on)

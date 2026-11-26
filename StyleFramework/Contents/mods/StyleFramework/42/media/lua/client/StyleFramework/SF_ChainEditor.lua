@@ -1,26 +1,27 @@
--- The chain editor: builds a chain of the player's own for one style (SF_Moves.lua), opened from the Styles page's
--- Chain button.
+-- The chain editor: builds the player's chain (SF_Moves.lua), opened from the Styles page. The same window picks an
+-- item's guard or rest pose (one slot, the poses of that kind).
 --
---   Chain for Two-handed blade
---   > Swing 1: Side swing (Two-handed)     +-----------+
---     Swing 2: Overhead (Two-handed)       |           |
---     Swing 3: cut1 (Two-handed blade)     |  preview  |
---     Swing 4: Spear lunge (Spear)         |  (3D, the |
---   +--------------------------------+     |  move, in |
---   | One-handed                     |     |  hand)    |
---   |   Side swing                   |     |           |
---   |   ...                          |     +-----------+
---   +--------------------------------+     Overhead
---   [Save]  [Style's own]  [Cancel]
+--   Your chain                                 +-----------+
+--   > Swing 1: Side swing (Two-handed)  Both   |           |
+--     Swing 2: Overhead (One-handed)    Main   |  preview  |
+--     Swing 3: cut1 (Photon Sword)      Both   |  (3D, the |
+--     Swing 4: Spear lunge (Spear)      Both   |  move, in |
+--   +--------------------------------+         |  hand)    |
+--   | One-handed                     |         |           |
+--   |   Side swing          Main hand|         +-----------+
+--   |   ...                          |         Overhead
+--   +--------------------------------+
+--   [Save]  [Default]  [Cancel]
 --
--- Click a swing, then a move: the move goes in that swing and the next swing is selected. The preview
--- (SF_MovePreview.lua) swings the move just picked, or the move of the swing clicked, holding what the player
--- holds; a move without a clip (a style's own move its style gave no attacks.clips for) isn't previewed. Every move is offered
--- for every style (a one-handed swing on a two-handed weapon is the player's call). Save keeps the chain, Style's
--- own goes back to the style's own combo, Cancel changes nothing. One editor at a time.
+-- Click a swing, then a move: the move goes in that swing and the next swing is selected. Each move shows its grip:
+-- the hands the weapon moves to before that swing (SF_Grip.lua). The preview (SF_MovePreview.lua) plays the move just
+-- picked, or the move of the swing clicked, holding what the player holds; one without a clip isn't previewed. Save
+-- keeps the chain (for every weapon), Default fills the four swings with the held item's own (SF.defaultChain: its
+-- style's combo, else the game's swings for its kind), to save or change first, Cancel changes nothing. Picking a
+-- guard or rest pose, Default forgets the pick. One editor at a time.
 --
 -- Like the page it reads and writes only through the public API (SF.chainMoves, SF.getChain, SF.getCombo,
--- SF.setChain).
+-- SF.setChain; SF.getGuardPoses, SF.getGuardPose, SF.setGuardPose, and the same for rest poses).
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
 require "ISUI/ISButton"
@@ -52,28 +53,48 @@ local function tr(text)
     return getTextOrNull(text) or text
 end
 
+-- "Both hands", "Main hand", or "" for a move that keeps the grip.
+local function gripLabel(grip)
+    local slot = grip and SF.GRIPS[grip]
+    return slot and getText("UI_SF_Slot_" .. slot) or ""
+end
+
 local SFChainEditor = ISPanelJoypad:derive("SFChainEditor")
 SFChainEditor.instance = nil
 
--- What the chain starts as: the player's chain, else the style's own combo, repeated to fill the swings.
-local function startingChain(player, style)
-    local chain = SF.getChain(player, style.id)
+-- What the chain starts as: the player's chain, else the combo in use now, repeated to fill the swings.
+local function startingChain(player)
+    local chain = SF.getChain(player)
     if chain then
         return chain
     end
-    local own = SF.getCombo(player, style)
     chain = {}
-    for i = 1, SF.CHAIN_LENGTH do
-        chain[i] = own[(i - 1) % #own + 1]
+    local steps = SF.getCombo(player)
+    if steps and #steps > 0 then
+        for i = 1, SF.CHAIN_LENGTH do
+            chain[i] = steps[(i - 1) % #steps + 1].ref
+        end
+    else
+        local first = SF.getMoves()[1]
+        for i = 1, SF.CHAIN_LENGTH do
+            chain[i] = first and first.id or nil
+        end
     end
     return chain
 end
 
-function SFChainEditor:new(x, y, playerNum, styleId, onDone)
-    local height = PAD * 6 + FONT_HGT_SMALL * 2 + BUTTON_HGT * (SF.CHAIN_LENGTH + 1) + ROW_HGT * LIST_ROWS
+-- options: { mode = "chain" } or { mode = "guard" | "rest", item = full type, itemName = shown name }.
+local POSE_MODES = { guard = "Guard", rest = "Rest" } -- a pose mode and its name in the API and text keys
+function SFChainEditor:new(x, y, playerNum, options, onDone)
+    local slots = POSE_MODES[options.mode] and 1 or SF.CHAIN_LENGTH
+    local height = PAD * 6 + FONT_HGT_SMALL * 2 + BUTTON_HGT * (slots + 1) + ROW_HGT * LIST_ROWS
     local o = ISPanelJoypad.new(self, x, y, WIDTH, height)
     o.playerNum = playerNum
-    o.styleId = styleId
+    o.mode = options.mode
+    o.pose = POSE_MODES[options.mode] -- "Guard", "Rest", or nil for the chain
+    o.itemKey = options.item
+    o.itemName = options.itemName
+    o.slotCount = slots
     o.onDone = onDone
     o.slot = 1
     o.moveWithMouse = true
@@ -90,31 +111,51 @@ function SFChainEditor:player()
     return nil
 end
 
--- The move's label: its name and the group it's from.
+-- The entry's label: its name and the group it's from.
 function SFChainEditor:label(id)
-    local move = self.byId[id]
-    if not move then
-        return tostring(id)
+    local entry = self.byId[id]
+    if not entry then
+        return id and tostring(id) or getText("UI_SF_GuardNone")
     end
-    local group = tr(move.group)
-    return group ~= "" and (tr(move.name) .. " (" .. group .. ")") or tr(move.name)
+    local group = tr(entry.group)
+    return group ~= "" and (tr(entry.name) .. " (" .. group .. ")") or tr(entry.name)
+end
+
+-- The entries the list offers, each { id, name, group, clip, grip }.
+function SFChainEditor:entries(player)
+    local list = {}
+    if self.pose then
+        for _, pose in ipairs(SF["get" .. self.pose .. "Poses"]()) do
+            list[#list + 1] = { id = pose.id, name = pose.name, group = pose.group, clip = pose.clip,
+                grip = pose.grip }
+        end
+        return list
+    end
+    for _, step in ipairs(SF.chainMoves(player)) do
+        list[#list + 1] = { id = step.ref, name = step.name, group = step.group, clip = step.clip, grip = step.grip }
+    end
+    return list
 end
 
 function SFChainEditor:createChildren()
     ISPanelJoypad.createChildren(self)
     local player = self:player()
-    self.style = SF.getStyle(self.styleId)
-    self.moves = SF.chainMoves(self.styleId)
+    self.moves = self:entries(player)
     self.byId = {}
-    for _, move in ipairs(self.moves) do
-        self.byId[move.id] = move
+    for _, entry in ipairs(self.moves) do
+        self.byId[entry.id] = entry
     end
-    self.chain = player and startingChain(player, self.style) or {}
+    if self.pose then
+        local pose = player and SF["get" .. self.pose .. "Pose"](player, self.itemKey)
+        self.chain = { pose and pose.id or nil }
+    else
+        self.chain = player and startingChain(player) or {}
+    end
 
     local y = PAD + FONT_HGT_SMALL * 2 + PAD
     local top = y
     self.slotButtons = {}
-    for i = 1, SF.CHAIN_LENGTH do
+    for i = 1, self.slotCount do
         local b = ISButton:new(PAD, y, LIST_W, BUTTON_HGT, "", self, SFChainEditor.onSlot)
         b:initialise()
         b:instantiate()
@@ -136,13 +177,13 @@ function SFChainEditor:createChildren()
     self.list:setOnMouseDownFunction(self, SFChainEditor.onPick)
     self:addChild(self.list)
     local group
-    for _, move in ipairs(self.moves) do
-        local heading = tr(move.group)
+    for _, entry in ipairs(self.moves) do
+        local heading = tr(entry.group)
         if heading ~= group then
             group = heading
             self.list:addItem(heading ~= "" and heading or getText("UI_SF_MoveGroup_Other"), { heading = true })
         end
-        self.list:addItem(tr(move.name), { move = move })
+        self.list:addItem(tr(entry.name), { move = entry })
     end
     y = y + ROW_HGT * LIST_ROWS + PAD
 
@@ -163,8 +204,11 @@ function SFChainEditor:createChildren()
         self:addChild(b)
         return b
     end
-    self.saveButton = button(1, getText("UI_SF_ChainSave"), getText("UI_SF_ChainSave_tooltip"), SFChainEditor.onSave)
-    self.ownButton = button(2, getText("UI_SF_ChainOwn"), getText("UI_SF_ChainOwn_tooltip"), SFChainEditor.onOwn)
+    local pose = self.pose
+    self.saveButton = button(1, getText("UI_SF_ChainSave"),
+        getText(pose and ("UI_SF_" .. pose .. "Save_tooltip") or "UI_SF_ChainSave_tooltip"), SFChainEditor.onSave)
+    self.ownButton = button(2, getText("UI_SF_ChainOwn"),
+        getText(pose and ("UI_SF_" .. pose .. "Default_tooltip") or "UI_SF_ChainOwn_tooltip"), SFChainEditor.onOwn)
     self.cancelButton = button(3, getText("UI_SF_ChainCancel"), getText("UI_SF_ChainCancel_tooltip"),
         SFChainEditor.onCancel)
     self:updateSlots()
@@ -173,15 +217,20 @@ end
 function SFChainEditor:updateSlots()
     for i, b in ipairs(self.slotButtons) do
         local mark = i == self.slot and "> " or "   "
-        b:setTitle(mark .. getText("UI_SF_ChainSwing", i, self:label(self.chain[i])))
+        local entry = self.byId[self.chain[i]]
+        local grip = gripLabel(entry and entry.grip)
+        local text = self.pose and self:label(self.chain[i]) or
+            getText("UI_SF_ChainSwing", i, self:label(self.chain[i]))
+        b:setTitle(mark .. text .. (grip ~= "" and ("  [" .. grip .. "]") or ""))
     end
+    self.saveButton:setEnable(self.pose ~= nil or #self.chain == SF.CHAIN_LENGTH)
 end
 
--- showMove(id): the preview swings it.
+-- showMove(id): the preview plays it.
 function SFChainEditor:showMove(id)
     self.previewMove = id
-    local move = self.byId[id]
-    self.preview:play(move and move.clip)
+    local entry = self.byId[id]
+    self.preview:play(entry and entry.clip)
 end
 
 function SFChainEditor:onSlot(button)
@@ -190,13 +239,13 @@ function SFChainEditor:onSlot(button)
     self:showMove(self.chain[self.slot])
 end
 
--- A move clicked: it goes in the selected swing, and the next swing is selected. Headings do nothing.
+-- An entry clicked: it goes in the selected swing, and the next swing is selected. Headings do nothing.
 function SFChainEditor:onPick(row)
     if not row or not row.move then
         return
     end
     self.chain[self.slot] = row.move.id
-    self.slot = self.slot % SF.CHAIN_LENGTH + 1
+    self.slot = self.slot % self.slotCount + 1
     self:updateSlots()
     self:showMove(row.move.id)
 end
@@ -215,7 +264,11 @@ end
 function SFChainEditor:onSave()
     local player = self:player()
     if player then
-        SF.setChain(player, self.styleId, self.chain)
+        if self.pose then
+            SF["set" .. self.pose .. "Pose"](player, self.itemKey, self.chain[1])
+        else
+            SF.setChain(player, self.chain)
+        end
     end
     self:finish()
 end
@@ -223,7 +276,18 @@ end
 function SFChainEditor:onOwn()
     local player = self:player()
     if player then
-        SF.setChain(player, self.styleId, nil)
+        if self.pose then
+            SF["set" .. self.pose .. "Pose"](player, self.itemKey, nil)
+        else
+            local chain = SF.defaultChain(player, player:getPrimaryHandItem())
+            if chain then
+                self.chain = chain
+                self.slot = 1
+                self:updateSlots()
+                self:showMove(chain[1])
+            end
+            return
+        end
     end
     self:finish()
 end
@@ -247,21 +311,27 @@ function SFChainEditor.drawRow(list, y, item, alt)
         end
     end
     list:drawText(item.text, INDENT, textY, c.r, c.g, c.b, 1, UIFont.Small)
+    local grip = gripLabel(row.move.grip)
+    if grip ~= "" then
+        local width = getTextManager():MeasureStringX(UIFont.Small, grip)
+        local right = list:getWidth() - width - 10 - (list:isVScrollBarVisible() and 13 or 0)
+        list:drawText(grip, right, textY, COLOR.dim.r, COLOR.dim.g, COLOR.dim.b, 1, UIFont.Small)
+    end
     return y + item.height
 end
 
 function SFChainEditor:render()
     ISPanelJoypad.render(self)
-    local name = self.style and tr(self.style.name) or tostring(self.styleId)
-    self:drawText(getText("UI_SF_ChainTitle", name), PAD, PAD, COLOR.title.r, COLOR.title.g, COLOR.title.b, 1,
-        UIFont.Small)
-    self:drawText(getText("UI_SF_ChainHelp"), PAD, PAD + FONT_HGT_SMALL, COLOR.dim.r, COLOR.dim.g, COLOR.dim.b, 1,
-        UIFont.Small)
+    local title = self.pose and getText("UI_SF_" .. self.pose .. "Title", self.itemName or tostring(self.itemKey))
+        or getText("UI_SF_ChainTitle")
+    self:drawText(title, PAD, PAD, COLOR.title.r, COLOR.title.g, COLOR.title.b, 1, UIFont.Small)
+    self:drawText(getText(self.pose and ("UI_SF_" .. self.pose .. "Help") or "UI_SF_ChainHelp"), PAD,
+        PAD + FONT_HGT_SMALL, COLOR.dim.r, COLOR.dim.g, COLOR.dim.b, 1, UIFont.Small)
     local p = self.preview
     if p then
-        local move = self.previewMove and self.byId[self.previewMove]
-        local caption = move and tr(move.name) or tostring(self.previewMove or "")
-        if move and not move.clip then
+        local entry = self.previewMove and self.byId[self.previewMove]
+        local caption = entry and tr(entry.name) or tostring(self.previewMove or "")
+        if entry and not entry.clip then
             caption = getText("UI_SF_ChainNoPreview", caption)
         end
         self:drawTextCentre(caption, p.x + p.width / 2, self.previewY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1,
@@ -269,14 +339,17 @@ function SFChainEditor:render()
     end
 end
 
--- open(playerNum, styleId, onDone): shows the editor for the style, in place of any editor already open.
--- onDone runs when it closes, however it closes.
-function SFChainEditor.open(playerNum, styleId, onDone)
+-- open(playerNum, options, onDone): shows the editor (options: { mode = "chain" }, or { mode = "guard" | "rest", item,
+-- itemName }), in place of any editor already open. onDone runs when it closes, however it closes.
+function SFChainEditor.open(playerNum, options, onDone)
     if SFChainEditor.instance then
         SFChainEditor.instance:finish()
     end
+    if type(options) ~= "table" then
+        options = { mode = "chain" }
+    end
     local x = (getCore():getScreenWidth() - WIDTH) / 2
-    local editor = SFChainEditor:new(x, 120, playerNum, styleId, onDone)
+    local editor = SFChainEditor:new(x, 120, playerNum, options, onDone)
     editor:initialise()
     editor:addToUIManager()
     SFChainEditor.instance = editor

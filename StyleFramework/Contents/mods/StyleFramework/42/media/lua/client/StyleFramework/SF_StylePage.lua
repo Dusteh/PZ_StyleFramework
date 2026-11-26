@@ -1,19 +1,39 @@
--- The Styles page, organised by item: every item type the player carries that can be held (and empty hands), each
--- with the ways it can be held (main hand, off hand, both hands; SF.gripsFor) and the styles the player has learned
--- for it held that way. A grip with none gets the game's default behavior, and says so.
--- Two buttons: Enable (turn the style on and make it the pick for that item held that way, whether or not it's in
--- hand now) and Disable (turn the style off, for every item; with no other style, the game's default behavior
--- An item that layers accept (an enchanted focus, say: SF_Layers.lua) has its own heading, and a Layer section under
--- its grips: the layers the player knows for it. The same two buttons become Assign (put this layer on this item)
--- and Remove. Layers are per item, so two foci of one type each have their own.
--- A third button, Chain, opens the chain editor (SF_ChainEditor.lua) for a style with attacks: four moves of the
--- player's own in place of the style's combo. The details show the chain in use.
+-- The Styles page: what the player's swings do now, and what they can change.
+--
+--   Main hand: Katana   Off hand: empty
+--   Fighting with: One-handed blade (Main hand)
+--   Chain: yours                                    Chain...  /  Default
+--     1  Side swing (Two-handed)          Both hands   <- next
+--     2  Overhead (One-handed)            Main hand
+--     3  cut1 (Photon Sword)              Both hands
+--     4  Spear lunge (Spear)              Both hands
+--     Heavy: Slam > Cleave
+--   Guard: Katana                                   Pick pose...  /  Default
+--     Center block (Photon Sword)         Both hands   default
+--   At rest: Katana                                 Pick pose...  /  Default
+--     Sword at rest (Photon Sword)        Main hand    default
+--     Center block (Photon Sword)         Both hands   default
+--   School (on a focus only)                        Choose  /  Clear
+--     Fire                                Chosen
+--     Ice
+--
+-- - The chain is the player's (SF.getChain), for every melee weapon; without one, the held style's combo. Each step
+--   shows its grip: the hands the weapon moves to before that swing (SF_Grip.lua). The step the next swing plays is
+--   marked. Chain... opens the editor (SF_ChainEditor.lua); Default makes the chain the held item's own four swings
+--   (SF.defaultChain: its style's combo, else the game's swings for its kind). The heavy line is the held weapon's
+--   heavy style's (SF.heavyStyle), whichever grip the chain has it in.
+-- - The guard pose is per item, for what the main hand holds (SF.getGuardPose): the player's pick, or the item's
+--   style's. Pick pose... opens the editor on the guard poses; Default forgets the pick.
+-- - The rest pose works the same way (SF.getRestPose): what the character holds standing or walking, not aiming or
+--   guarding, and the hands the weapon rests in.
+-- - The school is the player's chosen layer (SF.chooseLayer), shown only while they hold an item a layer accepts (a
+--   focus): it applies to every such item, across the chain.
 -- It's a tab of the character info window (SF_InfoTab.lua), and like any tab it can be dragged out into a window.
 --
--- It reads everything through the public API (SF.catalogue, SF.choose, SF.setEnabled), so another mod could build
--- its own page the same way.
+-- It reads everything through the public API, so another mod could build its own page the same way.
 require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Moves"
+require "StyleFramework/SF_Attacks"
 local SFChainEditor = require "StyleFramework/SF_ChainEditor"
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
@@ -27,14 +47,11 @@ local ROW_HGT = FONT_HGT_SMALL + 8
 local LIST_HGT = ROW_HGT * 14
 local DETAIL_LINES = 4
 local BUTTON_HGT = FONT_HGT_SMALL + 8
-local REFRESH_EVERY = 20 -- frames between re-reading the inventory and styles while the page is shown
-local INDENT_GRIP, INDENT_STYLE = 22, 36
+local REFRESH_EVERY = 20 -- frames between re-reading what's held and chosen while the page is shown
+local INDENT = 22
 
 local COLOR = {
-    item = { r = 0.85, g = 0.8, b = 0.55 },
-    itemIdle = { r = 0.7, g = 0.66, b = 0.5 },
-    grip = { r = 0.75, g = 0.75, b = 0.75 },
-    gripHeld = { r = 0.9, g = 0.9, b = 0.9 },
+    head = { r = 0.85, g = 0.8, b = 0.55 },
     active = { r = 0.45, g = 0.9, b = 0.45 },
     pick = { r = 0.9, g = 0.85, b = 0.5 },
     text = { r = 0.9, g = 0.9, b = 0.9 },
@@ -43,7 +60,8 @@ local COLOR = {
     dim = { r = 0.65, g = 0.65, b = 0.65 },
 }
 
--- A style's name, group and description are translation keys or plain text.
+local POSE_NAMES = { guard = "Guard", rest = "Rest" } -- a pose kind and its name in the API and text keys
+
 local function tr(text)
     if not text or text == "" then
         return ""
@@ -55,42 +73,21 @@ local function slotLabel(slot)
     return getText("UI_SF_Slot_" .. slot)
 end
 
-local function itemName(entry)
-    return entry.key == "empty" and getText("UI_SF_EmptyHands") or entry.name
+local function gripLabel(grip)
+    local slot = grip and SF.GRIPS[grip]
+    return slot and slotLabel(slot) or ""
 end
 
 local function heldName(item)
     return item and item:getDisplayName() or getText("UI_SF_Empty")
 end
 
--- "Katana in the main hand", "an empty off hand": an item held a way, for the detail lines.
-local function gripPhrase(entry, slot)
-    if entry.key == "empty" then
-        return getText("UI_SF_EmptyPhrase_" .. slot)
+local function stepLabel(step)
+    if not step then
+        return "?"
     end
-    return getText("UI_SF_ItemPhrase_" .. slot, entry.name)
-end
-
--- A catalogue item's grips, each with only the styles the player knows (the page lists only those).
-local function knownGrips(entry)
-    local grips = {}
-    for _, grip in ipairs(entry.grips) do
-        local styles = {}
-        for _, e in ipairs(grip.entries) do
-            if e.known then
-                styles[#styles + 1] = e
-            end
-        end
-        grips[#grips + 1] = { grip = grip, styles = styles }
-    end
-    return grips
-end
-
-local function isHeld(entry)
-    for _ in pairs(entry.held) do
-        return true
-    end
-    return false
+    local group = tr(step.group)
+    return group ~= "" and (tr(step.name) .. " (" .. group .. ")") or tr(step.name)
 end
 
 local SFStylePage = ISPanelJoypad:derive("SFStylePage")
@@ -99,8 +96,7 @@ function SFStylePage:new(x, y, playerNum)
     local o = ISPanelJoypad.new(self, x, y, WIDTH, 100)
     o.playerNum = playerNum
     o.background = false
-    o.selected = nil -- { kind = "style" or "layer", entry (catalogue entry id), slot, id }
-    o.expanded = {}  -- catalogue entry id -> true / false; unset: expanded while held
+    o.selected = nil -- { kind = "chain" | "guard" | "rest" | "layer", id }
     o.key = nil
     o.countdown = 0
     return o
@@ -121,18 +117,16 @@ function SFStylePage:createChildren()
 
     self.detailY = y + LIST_HGT + PAD
     local buttonY = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
-    local buttonW = math.floor((WIDTH - PAD * 4) / 3)
-    local function button(i, title, tooltip, onclick)
-        local b = ISButton:new(PAD + (buttonW + PAD) * (i - 1), buttonY, buttonW, BUTTON_HGT, title, self, onclick)
+    local buttonW = math.floor((WIDTH - PAD * 3) / 2)
+    local function button(i, onclick)
+        local b = ISButton:new(PAD + (buttonW + PAD) * (i - 1), buttonY, buttonW, BUTTON_HGT, "", self, onclick)
         b:initialise()
         b:instantiate()
-        b:setTooltip(tooltip)
         self:addChild(b)
         return b
     end
-    self.enableButton = button(1, getText("UI_SF_Enable"), getText("UI_SF_Enable_tooltip"), SFStylePage.onEnable)
-    self.disableButton = button(2, getText("UI_SF_Disable"), getText("UI_SF_Disable_tooltip"), SFStylePage.onDisable)
-    self.chainButton = button(3, getText("UI_SF_Chain"), getText("UI_SF_Chain_tooltip"), SFStylePage.onChain)
+    self.firstButton = button(1, SFStylePage.onFirst)
+    self.secondButton = button(2, SFStylePage.onSecond)
     self.fullHeight = buttonY + BUTTON_HGT + PAD
     self:setHeight(self.fullHeight)
     self:refresh(true)
@@ -146,68 +140,63 @@ function SFStylePage:player()
     return nil
 end
 
-function SFStylePage:isExpanded(entry)
-    local set = self.expanded[entry.id]
-    if set ~= nil then
-        return set
-    end
-    return isHeld(entry)
-end
-
-local function sameSelection(a, kind, entryId, slot, id)
-    return a ~= nil and a.kind == kind and a.entry == entryId and a.slot == slot and a.id == id
-end
-
--- The selection a row stands for, or nil (headings and notes can't be selected).
-local function selectionOf(row)
-    if row.style then
-        return { kind = "style", entry = row.entry.id, slot = row.grip.slot, id = row.style.style.id }
-    elseif row.layer then
-        return { kind = "layer", entry = row.entry.id, id = row.layer.layer.id }
-    end
-    return nil
-end
-
-local function knownLayers(entry)
-    local list = {}
-    for _, e in ipairs(entry.layers and entry.layers.entries or {}) do
-        if e.known then
-            list[#list + 1] = e
+-- The items held now that a layer accepts (a focus), and the layers the player knows for them.
+local function schoolLayers(player, loadout)
+    local seen, list = {}, {}
+    for _, item in ipairs({ loadout.primary or false, loadout.secondary or false }) do
+        if item then
+            for _, layer in ipairs(SF.layersFor(item)) do
+                if not seen[layer.id] and SF._layerKnown(layer, player) then
+                    seen[layer.id] = true
+                    list[#list + 1] = layer
+                end
+            end
         end
     end
     return list
 end
 
--- Rebuilds the rows when anything shown has changed: what's carried or held, the active styles, picks, or
--- what's expanded.
+-- Reads everything the page shows, as a view table, and a key that changes whenever any of it does.
+function SFStylePage:read(player)
+    local loadout = SF.getLoadout(player)
+    local steps, source = SF.getCombo(player)
+    local heavyStyle = SF.heavyStyle(player)
+    local next = SF.getNextStep(player)
+    local weapon = loadout.primary
+    local pose, picked = SF.getGuardPose(player, weapon)
+    local rest, restPicked = SF.getRestPose(player, weapon)
+    local view = {
+        loadout = loadout, slots = SF.describe(player, loadout), steps = steps or {}, source = source,
+        own = SF.getChain(player) ~= nil, heavyStyle = heavyStyle,
+        defaultChain = SF.defaultChain(player, weapon), next = next, weapon = weapon,
+        guardKey = SF.itemKey(weapon),
+        poses = { guard = { pose = pose, picked = picked }, rest = { pose = rest, picked = restPicked } }, layers = schoolLayers(player, loadout),
+        chosen = SF.getChosenLayerId(player),
+    }
+    local parts = { loadout.signature, tostring(source), next and next.ref or "-", pose and pose.id or "-",
+        tostring(picked), rest and rest.id or "-", tostring(restPicked), tostring(view.chosen), tostring(view.own), heavyStyle and heavyStyle.id or "-",
+        view.defaultChain and table.concat(view.defaultChain, ",") or "-" }
+    for _, step in ipairs(view.steps) do
+        parts[#parts + 1] = step.ref
+    end
+    for _, layer in ipairs(view.layers) do
+        parts[#parts + 1] = "L" .. layer.id
+    end
+    return view, table.concat(parts, "|")
+end
+
+local function sameSelection(a, b)
+    return a ~= nil and b ~= nil and a.kind == b.kind and a.id == b.id
+end
+
+-- Rebuilds the rows when anything shown has changed.
 function SFStylePage:refresh(force)
     local player = self:player()
     if not player then
         return
     end
-    local loadout = SF.getLoadout(player)
-    local items = {}
-    local parts = { loadout.signature }
-    for _, entry in ipairs(SF.catalogue(player, loadout)) do
-        local grips = knownGrips(entry)
-        if #grips > 0 then
-            local expanded = self:isExpanded(entry)
-            items[#items + 1] = { entry = entry, grips = grips, expanded = expanded }
-            parts[#parts + 1] = entry.id .. (expanded and "+" or "-") .. (entry.name or "")
-            for _, g in ipairs(grips) do
-                for _, e in ipairs(g.styles) do
-                    parts[#parts + 1] = g.grip.slot .. e.style.id .. (e.enabled and "e" or "") ..
-                        (e.active and "a" or "") .. (e.picked and "p" or "") .. (e.fits and "f" or "")
-                end
-            end
-            for _, e in ipairs(knownLayers(entry)) do
-                parts[#parts + 1] = "L" .. e.layer.id .. (e.assigned and "a" or "")
-            end
-        end
-    end
-    self.loadout = loadout
-    self.slots = SF.describe(player, loadout)
-    local key = table.concat(parts, "|")
+    local view, key = self:read(player)
+    self.view = view
     if not force and key == self.key then
         return
     end
@@ -215,180 +204,156 @@ function SFStylePage:refresh(force)
 
     local yScroll = self.list:getYScroll()
     self.list:clear()
-    local selectedIndex, firstHeld
-    for _, it in ipairs(items) do
-        local entry = it.entry
-        self.list:addItem(itemName(entry), { item = it })
-        if it.expanded then
-            for _, g in ipairs(it.grips) do
-                self.list:addItem(slotLabel(g.grip.slot), { grip = g.grip, entry = entry })
-                for _, e in ipairs(g.styles) do
-                    local row = self.list:addItem(tr(e.style.name), { style = e, grip = g.grip, entry = entry })
-                    if sameSelection(self.selected, "style", entry.id, g.grip.slot, e.style.id) then
-                        selectedIndex = row.itemindex
-                    end
-                    -- With nothing selected yet, start on the style in use for what's held.
-                    if not firstHeld and g.grip.held and e.active then
-                        firstHeld = row.itemindex
-                    end
-                end
-                if #g.styles == 0 then
-                    self.list:addItem(getText("UI_SF_BaseGame"), { info = true, indent = INDENT_STYLE })
-                end
-            end
-            if entry.layers then
-                self.list:addItem(getText("UI_SF_Layer"), { layerHead = true, entry = entry })
-                local known = knownLayers(entry)
-                for _, e in ipairs(known) do
-                    local row = self.list:addItem(tr(e.layer.name), { layer = e, entry = entry })
-                    if sameSelection(self.selected, "layer", entry.id, nil, e.layer.id) then
-                        selectedIndex = row.itemindex
-                    end
-                end
-                if #known == 0 then
-                    self.list:addItem(getText("UI_SF_NoLayers"), { info = true, indent = INDENT_STYLE })
-                end
-            end
+    local list = self.list
+    local function add(text, row)
+        local item = list:addItem(text, row)
+        if row.select and sameSelection(row.select, self.selected) then
+            list.selected = item.itemindex
+        end
+        return item
+    end
+    list.selected = -1
+
+    -- The chain.
+    local chainSelect = { kind = "chain", id = "chain" }
+    local sourceText
+    if view.source == "player" then
+        sourceText = getText("UI_SF_ChainSource_Yours")
+    elseif view.source then
+        sourceText = getText("UI_SF_ChainSource_Style", tr(SF.getStyle(view.source).name))
+    else
+        sourceText = getText("UI_SF_ChainSource_None")
+    end
+    add(getText("UI_SF_ChainHead", sourceText), { head = true, select = chainSelect })
+    for i, step in ipairs(view.steps) do
+        add(i .. "  " .. stepLabel(step), { step = step, index = i, select = chainSelect,
+            isNext = view.next ~= nil and not view.next.heavy and view.next.ref == step.ref })
+    end
+    if #view.steps == 0 then
+        add(getText("UI_SF_ChainNone"), { info = true })
+    end
+    local heavy = view.heavyStyle and view.heavyStyle.attacks.heavy
+    if heavy then
+        local names = {}
+        for _, name in ipairs(heavy.combo or { heavy.move }) do
+            names[#names + 1] = tostring(name)
+        end
+        add(getText("UI_SF_ChainHeavy", table.concat(names, " > ")), { info = true, select = chainSelect })
+    end
+
+    -- The guard and rest poses for what the main hand holds.
+    for _, kind in ipairs({ "guard", "rest" }) do
+        local Name = POSE_NAMES[kind]
+        local select = { kind = kind, id = view.guardKey }
+        local shown = view.poses[kind]
+        add(getText("UI_SF_" .. Name .. "Head", heldName(view.weapon)), { head = true, select = select })
+        add(shown.pose and tr(shown.pose.name) or getText("UI_SF_" .. Name .. "None"),
+            { poseKind = kind, select = select })
+    end
+
+    -- The school, on a focus only.
+    if #view.layers > 0 then
+        add(getText("UI_SF_SchoolHead"), { head = true })
+        for _, layer in ipairs(view.layers) do
+            add(tr(layer.name), { layer = layer, select = { kind = "layer", id = layer.id } })
         end
     end
-    if #items == 0 then
-        self.list:addItem(getText("UI_SF_NoStyles"), { info = true })
+
+    if list.selected == -1 then
+        -- Nothing selected yet, or what was is gone: start on the chain.
+        self.selected = chainSelect
+        list.selected = 1
     end
-    self.list.selected = selectedIndex or (not self.selected and firstHeld) or -1
-    self:rememberSelection()
-    self.list:setYScroll(yScroll)
+    list:setYScroll(yScroll)
     self:updateButtons()
 end
 
--- Keeps the selection across rebuilds; a selected row hidden by collapsing its item stays remembered.
-function SFStylePage:rememberSelection()
-    local row = self.list.items[self.list.selected]
-    local selection = row and selectionOf(row.item)
-    if selection then
-        self.selected = selection
-    end
-end
-
--- The selected style row: its style entry, grip and item entry (from SF.catalogue), or nil.
 function SFStylePage:selectedRow()
     local row = self.list.items[self.list.selected]
-    if row and row.item.style then
-        return row.item.style, row.item.grip, row.item.entry
-    end
-    return nil
+    return row and row.item or nil
 end
 
--- The selected layer row: its layer entry and item entry, or nil.
-function SFStylePage:selectedLayer()
-    local row = self.list.items[self.list.selected]
-    if row and row.item.layer then
-        return row.item.layer, row.item.entry
-    end
-    return nil
-end
-
-function SFStylePage:setButtons(kind)
-    if self.buttonKind == kind then
-        return
-    end
-    self.buttonKind = kind
-    local on, off = "Enable", "Disable"
-    if kind == "layer" then
-        on, off = "Assign", "Remove"
-    end
-    self.enableButton:setTitle(getText("UI_SF_" .. on))
-    self.enableButton:setTooltip(getText("UI_SF_" .. on .. "_tooltip"))
-    self.disableButton:setTitle(getText("UI_SF_" .. off))
-    self.disableButton:setTooltip(getText("UI_SF_" .. off .. "_tooltip"))
-end
+local BUTTONS = {
+    chain = { "UI_SF_Chain", "UI_SF_ChainDefault" },
+    guard = { "UI_SF_GuardPick", "UI_SF_GuardDefault" },
+    rest = { "UI_SF_RestPick", "UI_SF_RestDefault" },
+    layer = { "UI_SF_Choose", "UI_SF_Clear" },
+}
 
 function SFStylePage:updateButtons()
-    local layer = self:selectedLayer()
-    if layer then
-        self:setButtons("layer")
-        self.enableButton:setEnable(not layer.assigned)
-        self.disableButton:setEnable(layer.assigned)
-        self.chainButton:setEnable(false)
-        return
+    local kind = self.selected and self.selected.kind or "chain"
+    local keys = BUTTONS[kind]
+    self.firstButton:setTitle(getText(keys[1]))
+    self.firstButton:setTooltip(getText(keys[1] .. "_tooltip"))
+    self.secondButton:setTitle(getText(keys[2]))
+    self.secondButton:setTooltip(getText(keys[2] .. "_tooltip"))
+    local view = self.view or {}
+    local id = self.selected and self.selected.id
+    if kind == "chain" then
+        self.firstButton:setEnable(true)
+        self.secondButton:setEnable(view.defaultChain ~= nil)
+    elseif POSE_NAMES[kind] then
+        self.firstButton:setEnable(#SF["get" .. POSE_NAMES[kind] .. "Poses"]() > 0)
+        self.secondButton:setEnable(view.poses ~= nil and view.poses[kind].picked == true)
+    else
+        self.firstButton:setEnable(view.chosen ~= id)
+        self.secondButton:setEnable(view.chosen == id)
     end
-    self:setButtons("style")
-    local e = self:selectedRow()
-    self.chainButton:setEnable(e ~= nil and SF.canCustomizeChain(e.style.id))
-    -- Enable turns a disabled style on, or makes an enabled one the pick for this item held this way.
-    self.enableButton:setEnable(e ~= nil and (not e.enabled or not e.picked))
-    self.disableButton:setEnable(e ~= nil and e.enabled)
 end
 
--- Clicking an item expands or collapses it; clicking a grip or the Layer heading does nothing. Only styles and
--- layers can be selected.
+-- Clicking a row selects what it stands for; rows that stand for nothing keep the selection.
 function SFStylePage:onSelect(row)
-    if row.style or row.layer then
-        self:rememberSelection()
-        self:updateButtons()
-        return
-    end
-    if row.item then
-        self.expanded[row.item.entry.id] = not row.item.expanded
-    end
-    -- The click moved the list's selection onto a heading: put it back on the selected row (if still shown).
-    self.list.selected = -1
-    for i, r in ipairs(self.list.items) do
-        local selection = selectionOf(r.item)
-        if selection and self.selected and sameSelection(self.selected, selection.kind, selection.entry,
-                selection.slot, selection.id) then
-            self.list.selected = i
+    if row and row.select then
+        self.selected = row.select
+    else
+        for i, r in ipairs(self.list.items) do
+            if r.item.select and sameSelection(r.item.select, self.selected) then
+                self.list.selected = i
+                break
+            end
         end
-    end
-    if row.item then
-        self:refresh(true)
     end
     self:updateButtons()
 end
 
-function SFStylePage:onEnable()
+function SFStylePage:onFirst()
     local player = self:player()
-    if not player then
+    local sel = self.selected
+    if not player or not sel then
         return
     end
-    local layer, layerEntry = self:selectedLayer()
-    if layer then
-        SF.assignLayer(player, layerEntry.item, layer.layer.id)
+    local function done()
         self:refresh(true)
-        return
     end
-    local e, grip, entry = self:selectedRow()
-    if e then
-        SF.setEnabled(player, e.style.id, true)
-        SF.choose(player, grip.slot, e.style.id, entry.key)
-        self:refresh(true)
+    if sel.kind == "chain" then
+        SFChainEditor.open(self.playerNum, { mode = "chain" }, done)
+    elseif POSE_NAMES[sel.kind] then
+        local view = self.view or {}
+        SFChainEditor.open(self.playerNum, { mode = sel.kind, item = view.guardKey, itemName = heldName(view.weapon) },
+            done)
+    elseif sel.kind == "layer" then
+        SF.chooseLayer(player, sel.id)
+        done()
     end
 end
 
-function SFStylePage:onChain()
-    local e = self:selectedRow()
-    if e and SF.canCustomizeChain(e.style.id) then
-        SFChainEditor.open(self.playerNum, e.style.id, function()
-            self:refresh(true)
-        end)
-    end
-end
-
-function SFStylePage:onDisable()
+function SFStylePage:onSecond()
     local player = self:player()
-    if not player then
+    local sel = self.selected
+    if not player or not sel then
         return
     end
-    local layer, layerEntry = self:selectedLayer()
-    if layer then
-        SF.assignLayer(player, layerEntry.item, nil)
-        self:refresh(true)
-        return
+    if sel.kind == "chain" then
+        local chain = SF.defaultChain(player, player:getPrimaryHandItem())
+        if chain then
+            SF.setChain(player, chain)
+        end
+    elseif POSE_NAMES[sel.kind] then
+        SF["set" .. POSE_NAMES[sel.kind] .. "Pose"](player, sel.id, nil)
+    elseif sel.kind == "layer" then
+        SF.chooseLayer(player, nil)
     end
-    local e = self:selectedRow()
-    if e then
-        SF.setEnabled(player, e.style.id, false)
-        self:refresh(true)
-    end
+    self:refresh(true)
 end
 
 local function drawRight(list, text, y, color)
@@ -401,67 +366,48 @@ end
 function SFStylePage.drawRow(list, y, item, alt)
     local row = item.item
     local textY = y + (item.height - FONT_HGT_SMALL) / 2
-    if row.info then
-        list:drawText(item.text, row.indent or 6, textY, COLOR.idle.r, COLOR.idle.g, COLOR.idle.b, 1, UIFont.Small)
-        return y + item.height
-    end
-    if row.item then
-        local it = row.item
-        local held = isHeld(it.entry)
-        local c = held and COLOR.item or COLOR.itemIdle
-        list:drawText((it.expanded and "- " or "+ ") .. item.text, 6, textY, c.r, c.g, c.b, 1, UIFont.Small)
-        if held then
-            local where = {}
-            for _, slot in ipairs(SF.SLOTS) do
-                if it.entry.held[slot] then
-                    where[#where + 1] = slotLabel(slot)
-                end
-            end
-            drawRight(list, getText("UI_SF_HeldIn", table.concat(where, ", ")), textY, COLOR.dim)
-        end
-        return y + item.height
-    end
-    if row.layerHead then
-        list:drawText(item.text, INDENT_GRIP, textY, COLOR.grip.r, COLOR.grip.g, COLOR.grip.b, 1, UIFont.Small)
-        return y + item.height
-    end
-    if not row.style and not row.layer then
-        local c = row.grip.held and COLOR.gripHeld or COLOR.grip
-        list:drawText(item.text, INDENT_GRIP, textY, c.r, c.g, c.b, 1, UIFont.Small)
-        return y + item.height
-    end
-    if list.items[list.selected] == item then
+    local page = list.parent
+    local selected = page and page.selected and row.select and sameSelection(row.select, page.selected)
+    if selected and not row.head then
         list:drawSelection(0, y, list:getWidth(), item.height - 1)
-    elseif list.mouseoverselected == item.index and list:isMouseOver() and not list:isMouseOverScrollBar() then
+    elseif row.select and list.mouseoverselected == item.index and list:isMouseOver() and
+            not list:isMouseOverScrollBar() then
         list:drawMouseOverHighlight(0, y, list:getWidth(), item.height - 1)
     end
-    if row.layer then
-        list:drawText(item.text, INDENT_STYLE, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
-        if row.layer.assigned then
-            drawRight(list, getText("UI_SF_Status_Assigned"), textY, COLOR.active)
+    if row.head then
+        list:drawText(item.text, 6, textY, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1, UIFont.Small)
+        return y + item.height
+    end
+    if row.info then
+        list:drawText(item.text, INDENT, textY, COLOR.idle.r, COLOR.idle.g, COLOR.idle.b, 1, UIFont.Small)
+        return y + item.height
+    end
+    if row.step then
+        local c = row.isNext and COLOR.active or COLOR.text
+        list:drawText(item.text, INDENT, textY, c.r, c.g, c.b, 1, UIFont.Small)
+        local grip = gripLabel(row.step.grip)
+        local right = row.isNext and getText("UI_SF_StepNext", grip) or grip
+        drawRight(list, right, textY, row.isNext and COLOR.active or COLOR.dim)
+        return y + item.height
+    end
+    if row.poseKind then
+        local view = page and page.view or {}
+        local shown = view.poses and view.poses[row.poseKind] or {}
+        list:drawText(item.text, INDENT, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
+        if shown.pose then
+            local status = shown.picked and getText("UI_SF_Status_Pick") or getText("UI_SF_Status_Default")
+            drawRight(list, gripLabel(shown.pose.grip) .. "   " .. status, textY,
+                shown.picked and COLOR.pick or COLOR.dim)
         end
         return y + item.height
     end
-    local e = row.style
-    local status, color
-    if not e.enabled then
-        status, color = getText("UI_SF_Status_Disabled"), COLOR.disabled
-    elseif e.active then
-        status, color = getText("UI_SF_Status_Active"), COLOR.active
-    elseif e.picked then
-        status, color = getText("UI_SF_Status_Pick"), COLOR.pick
-    else
-        status, color = "", COLOR.idle
-    end
-    local nameColor = e.enabled and COLOR.text or COLOR.disabled
-    list:drawText(item.text, INDENT_STYLE, textY, nameColor.r, nameColor.g, nameColor.b, 1, UIFont.Small)
-    local group = tr(e.style.group)
-    if group ~= "" then
-        local x = INDENT_STYLE + getTextManager():MeasureStringX(UIFont.Small, item.text) + 8
-        list:drawText(group, x, textY, COLOR.disabled.r, COLOR.disabled.g, COLOR.disabled.b, 1, UIFont.Small)
-    end
-    if status ~= "" then
-        drawRight(list, status, textY, color)
+    if row.layer then
+        local view = page and page.view or {}
+        list:drawText(item.text, INDENT, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
+        if view.chosen == row.layer.id then
+            drawRight(list, getText("UI_SF_Status_Chosen"), textY, COLOR.active)
+        end
+        return y + item.height
     end
     return y + item.height
 end
@@ -478,7 +424,7 @@ end
 -- "Main hand: Katana   Off hand: empty", or "Both hands: Katana".
 function SFStylePage:holdingText()
     local parts = {}
-    for _, slot in ipairs(self.slots or {}) do
+    for _, slot in ipairs(self.view and self.view.slots or {}) do
         if slot.live then
             parts[#parts + 1] = slotLabel(slot.slot) .. ": " .. heldName(slot.item)
         end
@@ -488,7 +434,7 @@ end
 
 function SFStylePage:activeText()
     local parts = {}
-    for _, slot in ipairs(self.slots or {}) do
+    for _, slot in ipairs(self.view and self.view.slots or {}) do
         if slot.active then
             parts[#parts + 1] = getText("UI_SF_ActiveIn", tr(slot.active.name), slotLabel(slot.slot))
         end
@@ -499,59 +445,6 @@ function SFStylePage:activeText()
     return getText("UI_SF_ActiveStyle", table.concat(parts, ", ")), true
 end
 
-function SFStylePage:detailLines(e, grip, entry)
-    local wrapWidth = WIDTH - PAD * 2
-    local function wrap(text, color, into)
-        local wrapped = getTextManager():WrapText(UIFont.Small, text, wrapWidth)
-        for line in tostring(wrapped):gmatch("[^\n]+") do
-            into[#into + 1] = { text = line, color = color }
-        end
-        return into
-    end
-    local lines = {}
-    local description = tr(e.style.description)
-    if description ~= "" then
-        wrap(description, COLOR.dim, lines)
-    end
-    local phrase = gripPhrase(entry, grip.slot)
-    local state
-    if not e.enabled then
-        state = getText("UI_SF_Detail_Disabled")
-    elseif e.active then
-        state = getText("UI_SF_Detail_Active", phrase)
-    elseif e.picked and grip.held then
-        state = getText("UI_SF_Detail_PickNoFit", phrase)
-    elseif e.picked then
-        state = getText("UI_SF_Detail_Pick", phrase)
-    else
-        state = getText("UI_SF_Detail_NotPick", phrase)
-    end
-    -- The state always shows, and the chain for a style with attacks: they replace the description's last lines
-    -- when space runs out.
-    local stateLines = wrap(state, COLOR.text, {})
-    local chainLines = {}
-    local player = self:player()
-    if player and e.style.attacks then
-        local names = {}
-        for _, id in ipairs(SF.getCombo(player, e.style)) do
-            local move = SF.getMove(id)
-            names[#names + 1] = move and tr(move.name) or id
-        end
-        local key = SF.getChain(player, e.style.id) and "UI_SF_Detail_ChainOwn" or "UI_SF_Detail_ChainStyle"
-        chainLines = wrap(getText(key, table.concat(names, " > ")), COLOR.pick, {})
-    end
-    while #lines > 0 and #lines + #chainLines + #stateLines > DETAIL_LINES do
-        table.remove(lines)
-    end
-    for _, line in ipairs(chainLines) do
-        lines[#lines + 1] = line
-    end
-    for _, line in ipairs(stateLines) do
-        lines[#lines + 1] = line
-    end
-    return lines
-end
-
 local function wrapInto(text, color, into)
     local wrapped = getTextManager():WrapText(UIFont.Small, text, WIDTH - PAD * 2)
     for line in tostring(wrapped):gmatch("[^\n]+") do
@@ -560,13 +453,46 @@ local function wrapInto(text, color, into)
     return into
 end
 
-function SFStylePage:layerDetailLines(e, entry)
-    local lines = {}
-    local description = tr(e.layer.description)
-    if description ~= "" then
-        wrapInto(description, COLOR.dim, lines)
+-- The detail lines for the selection: a description (cut first when space runs out) and its state.
+function SFStylePage:detailLines()
+    local view = self.view or {}
+    local sel = self.selected
+    local row = self:selectedRow()
+    local description, state = "", ""
+    if not sel then
+        return {}
     end
-    local state = getText(e.assigned and "UI_SF_Detail_LayerOn" or "UI_SF_Detail_LayerOff", entry.name)
+    if sel.kind == "chain" then
+        if row and row.step then
+            local step = row.step
+            local grip = gripLabel(step.grip)
+            description = getText("UI_SF_StepDetail", row.index, stepLabel(step),
+                grip ~= "" and grip or getText("UI_SF_GripKeep"))
+            local player = self:player()
+            if step.style and player and SF.stepMove(player, step) == "" then
+                state = getText("UI_SF_StepNeedsStyle", tr(SF.getStyle(step.style).name))
+            end
+        end
+        if state == "" then
+            state = getText(view.source == "player" and "UI_SF_Detail_ChainOwn" or
+                (view.source and "UI_SF_Detail_ChainStyle" or "UI_SF_Detail_ChainNone"))
+        end
+    elseif POSE_NAMES[sel.kind] then
+        local Name = POSE_NAMES[sel.kind]
+        local shown = view.poses and view.poses[sel.kind] or {}
+        description = shown.pose and tr(shown.pose.description) or ""
+        if not shown.pose then
+            state = getText("UI_SF_Detail_" .. Name .. "None", heldName(view.weapon))
+        else
+            state = getText(shown.picked and ("UI_SF_Detail_" .. Name .. "Pick") or
+                ("UI_SF_Detail_" .. Name .. "Default"), heldName(view.weapon))
+        end
+    elseif sel.kind == "layer" then
+        local layer = SF.getLayer(sel.id)
+        description = layer and tr(layer.description) or ""
+        state = getText(view.chosen == sel.id and "UI_SF_Detail_SchoolOn" or "UI_SF_Detail_SchoolOff")
+    end
+    local lines = description ~= "" and wrapInto(description, COLOR.dim, {}) or {}
     local stateLines = wrapInto(state, COLOR.text, {})
     while #lines > 0 and #lines + #stateLines > DETAIL_LINES do
         table.remove(lines)
@@ -579,28 +505,16 @@ end
 
 function SFStylePage:render()
     ISPanelJoypad.render(self)
-    local player = self:player()
-    if not player then
+    if not self:player() then
         return
     end
     self:drawText(self:holdingText(), PAD, PAD, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
     local activeText, any = self:activeText()
     local c = any and COLOR.active or COLOR.dim
     self:drawText(activeText, PAD, PAD + FONT_HGT_SMALL, c.r, c.g, c.b, 1, UIFont.Small)
-
-    local lines
-    local layer, layerEntry = self:selectedLayer()
-    if layer then
-        lines = self:layerDetailLines(layer, layerEntry)
-    else
-        local e, grip, entry = self:selectedRow()
-        lines = e and self:detailLines(e, grip, entry) or nil
-    end
-    if lines then
-        for i, line in ipairs(lines) do
-            self:drawText(line.text, PAD, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
-                line.color.b, 1, UIFont.Small)
-        end
+    for i, line in ipairs(self:detailLines()) do
+        self:drawText(line.text, PAD, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
+            line.color.b, 1, UIFont.Small)
     end
     -- Like the game's own tabs, the page sets its window's size while it's shown: wide enough for the page and for
     -- every tab, so the tab bar doesn't scroll the first tabs out of sight.

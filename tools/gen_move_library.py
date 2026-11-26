@@ -15,7 +15,20 @@ For each move in MOVES it writes:
     two conditions and no condition priority, as many as ours, so without one ours would tie with them and lose.
     m_ConditionPriority 10 puts them above every node of the game's melee state whenever SFMove holds a library
     id, which happens only when the player chose that move.
-  - its registration in media/lua/shared/StyleFramework/SF_MoveLibrary.lua (SF.registerMove).
+  - its registration in media/lua/shared/StyleFramework/SF_MoveLibrary.lua (SF.registerMove), with its grip: the
+    one-handed and knife swings are held in the main hand ("one"), the rest in both hands ("two"). Before each
+    swing the weapon moves to that grip (SF_Grip.lua).
+It also writes the guard pose library (POSES): what the character holds up while the Guard key is down
+(SF.registerGuardPose, in SF_GuardLibrary.lua), each one of the game's own held aim loops named by our own nodes:
+  - media/AnimSets/player/idle/SFGuard<Name>.xml, standing still only (walking is driven by the walk clip's own
+    motion, so a held pose there would stop the character: walking with the guard up plays the game's walk).
+It needs SFGuard true and SFGuardPose (the pose's id). m_ConditionPriority 120 puts them above the game's idles
+and walks, and above Photon Sword's held rest (80), while the guard is up.
+And the rest pose library (REST_POSES): what the character holds standing or walking with a melee weapon, not
+aiming or guarding (SF.registerRestPose, in the same file), the game's own weapon idles, in idle/SFRest<Name>.xml
+only (standing still: walking is driven by the walk clip's own motion, so an idle there would stop the character),
+which need SFRestPose (the pose's id) and sneaking false, at m_ConditionPriority 100: above the game's idles and
+Photon Sword's rest, below a guard pose.
 Names and groups are translation keys, in shared/Translate/EN/UI.json.
 
 Each move's hit point and zombie hit reaction are the game's own node's for that swing (the game's melee
@@ -31,6 +44,57 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 MEDIA = os.path.join(ROOT, "StyleFramework", "Contents", "mods", "StyleFramework", "42", "media")
 NODES = os.path.join(MEDIA, "AnimSets", "player", "melee", "library")
 LUA = os.path.join(MEDIA, "lua", "shared", "StyleFramework", "SF_MoveLibrary.lua")
+POSE_LUA = os.path.join(MEDIA, "lua", "shared", "StyleFramework", "SF_GuardLibrary.lua")
+IDLE_DIR = os.path.join(MEDIA, "AnimSets", "player", "idle")
+
+ONE_HANDED_GROUPS = {"OneHanded", "Knife"}
+
+# (id, node name, the game's clip, grip). Held aim loops from the game's own aiming: low spear guard, the bat's
+# ready, the heavy weapon's ready, and the one-handed ready.
+POSES = [
+    ("sf.guard_spear", "Spear", "Bob_IdleAimSpear", "two"),
+    ("sf.guard_bat", "Bat", "Bob_IdleAimBat", "two"),
+    ("sf.guard_heavy", "Heavy", "Bob_IdleAim2H_Heavy", "two"),
+    ("sf.guard_1h", "OneHand", "Bob_IdleAim1Hand", "one"),
+]
+
+# (id, node name, the game's clip, grip). The game's own weapon idles: one-handed, two-handed (bat), heavy.
+REST_POSES = [
+    ("sf.rest_1h", "OneHand", "Bob_Idle", "one"),
+    ("sf.rest_bat", "Bat", "Bob_IdleBat", "two"),
+    ("sf.rest_heavy", "Heavy", "Bob_Idle2H_Heavy", "two"),
+]
+
+POSE_NODE = """<?xml version="1.0" encoding="utf-8"?>
+<!-- Style Framework's {kind} pose "{id}" ({where}): our own node naming one of the game's clips ({clip}). It needs
+     {needs}. Written by tools/gen_move_library.py. -->
+<animNode>
+\t<m_Name>SF{Kind}{node}{suffix}</m_Name>
+\t<m_AnimName>{clip}</m_AnimName>
+\t<m_Priority>260</m_Priority>
+\t<m_ConditionPriority>{priority}</m_ConditionPriority>
+\t<m_Looped>true</m_Looped>
+\t<m_BlendTime>0.2</m_BlendTime>
+\t<m_BlendOutTime>0.2</m_BlendOutTime>
+{conditions}{bones}</animNode>
+"""
+
+POSE_KINDS = {
+    "guard": dict(Kind="Guard", priority=120, needs='SFGuard true and SFGuardPose "{id}"', conditions=(
+        "\t<m_Conditions><m_Name>SFGuard</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n")),
+    "rest": dict(Kind="Rest", priority=100, needs='SFRestPose "{id}" and sneaking false', conditions=(
+        "\t<m_Conditions><m_Name>SFRestPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
+}
+
+
+POSE_LUA_HEADER = """-- Style Framework's pose libraries (SF_Moves.lua): the game's own held aim loops as guard poses, and its weapon
+-- idles as rest poses. Each has AnimSet nodes in media/AnimSets/player/idle and movement. Written by tools/gen_move_library.py: change POSES
+-- there and re-run, never this file.
+local SF = require "StyleFramework/SF_Moves"
+
+"""
 
 # (id, node name, clip, hit point, hit reaction, group, heavy). Heavy moves use the heavy swing's voice and
 # land their swing sound a little into the clip. The order is the order the picker lists them in.
@@ -123,10 +187,26 @@ def main():
     for move_id, name, clip, hit, reaction, group, heavy in MOVES:
         with open(os.path.join(NODES, "SFMove" + name + ".xml"), "w", encoding="utf-8") as f:
             f.write(node(move_id, name, clip, hit, reaction, heavy))
+        grip = "one" if group in ONE_HANDED_GROUPS else "two"
         lines.append(f'SF.registerMove{{ id = "{move_id}", name = "UI_SF_Move_{name}", '
-                     f'group = "UI_SF_MoveGroup_{group}", clip = "{clip}" }}\n')
+                     f'group = "UI_SF_MoveGroup_{group}", clip = "{clip}", grip = "{grip}" }}\n')
     with open(LUA, "w", encoding="utf-8") as f:
         f.write("".join(lines))
+    pose_lines = [POSE_LUA_HEADER]
+    for kind, poses in (("guard", POSES), ("rest", REST_POSES)):
+        k = POSE_KINDS[kind]
+        for pose_id, name, clip, grip in poses:
+            os.makedirs(IDLE_DIR, exist_ok=True)
+            with open(os.path.join(IDLE_DIR, "SF" + k["Kind"] + name + ".xml"), "w", encoding="utf-8") as f:
+                f.write(POSE_NODE.format(kind=kind, Kind=k["Kind"], id=pose_id, node=name, suffix="", clip=clip,
+                                         where="standing", needs=k["needs"].format(id=pose_id),
+                                         priority=k["priority"], conditions=k["conditions"].format(id=pose_id),
+                                         bones=""))
+            pose_lines.append(f'SF.register{k["Kind"]}Pose{{ id = "{pose_id}", name = "UI_SF_{k["Kind"]}_{name}", '
+                              f'group = "UI_SF_{k["Kind"]}Group_Game", clip = "{clip}", grip = "{grip}" }}\n')
+    with open(POSE_LUA, "w", encoding="utf-8") as f:
+        f.write("".join(pose_lines))
+    print(f"Wrote {len(POSES)} guard and {len(REST_POSES)} rest poses ({len(POSES) + len(REST_POSES)} AnimSet nodes) to {os.path.relpath(POSE_LUA, ROOT)}")
     print(f"Wrote {len(MOVES)} AnimSet nodes to {os.path.relpath(NODES, ROOT)} and {os.path.relpath(LUA, ROOT)}")
 
 
