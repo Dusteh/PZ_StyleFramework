@@ -101,9 +101,9 @@ function SF.gripTick(character)
 end
 
 -- guardPoseTick(character): keeps SFGuardPose and SFRestPose current: the held item's guard pose while guarding,
--- its rest pose while holding a melee weapon standing still, and not aiming, guarding or busy with an action ("" otherwise:
+-- its rest pose (its sneak pose, SFSneakPose, while sneaking) while holding a melee weapon standing still, and not aiming, guarding or busy with an action ("" otherwise:
 -- the game's own walk, run, sneak and actions play).
-local shownGuard, shownRest = {}, {}
+local shownGuard, shownRest, shownSneak = {}, {}, {}
 local function show(character, shown, variable, pose)
     local id = pose and pose.id or ""
     local num = character:getPlayerNum()
@@ -120,10 +120,14 @@ function SF.guardPoseTick(character)
     local weapon = character:getPrimaryHandItem()
     local guarding = SF.isGuarding(character)
     show(character, shownGuard, SF.VARIABLES.guardPose, guarding and SF.getGuardPose(character, weapon) or nil)
-    local resting = not guarding and not character:isAiming() and SF.isMeleeWeapon(weapon) and
-        not character:isPlayerMoving() and not character:isSneaking() and
-        not character:getVariableBoolean("PerformingAction") and character:getCharacterActions():isEmpty()
-    show(character, shownRest, SF.VARIABLES.restPose, resting and SF.getRestPose(character, weapon) or nil)
+    local still = not guarding and not character:isAiming() and SF.isMeleeWeapon(weapon) and
+        not character:isPlayerMoving() and not character:getVariableBoolean("PerformingAction") and
+        character:getCharacterActions():isEmpty()
+    local sneaking = character:isSneaking()
+    show(character, shownRest, SF.VARIABLES.restPose,
+        still and not sneaking and SF.getRestPose(character, weapon) or nil)
+    show(character, shownSneak, SF.VARIABLES.sneakPose,
+        still and sneaking and SF.getSneakPose(character, weapon) or nil)
 end
 
 -- The guard and rest poses a local player shows now ("" with none), for the relay.
@@ -133,6 +137,10 @@ end
 
 function SF.getShownRestPose(character)
     return shownRest[character:getPlayerNum()] or ""
+end
+
+function SF.getShownSneakPose(character)
+    return shownSneak[character:getPlayerNum()] or ""
 end
 
 SF.registerEffect(EFFECT, {

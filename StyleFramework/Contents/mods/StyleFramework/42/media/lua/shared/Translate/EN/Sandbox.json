@@ -1,0 +1,5 @@
+{
+    "Sandbox_StyleFramework": "Style Framework",
+    "Sandbox_StyleFramework_MaxSavedChains": "Saved Chains per Player",
+    "Sandbox_StyleFramework_MaxSavedChains_tooltip": "How many named chains each player can keep in the chain editor (at least 2). Lowering it keeps chains already saved, but no new ones can be saved past it."
+}

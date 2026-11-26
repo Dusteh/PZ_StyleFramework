@@ -12,6 +12,8 @@
 --     Center block (Photon Sword)         Both hands   default
 --   At rest: Katana                                 Pick pose...  /  Default
 --     Sword at rest (Photon Sword)        Main hand    default
+--   Sneaking: Katana                                Pick pose...  /  Default
+--     Sword low, sneaking (Photon Sword)  Main hand    default
 --     Center block (Photon Sword)         Both hands   default
 --   School (on a focus only)                        Choose  /  Clear
 --     Fire                                Chosen
@@ -25,7 +27,7 @@
 -- - The guard pose is per item, for what the main hand holds (SF.getGuardPose): the player's pick, or the item's
 --   style's. Pick pose... opens the editor on the guard poses; Default forgets the pick.
 -- - The rest pose works the same way (SF.getRestPose): what the character holds standing or walking, not aiming or
---   guarding, and the hands the weapon rests in.
+--   guarding, and the hands the weapon rests in. The sneak pose is the same while sneaking (SF.getSneakPose).
 -- - The school is the player's chosen layer (SF.chooseLayer), shown only while they hold an item a layer accepts (a
 --   focus): it applies to every such item, across the chain.
 -- It's a tab of the character info window (SF_InfoTab.lua), and like any tab it can be dragged out into a window.
@@ -60,7 +62,7 @@ local COLOR = {
     dim = { r = 0.65, g = 0.65, b = 0.65 },
 }
 
-local POSE_NAMES = { guard = "Guard", rest = "Rest" } -- a pose kind and its name in the API and text keys
+local POSE_NAMES = { guard = "Guard", rest = "Rest", sneak = "Sneak" } -- a pose kind and its name in the API and text keys
 
 local function tr(text)
     if not text or text == "" then
@@ -96,7 +98,7 @@ function SFStylePage:new(x, y, playerNum)
     local o = ISPanelJoypad.new(self, x, y, WIDTH, 100)
     o.playerNum = playerNum
     o.background = false
-    o.selected = nil -- { kind = "chain" | "guard" | "rest" | "layer", id }
+    o.selected = nil -- { kind = "chain" | "guard" | "rest" | "sneak" | "layer", id }
     o.key = nil
     o.countdown = 0
     return o
@@ -165,16 +167,19 @@ function SFStylePage:read(player)
     local weapon = loadout.primary
     local pose, picked = SF.getGuardPose(player, weapon)
     local rest, restPicked = SF.getRestPose(player, weapon)
+    local sneak, sneakPicked = SF.getSneakPose(player, weapon)
     local view = {
         loadout = loadout, slots = SF.describe(player, loadout), steps = steps or {}, source = source,
-        own = SF.getChain(player) ~= nil, heavyStyle = heavyStyle,
+        own = SF.getChain(player) ~= nil, chainName = SF.getChainName(player), heavyStyle = heavyStyle,
         defaultChain = SF.defaultChain(player, weapon), next = next, weapon = weapon,
         guardKey = SF.itemKey(weapon),
-        poses = { guard = { pose = pose, picked = picked }, rest = { pose = rest, picked = restPicked } }, layers = schoolLayers(player, loadout),
+        poses = { guard = { pose = pose, picked = picked }, rest = { pose = rest, picked = restPicked },
+            sneak = { pose = sneak, picked = sneakPicked } }, layers = schoolLayers(player, loadout),
         chosen = SF.getChosenLayerId(player),
     }
     local parts = { loadout.signature, tostring(source), next and next.ref or "-", pose and pose.id or "-",
-        tostring(picked), rest and rest.id or "-", tostring(restPicked), tostring(view.chosen), tostring(view.own), heavyStyle and heavyStyle.id or "-",
+        tostring(picked), rest and rest.id or "-", tostring(restPicked),
+        sneak and sneak.id or "-", tostring(sneakPicked), tostring(view.chosen), tostring(view.own), tostring(view.chainName), heavyStyle and heavyStyle.id or "-",
         view.defaultChain and table.concat(view.defaultChain, ",") or "-" }
     for _, step in ipairs(view.steps) do
         parts[#parts + 1] = step.ref
@@ -217,7 +222,9 @@ function SFStylePage:refresh(force)
     -- The chain.
     local chainSelect = { kind = "chain", id = "chain" }
     local sourceText
-    if view.source == "player" then
+    if view.source == "player" and view.chainName then
+        sourceText = getText("UI_SF_ChainSource_Named", view.chainName)
+    elseif view.source == "player" then
         sourceText = getText("UI_SF_ChainSource_Yours")
     elseif view.source then
         sourceText = getText("UI_SF_ChainSource_Style", tr(SF.getStyle(view.source).name))
@@ -242,7 +249,7 @@ function SFStylePage:refresh(force)
     end
 
     -- The guard and rest poses for what the main hand holds.
-    for _, kind in ipairs({ "guard", "rest" }) do
+    for _, kind in ipairs({ "guard", "rest", "sneak" }) do
         local Name = POSE_NAMES[kind]
         local select = { kind = kind, id = view.guardKey }
         local shown = view.poses[kind]
@@ -277,6 +284,7 @@ local BUTTONS = {
     chain = { "UI_SF_Chain", "UI_SF_ChainDefault" },
     guard = { "UI_SF_GuardPick", "UI_SF_GuardDefault" },
     rest = { "UI_SF_RestPick", "UI_SF_RestDefault" },
+    sneak = { "UI_SF_SneakPick", "UI_SF_SneakDefault" },
     layer = { "UI_SF_Choose", "UI_SF_Clear" },
 }
 

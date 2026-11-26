@@ -1,0 +1,4 @@
+VERSION = 1,
+
+option StyleFramework.MaxSavedChains
+{type = integer, min = 2, max = 200, default = 50, page = StyleFramework, translation = StyleFramework_MaxSavedChains,}

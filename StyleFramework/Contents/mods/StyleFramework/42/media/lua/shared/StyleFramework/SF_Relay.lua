@@ -5,7 +5,7 @@
 --   a client joining sends "hello", and the server answers with every state it holds.
 --
 -- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy), guard (SFGuard),
--- guardPose (SFGuardPose), restPose (SFRestPose),
+-- guardPose (SFGuardPose), restPose (SFRestPose), sneakPose (SFSneakPose),
 -- primaryLayer,
 -- secondaryLayer, bothLayer (layer ids, "" for none) }; the server adds the sender's online id. Untested in real
 -- multiplayer so far.
@@ -14,7 +14,7 @@ local SF = require "StyleFramework/SF_API"
 local Relay = {}
 Relay.MODULE = "StyleFramework"
 
-local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "primaryLayer", "secondaryLayer",
+local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "sneakPose", "primaryLayer", "secondaryLayer",
     "bothLayer" }
 local MAX_LENGTH = 64
 local ID_PATTERN = "^[%w_%.%-]*$"
@@ -25,7 +25,8 @@ function Relay.snapshot(character)
         heavy = SF.isHeavyMode and SF.isHeavyMode(character) or false,
         guard = SF.isGuarding and SF.isGuarding(character) or false,
         guardPose = SF.getShownGuardPose and SF.getShownGuardPose(character) or "",
-        restPose = SF.getShownRestPose and SF.getShownRestPose(character) or "" }
+        restPose = SF.getShownRestPose and SF.getShownRestPose(character) or "",
+        sneakPose = SF.getShownSneakPose and SF.getShownSneakPose(character) or "" }
     local layers = SF.getActiveLayers and SF.getActiveLayers(character) or {}
     for _, slot in ipairs(SF.SLOTS) do
         local style = SF.getActiveStyle(character, slot)
@@ -88,6 +89,7 @@ function Relay.apply(character, state)
     character:setVariable(SF.VARIABLES.guard, state.guard == true)
     character:setVariable(SF.VARIABLES.guardPose, state.guardPose or "")
     character:setVariable(SF.VARIABLES.restPose, state.restPose or "")
+    character:setVariable(SF.VARIABLES.sneakPose, state.sneakPose or "")
     for _, slot in ipairs(SF.SLOTS) do
         character:setVariable(SF.VARIABLES[slot .. "Layer"], state[slot .. "Layer"])
     end

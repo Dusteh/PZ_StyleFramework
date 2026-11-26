@@ -1158,6 +1158,8 @@ do
     SF.attackTick(p)
     check(SF.getAttackStyle(p) == nil and SF.heavyStyle(p).id == "chain_pipe",
         "in one hand, the heavy is still the pipe's style's")
+    check(select(2, SF.getCombo(p)) == "chain_pipe" and SF.getNextStep(p).ref == "chain_pipe:p1" and
+        SF.wantedGrip(p) == "two", "in one hand without a chain, the pipe's style's combo, and its grip brings the style in")
     SF.setHeavyMode(p, true)
     check(SF.getNextStep(p).heavy and SF.getNextStep(p).grip == "two" and SF.wantedGrip(p) == "two",
         "and its heavy move takes both hands, so its style plays it")
@@ -1182,7 +1184,17 @@ do
     p.moving = false
     p.sneaking = true
     SF.guardPoseTick(p)
-    check(p.vars.SFRestPose == "", "sneaking: the game's sneak idle")
+    check(p.vars.SFRestPose == "" and p.vars.SFSneakPose == "" and SF.restGrip(p, sword) == nil,
+        "sneaking, with no sneak pose: no rest pose, the game's sneak idle")
+    SF.setSneakPose(p, sword, "sf.sneak_bat")
+    SF.guardPoseTick(p)
+    check(#SF.getSneakPoses() == 3 and p.vars.SFSneakPose == "sf.sneak_bat" and SF.restGrip(p, sword) == "two" and
+        SF.wantedGrip(p) == "two", "sneaking still: the picked sneak pose, and its grip")
+    p.moving = true
+    SF.guardPoseTick(p)
+    check(p.vars.SFSneakPose == "", "sneaking on the move: the game's sneak walk")
+    p.moving = false
+    SF.setSneakPose(p, sword, nil)
     p.sneaking = false
     SF.guardPoseTick(p)
     clock = clock + 300
@@ -1292,6 +1304,9 @@ do
     package.preload["ISUI/ISPanelJoypad"] = function() end
     package.preload["ISUI/ISScrollingListBox"] = function() end
     package.preload["ISUI/ISButton"] = function() end
+    package.preload["ISUI/ISComboBox"] = function() end
+    package.preload["ISUI/ISTextBox"] = function() end
+    package.preload["ISUI/ISModalDialog"] = function() end
     package.preload["Vehicles/ISUI/ISUI3DScene"] = function() end
     UIFont = { Small = "small" }
     getTextManager = function()
@@ -1403,6 +1418,48 @@ do
             return b
         end,
     }
+    ISComboBox = {
+        new = function(_, x, y, w, h, target, onChange)
+            local c = Element(x, y, w, h)
+            c.options, c.selected = {}, 1
+            function c:initialise() end
+            function c:clear() self.options, self.selected = {}, 1 end
+            function c:addOption(text) self.options[#self.options + 1] = text end
+            function c:getOptionText(i) return self.options[i] end
+            function c:getSelectedText() return self.options[self.selected] end
+            function c:select(text)
+                for i, o in ipairs(self.options) do if o == text then self.selected = i end end
+            end
+            return c
+        end,
+    }
+    -- The name prompt and the confirm dialog: the last one made, answered by the test.
+    local dialogs = {}
+    ISTextBox = {
+        new = function(_, x, y, w, h, text, default, target, onclick)
+            local d = { text = text, default = default, target = target, onclick = onclick }
+            function d:initialise() end
+            function d:addToUIManager() dialogs.text = self end
+            function d:answer(name)
+                self.onclick(self.target, { internal = name and "OK" or "CANCEL",
+                    parent = { entry = { getText = function() return name end } } })
+            end
+            return d
+        end,
+    }
+    ISModalDialog = {
+        new = function(_, x, y, w, h, text, yesno, target, onclick)
+            local d = { text = text, target = target, onclick = onclick }
+            function d:initialise() end
+            function d:addToUIManager() dialogs.modal = self end
+            function d:answer(yes) self.onclick(self.target, { internal = yes and "YES" or "NO" }) end
+            return d
+        end,
+    }
+    local halo = {}
+    HaloTextHelper = { addBadText = function(_, text) halo[#halo + 1] = text end }
+    function ISPanelJoypad:getAbsoluteX() return self.x end
+    function ISPanelJoypad:getAbsoluteY() return self.y end
     local p = Player(0)
     function p:isDead() return false end
     local torch = Item("Base.HandTorch", { name = "Flashlight" })
@@ -1436,7 +1493,7 @@ do
         local out = {}
         for _, row in ipairs(page.list.items) do
             local r = row.item
-            out[#out + 1] = r.head and ("H:" .. row.text) or r.step and ("N:" .. r.step.ref) or r.poseKind == "guard" and "U" or r.poseKind == "rest" and "R" or
+            out[#out + 1] = r.head and ("H:" .. row.text) or r.step and ("N:" .. r.step.ref) or r.poseKind == "guard" and "U" or r.poseKind == "rest" and "R" or r.poseKind == "sneak" and "K" or
                 r.layer and ("L:" .. r.layer.id) or r.style and ("S:" .. r.style.style.id) or r.info and "i" or "?"
         end
         return table.concat(out, " ")
@@ -1444,7 +1501,7 @@ do
     local function find(pattern)
         for i, row in ipairs(page.list.items) do
             local r = row.item
-            local label = r.head and ("H:" .. row.text) or r.step and ("N:" .. r.step.ref) or r.poseKind == "guard" and "U" or r.poseKind == "rest" and "R" or
+            local label = r.head and ("H:" .. row.text) or r.step and ("N:" .. r.step.ref) or r.poseKind == "guard" and "U" or r.poseKind == "rest" and "R" or r.poseKind == "sneak" and "K" or
                 r.layer and ("L:" .. r.layer.id) or r.style and ("S:" .. r.style.style.id) or ""
             if label:find(pattern, 1, true) == 1 then return i, row end
         end
@@ -1456,8 +1513,9 @@ do
         page:onSelect(row.item)
         return true
     end
-    check(rows() == "H:UI_SF_ChainHead UI_SF_ChainSource_None i H:UI_SF_GuardHead Katana U H:UI_SF_RestHead Katana R",
-        "page: the chain (none for the katana in one hand) and its guard; no styles list (" .. rows() .. ")")
+    check(rows() == "H:UI_SF_ChainHead UI_SF_ChainSource_Style Chain style N:page_chain:c1 N:page_chain:c2 " ..
+        "H:UI_SF_GuardHead Katana U H:UI_SF_RestHead Katana R H:UI_SF_SneakHead Katana K",
+        "page: the katana's style's combo even in one hand, then its poses; no styles list (" .. rows() .. ")")
     check(not rows():find("SchoolHead", 1, true), "page: no school without a focus in hand")
     check(not rows():find("secret", 1, true), "page: unlearned styles aren't listed")
     check(page:holdingText():find("UI_SF_Slot_primary: Katana", 1, true) ~= nil and
@@ -1578,6 +1636,101 @@ do
     check(saved and table.concat(saved, ",") == "sf.2h_overhead,sf.1h_side,page_chain:c1,sf.spear_lunge" and
         SFChainEditor.instance == nil and not editor.shown, "editor: Save keeps the chain and closes (" ..
         table.concat(saved or {}, ",") .. ")")
+    -- Saved chains: the API.
+    check(#SF.getSavedChains(p) == 0, "saved chains: none at first")
+    check(SF.saveChain(p, "  Opener ", { "sf.1h_side", "sf.1h_side", "sf.2h_side", "sf.2h_side" }) == "Opener",
+        "saved chains: a name is trimmed")
+    check(SF.saveChain(p, "", { "a", "b", "c", "d" }) == nil and SF.saveChain(p, "x", { "a" }) == nil and
+        SF.saveChain(p, string.rep("n", SF.MAX_CHAIN_NAME + 1), { "a", "b", "c", "d" }) == nil,
+        "saved chains: an empty or long name, or not four moves, is refused")
+    SF.saveChain(p, "bravo", { "sf.2h_side", "sf.2h_side", "sf.2h_side", "gone.move" })
+    local names = {}
+    for _, e in ipairs(SF.getSavedChains(p)) do names[#names + 1] = e.name end
+    check(table.concat(names, ",") == "bravo,Opener", "saved chains: listed by name, case aside")
+    local got = SF.getSavedChain(p, "Opener")
+    got[1] = "changed"
+    check(SF.getSavedChain(p, "Opener")[1] == "sf.1h_side", "saved chains: copies, not kept by reference")
+    check(SF.renameChain(p, "bravo", "Opener") == nil and SF.renameChain(p, "nope", "x") == nil,
+        "saved chains: rename refuses a taken name or a missing chain")
+    check(SF.renameChain(p, "Opener", "Opener") == "Opener" and SF.getSavedChain(p, "Opener") ~= nil,
+        "saved chains: renaming to the same name keeps it")
+    check(SF.renameChain(p, "bravo", "Closer") == "Closer" and SF.getSavedChain(p, "bravo") == nil and
+        SF.getSavedChain(p, "Closer")[4] == "gone.move", "saved chains: rename moves it, unloaded moves kept")
+    check(SF.deleteChain(p, "Closer") and not SF.deleteChain(p, "Closer") and #SF.getSavedChains(p) == 1,
+        "saved chains: delete")
+    local before = SF.getChain(p)
+    check(SF.useSavedChain(p, "Opener") and SF.getChainName(p) == "Opener" and SF.getChain(p)[1] == "sf.1h_side",
+        "saved chains: using one sets the chain and its name")
+    SF.setChain(p, before)
+    check(SF.getChainName(p) == nil, "saved chains: setting the chain any other way drops the name")
+    local sandboxWas = SandboxVars
+    SandboxVars = { StyleFramework = { MaxSavedChains = 2 } }
+    check(SF.saveChain(p, "two", { "a", "b", "c", "d" }) == "two" and
+        SF.saveChain(p, "three", { "a", "b", "c", "d" }) == nil, "saved chains: the sandbox option caps them")
+    check(SF.saveChain(p, "two", { "d", "c", "b", "a" }) == "two", "saved chains: at the cap, one can still be replaced")
+    SandboxVars = { StyleFramework = { MaxSavedChains = 0 } }
+    check(SF.maxSavedChains() == 2, "saved chains: never fewer than 2")
+    SandboxVars = sandboxWas
+    check(SF.maxSavedChains() == (tonumber(SandboxVars and SandboxVars.StyleFramework and
+        SandboxVars.StyleFramework.MaxSavedChains) or 50), "saved chains: 50 without the option")
+    SF.deleteChain(p, "two")
+
+    -- Saved chains: the editor's row. Picking one uses it; Update keeps the swings under the picked name.
+    local inUse = SF.getChain(p)
+    page.firstButton:click()
+    editor = SFChainEditor.instance
+    editor:createChildren()
+    check(editor.savedCombo:getSelectedText() == "UI_SF_SavedUnsaved" and editor:savedName() == nil and
+        not editor.updateButton.enabled, "editor: a chain in use that isn't saved shows first, picked")
+    editor.savedCombo:select("Opener")
+    editor:onSavedPicked()
+    check(table.concat(editor.chain, ",") == "sf.1h_side,sf.1h_side,sf.2h_side,sf.2h_side" and
+        SF.getChain(p)[1] == "sf.1h_side" and SF.getChainName(p) == "Opener",
+        "editor: picking a saved chain puts it in the swings and uses it at once")
+    check(editor.savedCombo.options[1] == "Opener" and editor.updateButton.enabled,
+        "editor: the unsaved entry goes once a saved one is in use; Update is offered")
+    editor:onSlot(editor.slotButtons[1])
+    pick("sf.spear_lunge")
+    editor.updateButton:click()
+    check(SF.getSavedChain(p, "Opener")[1] == "sf.spear_lunge" and SF.getChain(p)[1] == "sf.spear_lunge" and
+        SF.getChainName(p) == "Opener", "editor: Update keeps the swings under the name, and in use")
+    editor.saveAsButton:click()
+    check(dialogs.text and dialogs.text.default == "Opener", "editor: Save as... asks a name, the picked one first")
+    pick("sf.2h_side")
+    dialogs.text:answer("Lunge")
+    check(SF.getSavedChain(p, "Lunge")[2] == "sf.2h_side" and SF.getChainName(p) == "Lunge" and
+        editor.savedCombo:getSelectedText() == "Lunge", "editor: Save as... keeps the swings under a new name, and uses it")
+    editor.renameButton:click()
+    dialogs.text:answer("Opener")
+    check(#halo > 0 and SF.getSavedChain(p, "Lunge") ~= nil, "editor: rename to a taken name says why, changes nothing")
+    editor.renameButton:click()
+    dialogs.text:answer("Lunge 2")
+    check(SF.getChainName(p) == "Lunge 2" and editor.savedCombo:getSelectedText() == "Lunge 2",
+        "editor: renaming the chain in use keeps it in use, under the new name")
+    page:refresh(true)
+    check(rows():find("UI_SF_ChainSource_Named Lunge 2", 1, true) ~= nil, "page: the chain head names the saved chain")
+    editor.deleteButton:click()
+    dialogs.modal:answer(false)
+    check(SF.getSavedChain(p, "Lunge 2") ~= nil, "editor: Delete asks first; No keeps it")
+    editor.deleteButton:click()
+    dialogs.modal:answer(true)
+    check(SF.getSavedChain(p, "Lunge 2") == nil and SF.getChainName(p) == nil and SF.getChain(p)[1] == "sf.spear_lunge",
+        "editor: deleting the saved chain in use keeps the chain, no longer named")
+    SF.saveChain(p, "Broken", { "sf.1h_side", "gone.move", "sf.1h_side", "sf.1h_side" })
+    editor:refreshSaved()
+    editor.savedCombo:select("Broken")
+    local haloBefore = #halo
+    editor:onSavedPicked()
+    check(#halo > haloBefore and SF.getChain(p)[1] == "sf.spear_lunge" and editor:savedName() == nil,
+        "editor: a saved chain with a move not loaded can't be used; the pick goes back")
+    SF.deleteChain(p, "Broken")
+    SF.deleteChain(p, "Opener")
+    editor:refreshSaved()
+    check(not editor.updateButton.enabled and not editor.deleteButton.enabled and editor.saveAsButton.enabled,
+        "editor: with none saved, only Save as...")
+    editor.cancelButton:click()
+    SF.setChain(p, inUse)
+
     SF.attackTick(p)
     page:refresh(true)
     check(rows():find("UI_SF_ChainSource_Yours N:sf.2h_overhead N:sf.1h_side N:page_chain:c1 N:sf.spear_lunge", 1, true)
@@ -2123,6 +2276,13 @@ if psStyleFile then
         end
     end
     check(psNodes == 1, "patch: the block stands, and walking plays the game's walk (" .. psNodes .. " node)")
+    check(SF.getRestPose(p, blade).id == "photonsword.rest" and SF.getRestPose(p, blade).grip == "one" and
+        SF.getSneakPose(p, blade).id == "photonsword.sneak", "patch: the lit blade rests and sneaks one-handed")
+    for _, file in ipairs({ "PSRestPose.xml", "PSSneakPose.xml" }) do
+        local f = io.open(psMod .. "AnimSets/player/idle/" .. file)
+        check(f ~= nil, "patch: ships idle/" .. file)
+        if f then f:close() end
+    end
     local clipFile = io.open(psMod:gsub("42/media/$", "common/media/") .. "anims_X/PS/PSF_Block.x")
     check(clipFile ~= nil, "patch: Photon Sword ships the PSF_Block clip")
     if clipFile then clipFile:close() end

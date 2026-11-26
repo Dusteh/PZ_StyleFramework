@@ -1,4 +1,4 @@
--- Moves, the player's chain, and guard and rest poses.
+-- Moves, the player's chain, and guard, rest and sneak poses.
 --
 --   local SF = require "StyleFramework/SF_Moves"
 --
@@ -31,6 +31,9 @@
 --   SF.getCombo(character)                  -- the steps the swings go through now, and where they come from
 --   SF.resolveMove(ref)                     -- one chain entry as a step, or nil when it isn't loaded
 --   SF.chainMoves(character)                -- what a chain may use: the library, then styles' own moves
+--   SF.saveChain(character, name, refs), SF.getSavedChains(character), SF.getSavedChain(character, name),
+--   SF.renameChain(character, from, to), SF.deleteChain(character, name), SF.useSavedChain(character, name),
+--   SF.getChainName(character)              -- named chains the player keeps; using one makes it the chain in use
 --   SF.defaultChain(character, item)        -- a full chain from the item's own moves: its style's combo, else the
 --                                           -- game's swings for its kind (SF.DEFAULT_CHAINS, by SF.weaponKind)
 --
@@ -44,10 +47,12 @@
 --
 -- Rest poses: what the character holds standing with a melee weapon, not aiming or guarding, picked per item the
 -- same way (SF.registerRestPose, SF.setRestPose, SF.getRestPose; a style's `rest` field is the default). Nodes in
--- the idle state need SFRestPose (the pose's id). The weapon rests in the pose's grip (SF_Grip.lua).
+-- the idle state need SFRestPose (the pose's id). The weapon rests in the pose's grip (SF_Grip.lua). Sneak poses
+-- are the same while sneaking (SF.registerSneakPose, SF.setSneakPose, SF.getSneakPose; a style's `sneak` field;
+-- SFSneakPose).
 --
 -- Nothing new goes over the network for moves: the move each swing plays is already relayed (SFMove), and every
--- client has the library's nodes. The guard and rest poses are relayed (SFGuardPose, SFRestPose).
+-- client has the library's nodes. The guard, rest and sneak poses are relayed (SFGuardPose, SFRestPose, SFSneakPose).
 local SF = require "StyleFramework/SF_API"
 
 SF.CHAIN_LENGTH = 4
@@ -183,6 +188,7 @@ end
 
 function SF.setChain(character, chain)
     local mine = SF._choices(character)
+    mine.chainName = nil -- set again by SF.useSavedChain when the chain is a saved one
     if chain == nil then
         mine.chain = nil
         return
@@ -215,6 +221,182 @@ function SF.getChain(character)
         copy[i] = ref
     end
     return copy
+end
+
+-- Saved chains -----------------------------------------------------------------------------------------------------
+-- Named chains the player keeps (choices.savedChains: name -> refs). Using one (SF.useSavedChain) makes it the chain
+-- in use and remembers its name (choices.chainName) until the chain is set any other way; updating the one in use
+-- (SF.saveChain under its name) changes the chain in use too. A saved chain naming a move that isn't loaded (its mod
+-- removed) is kept as it is, but can't be used until the move is back.
+
+SF.MAX_SAVED_CHAINS = 50 -- the default; the server sets it with the Saved Chains per Player sandbox option
+SF.MIN_SAVED_CHAINS = 2
+
+-- How many saved chains a player may keep: the sandbox option (StyleFramework.MaxSavedChains), at least 2.
+function SF.maxSavedChains()
+    local page = SandboxVars and SandboxVars.StyleFramework
+    local n = tonumber(page and page.MaxSavedChains) or SF.MAX_SAVED_CHAINS
+    return math.max(SF.MIN_SAVED_CHAINS, math.floor(n))
+end
+SF.MAX_CHAIN_NAME = 40
+
+local function savedChains(character)
+    local mine = SF._choices(character)
+    if type(mine.savedChains) ~= "table" then
+        mine.savedChains = {}
+    end
+    return mine.savedChains
+end
+
+local function copyRefs(refs)
+    local copy = {}
+    for i, ref in ipairs(refs) do
+        copy[i] = ref
+    end
+    return copy
+end
+
+-- A chain name trimmed of spaces at its ends, or nil with the reason it isn't one.
+function SF.cleanChainName(name)
+    if type(name) ~= "string" then
+        return nil, "a name is text"
+    end
+    name = name:match("^%s*(.-)%s*$")
+    if name == "" then
+        return nil, "a name can't be empty"
+    end
+    if #name > SF.MAX_CHAIN_NAME then
+        return nil, "a name is at most " .. SF.MAX_CHAIN_NAME .. " characters"
+    end
+    return name
+end
+
+-- getSavedChains(character): every saved chain, { name, chain } (copies), sorted by name, case aside.
+function SF.getSavedChains(character)
+    local list = {}
+    for name, refs in pairs(savedChains(character)) do
+        list[#list + 1] = { name = name, chain = copyRefs(refs) }
+    end
+    table.sort(list, function(a, b)
+        local la, lb = a.name:lower(), b.name:lower()
+        if la ~= lb then
+            return la < lb
+        end
+        return a.name < b.name
+    end)
+    return list
+end
+
+-- getSavedChain(character, name): the saved chain's refs (a copy), or nil.
+function SF.getSavedChain(character, name)
+    local refs = savedChains(character)[name]
+    return refs and copyRefs(refs) or nil
+end
+
+-- saveChain(character, name, refs): keeps refs (SF.CHAIN_LENGTH move refs) under the name, replacing any chain saved
+-- under it (always allowed, even past the limit). A new name past SF.maxSavedChains() is refused. Returns the name
+-- as kept, or nil and the reason.
+function SF.saveChain(character, name, refs)
+    local clean, problem = SF.cleanChainName(name)
+    if not clean then
+        return nil, problem
+    end
+    if type(refs) ~= "table" or #refs ~= SF.CHAIN_LENGTH then
+        return nil, "a chain is " .. SF.CHAIN_LENGTH .. " moves"
+    end
+    for i = 1, SF.CHAIN_LENGTH do
+        if type(refs[i]) ~= "string" then
+            return nil, "a chain is " .. SF.CHAIN_LENGTH .. " moves"
+        end
+    end
+    local saved = savedChains(character)
+    if not saved[clean] then
+        local count = 0
+        for _ in pairs(saved) do
+            count = count + 1
+        end
+        local max = SF.maxSavedChains()
+        if count >= max then
+            return nil, "at most " .. max .. " saved chains"
+        end
+    end
+    saved[clean] = copyRefs(refs)
+    if SF._choices(character).chainName == clean then
+        -- The chain in use is this one: it changes with it, if every move is loaded.
+        local ok = pcall(SF.setChain, character, refs)
+        if ok then
+            SF._choices(character).chainName = clean
+        end
+    end
+    if SF.trace then
+        print("[StyleFramework] chain_saved name=" .. clean .. " player=" .. tostring(character:getPlayerNum()))
+    end
+    return clean
+end
+
+-- renameChain(character, from, to): true, or nil and the reason (no such chain, or the new name is taken).
+function SF.renameChain(character, from, to)
+    local saved = savedChains(character)
+    if not saved[from] then
+        return nil, "no saved chain '" .. tostring(from) .. "'"
+    end
+    local clean, problem = SF.cleanChainName(to)
+    if not clean then
+        return nil, problem
+    end
+    if clean ~= from and saved[clean] then
+        return nil, "a chain is already saved as '" .. clean .. "'"
+    end
+    if clean ~= from then
+        saved[clean] = saved[from]
+        saved[from] = nil
+        local mine = SF._choices(character)
+        if mine.chainName == from then
+            mine.chainName = clean
+        end
+    end
+    return clean
+end
+
+-- deleteChain(character, name): forgets it; true if there was one.
+function SF.deleteChain(character, name)
+    local saved = savedChains(character)
+    if not saved[name] then
+        return false
+    end
+    saved[name] = nil
+    local mine = SF._choices(character)
+    if mine.chainName == name then
+        mine.chainName = nil -- the chain stays in use, no longer a saved one
+    end
+    return true
+end
+
+-- useSavedChain(character, name): makes the saved chain the chain in use. true, or nil and the reason (no such
+-- chain, or a move in it isn't loaded).
+function SF.useSavedChain(character, name)
+    local refs = savedChains(character)[name]
+    if not refs then
+        return nil, "no saved chain '" .. tostring(name) .. "'"
+    end
+    local ok, problem = pcall(SF.setChain, character, refs)
+    if not ok then
+        return nil, tostring(problem)
+    end
+    SF._choices(character).chainName = name
+    if SF.trace then
+        print("[StyleFramework] chain_used name=" .. name .. " player=" .. tostring(character:getPlayerNum()))
+    end
+    return true
+end
+
+-- getChainName(character): the saved chain the chain in use is, or nil.
+function SF.getChainName(character)
+    local mine = SF._choices(character)
+    if mine.chainName and type(mine.savedChains) == "table" and mine.savedChains[mine.chainName] then
+        return mine.chainName
+    end
+    return nil
 end
 
 -- Whether the item is a melee weapon: what a chain of the player's own swings.
@@ -252,6 +434,17 @@ function SF.getCombo(character)
     end
     if style then
         return styleSteps(style), style.id
+    end
+    -- No style attacking in this grip (the weapon rests in one hand, its style takes both): the combo of the style
+    -- that takes the held weapon, whichever hand it's in. Its moves play once the grip brings the style in.
+    local weapon = character:getPrimaryHandItem()
+    if SF.isMeleeWeapon(weapon) then
+        local owner = SF.itemStyles(character, weapon, function(s)
+            return s.attacks ~= nil
+        end)[1]
+        if owner then
+            return styleSteps(owner), owner.id
+        end
     end
     return nil
 end
@@ -364,8 +557,8 @@ function SF.heavyStyle(character)
 end
 
 -- Poses -----------------------------------------------------------------------------------------------------------
--- Two kinds, built the same way: guard poses (held while the Guard key is down) and rest poses (held standing with a
--- melee weapon, not aiming or guarding). Each kind has its registry, the player's picks per item (choices[picks]),
+-- Three kinds, built the same way: guard poses (held while the Guard key is down), rest poses (held standing still
+-- with a melee weapon, not aiming or guarding) and sneak poses (the same, sneaking). Each kind has its registry, the player's picks per item (choices[picks]),
 -- and a style field naming its default pose for the items it accepts.
 
 local poseKinds = {}
@@ -450,10 +643,13 @@ end
 
 definePoseKind("Guard", "guard", "guards")
 definePoseKind("Rest", "rest", "rests")
+definePoseKind("Sneak", "sneak", "sneaks")
 
--- The grip the held item rests in (not aiming, not guarding): its rest pose's, or nil (leave it as it is).
+-- The grip the held item rests in (not aiming, not guarding): its sneak pose's while the character sneaks, else its
+-- rest pose's, or nil (leave it as it is).
 function SF.restGrip(character, item)
-    local pose = SF.getRestPose(character, item)
+    local sneaking = character.isSneaking ~= nil and character:isSneaking()
+    local pose = sneaking and SF.getSneakPose(character, item) or not sneaking and SF.getRestPose(character, item)
     return pose and pose.grip or nil
 end
 

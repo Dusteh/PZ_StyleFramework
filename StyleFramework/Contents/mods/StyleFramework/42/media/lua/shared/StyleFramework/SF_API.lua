@@ -51,6 +51,7 @@
 --       rest = "mymod.low_rest",       -- optional: the default rest pose (SF.registerRestPose) for the items it
 --                                      -- accepts, held standing, not aiming or guarding; the weapon rests in
 --                                      -- the pose's grip
+--       sneak = "mymod.low_sneak",     -- optional: the same while sneaking (SF.registerSneakPose)
 --       guard = "mymod.high_guard",    -- optional: the default guard pose (SF.registerGuardPose) for the items it
 --                                      -- accepts, held while the Guard key is down
 --
@@ -75,7 +76,8 @@
 --   SFHeavy            true while heavy attacks are on
 --   SFGuard            true while the player holds their guard up (the Guard key; SF_Guard.lua)
 --   SFGuardPose        while guarding, the guard pose of the held item (SF_Moves.lua), "" with none
---   SFRestPose         standing with a melee weapon, not aiming or guarding, its rest pose, "" with none
+--   SFRestPose         standing still with a melee weapon, not aiming or guarding, its rest pose, "" with none
+--   SFSneakPose        the same while sneaking, its sneak pose
 --   SFPrimaryLayer, SFSecondaryLayer, SFBothLayer   the layer of the item in that slot, "" with none
 --                      (SF_Layers.lua)
 --
@@ -97,7 +99,7 @@ SF.trace = SF.trace or false
 SF.SLOTS = { "primary", "secondary", "both" }
 SF.VARIABLES = {
     active = "SFActive", primary = "SFPrimaryStyle", secondary = "SFSecondaryStyle", both = "SFBothStyle",
-    move = "SFMove", heavy = "SFHeavy", guard = "SFGuard", guardPose = "SFGuardPose", restPose = "SFRestPose",
+    move = "SFMove", heavy = "SFHeavy", guard = "SFGuard", guardPose = "SFGuardPose", restPose = "SFRestPose", sneakPose = "SFSneakPose",
     primaryLayer = "SFPrimaryLayer", secondaryLayer = "SFSecondaryLayer", bothLayer = "SFBothLayer",
 }
 
@@ -446,6 +448,9 @@ local function choices(character)
     -- Rest poses picked per item, the same way.
     if type(mine.rests) ~= "table" then
         mine.rests = {}
+    end
+    if type(mine.sneaks) ~= "table" then
+        mine.sneaks = {}
     end
     return mine
 end

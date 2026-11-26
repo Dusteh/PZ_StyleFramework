@@ -28,7 +28,8 @@ And the rest pose library (REST_POSES): what the character holds standing or wal
 aiming or guarding (SF.registerRestPose, in the same file), the game's own weapon idles, in idle/SFRest<Name>.xml
 only (standing still: walking is driven by the walk clip's own motion, so an idle there would stop the character),
 which need SFRestPose (the pose's id) and sneaking false, at m_ConditionPriority 100: above the game's idles and
-Photon Sword's rest, below a guard pose.
+Photon Sword's rest, below a guard pose. And the sneak pose library (SNEAK_POSES), the same while sneaking (the
+game's sneaking idles, idle/SFSneak<Name>.xml, needing SFSneakPose and sneaking true).
 Names and groups are translation keys, in shared/Translate/EN/UI.json.
 
 Each move's hit point and zombie hit reaction are the game's own node's for that swing (the game's melee
@@ -65,6 +66,13 @@ REST_POSES = [
     ("sf.rest_heavy", "Heavy", "Bob_Idle2H_Heavy", "two"),
 ]
 
+# (id, node name, the game's clip, grip). The game's own sneaking idles: one-handed, two-handed (bat), heavy.
+SNEAK_POSES = [
+    ("sf.sneak_1h", "OneHand", "Bob_IdleSneak", "one"),
+    ("sf.sneak_bat", "Bat", "Bob_IdleSneak_Bat", "two"),
+    ("sf.sneak_heavy", "Heavy", "Bob_IdleSneak_2H_Heavy", "two"),
+]
+
 POSE_NODE = """<?xml version="1.0" encoding="utf-8"?>
 <!-- Style Framework's {kind} pose "{id}" ({where}): our own node naming one of the game's clips ({clip}). It needs
      {needs}. Written by tools/gen_move_library.py. -->
@@ -86,11 +94,14 @@ POSE_KINDS = {
     "rest": dict(Kind="Rest", priority=100, needs='SFRestPose "{id}" and sneaking false', conditions=(
         "\t<m_Conditions><m_Name>SFRestPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
         "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
+    "sneak": dict(Kind="Sneak", priority=100, needs='SFSneakPose "{id}" and sneaking true', conditions=(
+        "\t<m_Conditions><m_Name>SFSneakPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n")),
 }
 
 
 POSE_LUA_HEADER = """-- Style Framework's pose libraries (SF_Moves.lua): the game's own held aim loops as guard poses, and its weapon
--- idles as rest poses. Each has AnimSet nodes in media/AnimSets/player/idle and movement. Written by tools/gen_move_library.py: change POSES
+-- idles as rest poses, and its sneaking idles as sneak poses. Each has AnimSet nodes in media/AnimSets/player/idle and movement. Written by tools/gen_move_library.py: change POSES
 -- there and re-run, never this file.
 local SF = require "StyleFramework/SF_Moves"
 
@@ -193,7 +204,7 @@ def main():
     with open(LUA, "w", encoding="utf-8") as f:
         f.write("".join(lines))
     pose_lines = [POSE_LUA_HEADER]
-    for kind, poses in (("guard", POSES), ("rest", REST_POSES)):
+    for kind, poses in (("guard", POSES), ("rest", REST_POSES), ("sneak", SNEAK_POSES)):
         k = POSE_KINDS[kind]
         for pose_id, name, clip, grip in poses:
             os.makedirs(IDLE_DIR, exist_ok=True)
@@ -206,7 +217,7 @@ def main():
                               f'group = "UI_SF_{k["Kind"]}Group_Game", clip = "{clip}", grip = "{grip}" }}\n')
     with open(POSE_LUA, "w", encoding="utf-8") as f:
         f.write("".join(pose_lines))
-    print(f"Wrote {len(POSES)} guard and {len(REST_POSES)} rest poses ({len(POSES) + len(REST_POSES)} AnimSet nodes) to {os.path.relpath(POSE_LUA, ROOT)}")
+    print(f"Wrote {len(POSES)} guard, {len(REST_POSES)} rest and {len(SNEAK_POSES)} sneak poses (one AnimSet node each) to {os.path.relpath(POSE_LUA, ROOT)}")
     print(f"Wrote {len(MOVES)} AnimSet nodes to {os.path.relpath(NODES, ROOT)} and {os.path.relpath(LUA, ROOT)}")
 
 

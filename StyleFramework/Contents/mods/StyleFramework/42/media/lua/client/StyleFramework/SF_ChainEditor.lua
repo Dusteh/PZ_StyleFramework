@@ -12,19 +12,26 @@
 --   |   ...                          |         Overhead
 --   +--------------------------------+
 --   [Save]  [Default]  [Cancel]
+--   [Saved chains v]  [Update]  [Save as...]  [Rename...]  [Delete]    (the chain only, not a pose)
 --
 -- Click a swing, then a move: the move goes in that swing and the next swing is selected. Each move shows its grip:
 -- the hands the weapon moves to before that swing (SF_Grip.lua). The preview (SF_MovePreview.lua) plays the move just
 -- picked, or the move of the swing clicked, holding what the player holds; one without a clip isn't previewed. Save
 -- keeps the chain (for every weapon), Default fills the four swings with the held item's own (SF.defaultChain: its
 -- style's combo, else the game's swings for its kind), to save or change first, Cancel changes nothing. Picking a
--- guard or rest pose, Default forgets the pick. One editor at a time.
+-- guard, rest or sneak pose, Default forgets the pick. The saved chains row keeps named chains of the player's own
+-- (SF.saveChain): picking one makes it the chain in use at once (SF.useSavedChain) and puts it in the swings;
+-- Update keeps the swings as they are under the picked name (and in use); Save as... names them, and uses them;
+-- Rename... and Delete (asked first). One editor at a time.
 --
 -- Like the page it reads and writes only through the public API (SF.chainMoves, SF.getChain, SF.getCombo,
 -- SF.setChain; SF.getGuardPoses, SF.getGuardPose, SF.setGuardPose, and the same for rest poses).
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
 require "ISUI/ISButton"
+require "ISUI/ISComboBox"
+require "ISUI/ISTextBox"
+require "ISUI/ISModalDialog"
 local SF = require "StyleFramework/SF_Moves"
 local SFMovePreview = require "StyleFramework/SF_MovePreview"
 
@@ -75,6 +82,11 @@ local function startingChain(player)
             chain[i] = steps[(i - 1) % #steps + 1].ref
         end
     else
+        -- Nothing swings a chain now: the held item's own (the game's swings for its kind), else the first move.
+        local default = SF.defaultChain(player, player:getPrimaryHandItem())
+        if default then
+            return default
+        end
         local first = SF.getMoves()[1]
         for i = 1, SF.CHAIN_LENGTH do
             chain[i] = first and first.id or nil
@@ -83,11 +95,14 @@ local function startingChain(player)
     return chain
 end
 
--- options: { mode = "chain" } or { mode = "guard" | "rest", item = full type, itemName = shown name }.
-local POSE_MODES = { guard = "Guard", rest = "Rest" } -- a pose mode and its name in the API and text keys
+-- options: { mode = "chain" } or { mode = "guard" | "rest" | "sneak", item = full type, itemName = shown name }.
+local POSE_MODES = { guard = "Guard", rest = "Rest", sneak = "Sneak" } -- a pose mode and its name in the API and text keys
 function SFChainEditor:new(x, y, playerNum, options, onDone)
     local slots = POSE_MODES[options.mode] and 1 or SF.CHAIN_LENGTH
     local height = PAD * 6 + FONT_HGT_SMALL * 2 + BUTTON_HGT * (slots + 1) + ROW_HGT * LIST_ROWS
+    if not POSE_MODES[options.mode] then
+        height = height + BUTTON_HGT + PAD -- the saved chains row
+    end
     local o = ISPanelJoypad.new(self, x, y, WIDTH, height)
     o.playerNum = playerNum
     o.mode = options.mode
@@ -211,7 +226,214 @@ function SFChainEditor:createChildren()
         getText(pose and ("UI_SF_" .. pose .. "Default_tooltip") or "UI_SF_ChainOwn_tooltip"), SFChainEditor.onOwn)
     self.cancelButton = button(3, getText("UI_SF_ChainCancel"), getText("UI_SF_ChainCancel_tooltip"),
         SFChainEditor.onCancel)
+    if not pose then
+        self:createSavedRow(y + BUTTON_HGT + PAD)
+    end
     self:updateSlots()
+end
+
+-- Saved chains: a list of the player's named chains (SF.getSavedChains), the one in use picked (SF.getChainName).
+-- Picking one uses it. Update (the swings as they are, under the picked name), Save as... (under a new name, then
+-- used), Rename... and Delete (asked first). A chain in use that isn't saved shows as the list's first entry.
+local SAVED_COMBO_W = 200
+
+function SFChainEditor:createSavedRow(y)
+    self.savedCombo = ISComboBox:new(PAD, y, SAVED_COMBO_W, BUTTON_HGT, self, SFChainEditor.onSavedPicked)
+    self.savedCombo:initialise()
+    self:addChild(self.savedCombo)
+    local x = PAD * 2 + SAVED_COMBO_W
+    local w = math.floor((WIDTH - x - PAD - PAD * 3) / 4)
+    local function button(i, key, onclick)
+        local b = ISButton:new(x + (w + PAD) * (i - 1), y, w, BUTTON_HGT, getText(key), self, onclick)
+        b:initialise()
+        b:instantiate()
+        b:setTooltip(getText(key .. "_tooltip"))
+        self:addChild(b)
+        return b
+    end
+    self.updateButton = button(1, "UI_SF_SavedUpdate", SFChainEditor.onSavedUpdate)
+    self.saveAsButton = button(2, "UI_SF_SavedSaveAs", SFChainEditor.onSavedSaveAs)
+    self.renameButton = button(3, "UI_SF_SavedRename", SFChainEditor.onSavedRename)
+    self.deleteButton = button(4, "UI_SF_SavedDelete", SFChainEditor.onSavedDelete)
+    self:refreshSaved(self:player() and SF.getChainName(self:player()))
+end
+
+-- The name picked in the list, or nil (none saved, or the unsaved entry picked).
+function SFChainEditor:savedName()
+    if not self.savedCombo or not self.savedHas then
+        return nil
+    end
+    if self.savedPlaceholder and self.savedCombo.selected == 1 then
+        return nil
+    end
+    return self.savedCombo:getSelectedText()
+end
+
+-- Re-reads the saved chains into the list, keeping (or moving to) the name given.
+function SFChainEditor:refreshSaved(select)
+    if not self.savedCombo then
+        return
+    end
+    local player = self:player()
+    local keep = select
+    self.savedCombo:clear()
+    local saved = player and SF.getSavedChains(player) or {}
+    self.savedHas = #saved > 0
+    self.savedPlaceholder = false
+    if not self.savedHas then
+        self.savedCombo:addOption(getText("UI_SF_SavedNone"))
+    elseif not keep then
+        -- The chain in use isn't a saved one: say so first, picked.
+        self.savedPlaceholder = true
+        self.savedCombo:addOption(getText("UI_SF_SavedUnsaved"))
+    end
+    for _, entry in ipairs(saved) do
+        self.savedCombo:addOption(entry.name)
+    end
+    self.savedCombo.selected = 1
+    if keep then
+        self.savedCombo:select(keep)
+    end
+    self:updateSavedButtons()
+end
+
+function SFChainEditor:updateSavedButtons()
+    if not self.savedCombo then
+        return
+    end
+    local picked = self:savedName() ~= nil
+    local full = #self.chain == SF.CHAIN_LENGTH
+    self.updateButton:setEnable(picked and full)
+    self.renameButton:setEnable(picked)
+    self.deleteButton:setEnable(picked)
+    self.saveAsButton:setEnable(full)
+end
+
+local function sameRefs(a, b)
+    if not a or not b or #a ~= #b then
+        return false
+    end
+    for i = 1, #a do
+        if a[i] ~= b[i] then
+            return false
+        end
+    end
+    return true
+end
+
+local function sayBad(player, text)
+    if player and HaloTextHelper and HaloTextHelper.addBadText then
+        HaloTextHelper.addBadText(player, text)
+    end
+end
+
+-- Picking a saved chain uses it at once, and puts it in the swings. One with a move that isn't loaded can't be used:
+-- the pick goes back to the chain in use.
+function SFChainEditor:onSavedPicked()
+    local player = self:player()
+    local name = self:savedName()
+    if not player or not name then
+        self:updateSavedButtons()
+        return
+    end
+    local ok = SF.useSavedChain(player, name)
+    if not ok then
+        sayBad(player, getText("UI_SF_SavedCantUse", name))
+        self:refreshSaved(SF.getChainName(player))
+        return
+    end
+    self.chain = SF.getSavedChain(player, name)
+    self.slot = 1
+    self:updateSlots()
+    self:showMove(self.chain[1])
+    self:refreshSaved(name)
+end
+
+-- Update: the swings as they are, kept under the picked name, and in use.
+function SFChainEditor:onSavedUpdate()
+    local player = self:player()
+    local name = self:savedName()
+    if not player or not name then
+        return
+    end
+    local kept, problem = SF.saveChain(player, name, self.chain)
+    if kept then
+        SF.useSavedChain(player, kept)
+    else
+        sayBad(player, tostring(problem))
+    end
+    self:refreshSaved(kept or name)
+end
+
+-- A text box asking for a name; onName(name) runs on OK.
+function SFChainEditor:askName(title, default, onName)
+    local w, h = 280, 120
+    local box = ISTextBox:new(self:getAbsoluteX() + (self.width - w) / 2, self:getAbsoluteY() + (self.height - h) / 2,
+        w, h, title, default or "", self, function(_, button)
+            if button.internal == "OK" then
+                onName(button.parent.entry:getText())
+            end
+        end, self.playerNum)
+    box:initialise()
+    box:addToUIManager()
+    self.nameBox = box
+    return box
+end
+
+function SFChainEditor:onSavedSaveAs()
+    self:askName(getText("UI_SF_SavedSaveAs_prompt"), self:savedName() or "", function(name)
+        local player = self:player()
+        if not player then
+            return
+        end
+        local kept, problem = SF.saveChain(player, name, self.chain)
+        if kept then
+            SF.useSavedChain(player, kept)
+        else
+            sayBad(player, tostring(problem))
+        end
+        self:refreshSaved(kept or SF.getChainName(player))
+    end)
+end
+
+function SFChainEditor:onSavedRename()
+    local from = self:savedName()
+    if not from then
+        return
+    end
+    self:askName(getText("UI_SF_SavedRename_prompt", from), from, function(name)
+        local player = self:player()
+        if not player then
+            return
+        end
+        local kept, problem = SF.renameChain(player, from, name)
+        if not kept then
+            sayBad(player, tostring(problem))
+        end
+        self:refreshSaved(SF.getChainName(player))
+    end)
+end
+
+function SFChainEditor:onSavedDelete()
+    local name = self:savedName()
+    if not name then
+        return
+    end
+    local w, h = 280, 120
+    local dialog = ISModalDialog:new(self:getAbsoluteX() + (self.width - w) / 2,
+        self:getAbsoluteY() + (self.height - h) / 2, w, h, getText("UI_SF_SavedDelete_prompt", name), true, self,
+        function(_, button)
+            if button.internal == "YES" then
+                local player = self:player()
+                if player then
+                    SF.deleteChain(player, name)
+                end
+                self:refreshSaved(player and SF.getChainName(player))
+            end
+        end, self.playerNum)
+    dialog:initialise()
+    dialog:addToUIManager()
+    self.deleteDialog = dialog
 end
 
 function SFChainEditor:updateSlots()
@@ -224,6 +446,7 @@ function SFChainEditor:updateSlots()
         b:setTitle(mark .. text .. (grip ~= "" and ("  [" .. grip .. "]") or ""))
     end
     self.saveButton:setEnable(self.pose ~= nil or #self.chain == SF.CHAIN_LENGTH)
+    self:updateSavedButtons()
 end
 
 -- showMove(id): the preview plays it.
@@ -267,7 +490,13 @@ function SFChainEditor:onSave()
         if self.pose then
             SF["set" .. self.pose .. "Pose"](player, self.itemKey, self.chain[1])
         else
-            SF.setChain(player, self.chain)
+            -- Unchanged from the saved chain in use: it stays that one.
+            local name = SF.getChainName(player)
+            if name and sameRefs(self.chain, SF.getSavedChain(player, name)) then
+                SF.useSavedChain(player, name)
+            else
+                SF.setChain(player, self.chain)
+            end
         end
     end
     self:finish()

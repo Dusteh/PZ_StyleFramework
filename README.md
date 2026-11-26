@@ -107,7 +107,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Guard.lua` | [Guard](#guard): the player's raised guard, held with the Guard key. |
 | `shared/StyleFramework/SF_Moves.lua` | [Chains of your own](#chains-of-your-own) and [Guard](#guard): the move library, the player's chain, and guard poses. |
 | `shared/StyleFramework/SF_Grip.lua` | The chain drives the grip: the weapon moves to the next move's hands between swings, and the guard pose (`SFGuardPose`). |
-| `shared/StyleFramework/SF_GuardLibrary.lua` | The game's four held stances as guard poses and three weapon idles as rest poses (written by `tools/gen_move_library.py`). |
+| `shared/StyleFramework/SF_GuardLibrary.lua` | The game's four held stances as guard poses and three weapon idles as rest poses, three sneaking idles as sneak poses (written by `tools/gen_move_library.py`). |
 | `shared/StyleFramework/SF_Combat.lua` | [Combat](#combat): hit guards that stop or soften any hit, and NPC kinds. |
 | `shared/StyleFramework/SF_NpcMods.lua` | [Combat](#combat): the NPC mods the framework knows, and their hit adapters. |
 | `client/StyleFramework/SF_AttackInput.lua` | Wires attacks and layers to the game: every player update, the game's swing and hit events, and the Heavy attacks key. |
@@ -221,6 +221,8 @@ Guard: Katana
   Center block                          Both hands   Your pick
 At rest: Katana
   Sword at rest                         Main hand    Default
+Sneaking: Katana
+  Sword low, sneaking                   Main hand    Default
 School (on a focus)
   Fire                                  Chosen
 ```
@@ -261,6 +263,7 @@ The framework owns these, and only it sets them. Styles' AnimSets read them.
 | `SFGuard` | true while the player holds their guard up (see [Guard](#guard)) |
 | `SFGuardPose` | while guarding, the guard pose of the held item, `""` with none |
 | `SFRestPose` | holding a melee weapon, not aiming or guarding, its rest pose, `""` with none |
+| `SFSneakPose` | the same while sneaking, its sneak pose |
 | `SFPrimaryLayer`, `SFSecondaryLayer`, `SFBothLayer` | the layer of the item in that slot, `""` with none (see [Tags and layers](#tags-and-layers)) |
 
 ## Attacks
@@ -406,6 +409,15 @@ must do the same.
     it, the mannequin stays. Its one jar (`42/java/StyleFrameworkPreview.jar`) loads under either Java loader:
     ZombieBuddy calls `Main.main`, and Faded Java Loader reads the jar's `META-INF/faded-java-mod.json` (client
     only, FJL 0.6.11 or later, Build 42.22) and calls `FjlEntry`; both make the same `Exposer` call.
+- **Saved chains:** the editor's bottom row keeps named chains of the player's own, up to the **Saved Chains per
+  Player** sandbox option (Style Framework's sandbox page; 50 by default, at least 2; lowering it keeps chains
+  already saved but refuses new names past it, `SF.maxSavedChains()`). **Picking** one in the list makes it the
+  chain in use at once and puts it in the swings; **Update** keeps the swings as they are under the picked name
+  (and in use); **Save as...** keeps them under a new name and uses it; **Rename...**; **Delete** (asked first;
+  the chain stays in use, unnamed). The page's chain head names the saved chain in use. A saved chain with a move
+  that isn't loaded can't be used until it is. `SF.saveChain(character, name, refs)`, `SF.useSavedChain`,
+  `SF.getChainName`, `SF.getSavedChains`, `SF.getSavedChain`, `SF.renameChain`, `SF.deleteChain`; names are
+  trimmed, at most 40 characters. Kept with the player's choices, like the chain.
 - **Kept** per player in their modData (chains kept per style before this change are dropped once). A chain naming
   a move that isn't loaded (its mod removed) is kept but not used, and the held style's combo plays until the move
   is back.
@@ -560,7 +572,12 @@ grip. The library has the game's three weapon idles (one hand relaxed, two hands
 registers its rest (`photonsword.rest`, `PS_Rest`, one hand). Nodes (in the idle state only) need `SFRestPose` (the pose's id)
 and `sneaking` false, at `m_ConditionPriority` 100: above the game's idles, which would otherwise win (the
 game picks its one-handed idle once a weapon is in one hand), below a guard pose. With no rest pose, the game's own
-idle plays. The relay sends `SFRestPose`. Sneaking keeps the game's sneak idles for now.
+idle plays. The relay sends `SFRestPose`.
+
+**Sneak poses** are the same while sneaking, crouched still: `SF.registerSneakPose`, `SF.setSneakPose`,
+`SF.getSneakPose`, a style's `sneak` field, the page's **Sneaking** section, the weapon in the pose's grip, and
+nodes needing `SFSneakPose` and `sneaking` true. The library has the game's three sneaking idles; Photon Sword
+registers `photonsword.sneak` (`PS_RestSneak`, one hand). Sneaking on the move keeps the game's sneak walk.
 
 | Function | |
 |---|---|
@@ -570,7 +587,9 @@ idle plays. The relay sends `SFRestPose`. Sneaking keeps the game's sneak idles 
 | `SF.registerGuardPose(def)`, `SF.getGuardPoseInfo(id)`, `SF.getGuardPoses()` | the pose registry: `{ id, name, group, description, clip, grip }` |
 | `SF.setGuardPose(character, item, id)`, `SF.getGuardPick(character, item)` | the player's pick for an item (an item or a full type; nil clears) |
 | `SF.getGuardPose(character, item)` | the pose in use for it (pick, else its style's), and whether it's the pick |
-| `SF.registerRestPose`, `SF.getRestPoses`, `SF.setRestPose`, `SF.getRestPose`, `SF.restGrip(character, item)` | the same for rest poses, and the grip the item rests in |
+| `SF.registerRestPose`, `SF.getRestPoses`, `SF.setRestPose`, `SF.getRestPose` | the same for rest poses |
+| `SF.registerSneakPose`, `SF.getSneakPoses`, `SF.setSneakPose`, `SF.getSneakPose` | the same for sneak poses |
+| `SF.restGrip(character, item)` | the grip the item rests in: its sneak pose's while sneaking, else its rest pose's |
 
 ## Combat
 
@@ -675,6 +694,9 @@ from outside (skipped when that repo isn't there).
      to test in game.
    - Combat (hit guards, NPC kinds and the NPC mods' adapters) and the Guard key. Tested offline; the hit paths
      were verified in single player with the NPC probe; to test in game.
+   - Revisit after player feedback: a heavy turned on while the weapon is in one hand moves it to both hands
+     first, and a click within the quarter-second grip gap swings the game's own swing (counted as a chain
+     step) instead of the heavy. Left as is for now (decided 2026-11-25).
    - Then: actions that aren't swings (stances, techniques, spells), blocking, dodging, cooldowns and resources,
      each with its relay.
 5. Progression (learning, mastery) as opt-in features.
@@ -697,7 +719,7 @@ modtools.conf                   the mods this repo builds (read by the scripts b
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
 release.sh                      checks and builds the Workshop copies into releases/ and ~/Zomboid/Workshop/
 tools/gen_move_library.py       writes the move library's and guard poses' AnimSet nodes, SF_MoveLibrary.lua and
-                                SF_GuardLibrary.lua from its MOVES, POSES and REST_POSES tables
+                                SF_GuardLibrary.lua from its MOVES, POSES, REST_POSES and SNEAK_POSES tables
 tools/build_java_fjl.sh         builds the Preview mod's Java against FJL's ZombieBuddy API (deploy.sh uses it)
 tools/gen_art.py                paints the framework's and the Preview mod's preview, poster and icon
                                 (Pillow, DejaVu fonts)
@@ -710,7 +732,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (430 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (464 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
   a smoke test of the Styles page, the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks
