@@ -96,8 +96,8 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Match.lua` | Compiles a style's `item` spec and its declarative `match`, and refuses unknown fields when the style registers. |
 | `client/StyleFramework/SF_Selector.lua` | Keeps each local player's slots current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
 | `client/StyleFramework/SF_StylePage.lua` | The Styles page: the player's chain with each step's grip, the held item's guard pose, the school on a focus, and the styles they know. Built only on the public API. |
-| `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, and opens it with the Open Styles key. |
-| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default, the Heavy attacks on/off key, Caps Lock by default, and Continuous heavy attacks, off by default. |
+| `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, and opens it with the Open Styles key; and the Abilities tab once any ability is registered. |
+| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default, the Heavy attacks on/off key, Caps Lock by default, and Continuous heavy attacks, off by default; the three ability keys (`,` `.` `/`) and Open Abilities (`K`). |
 | `shared/StyleFramework/SF_Attacks.lua` | [Attacks](#attacks): the combo chain, heavy attacks and their costs, keeping `SFMove` current. |
 | `shared/StyleFramework/SF_Relay.lua`, `client/StyleFramework/SF_RelayClient.lua`, `server/StyleFramework/SF_RelayServer.lua` | The [multiplayer relay](#multiplayer-relay): other players' styles and moves. |
 | `shared/StyleFramework/SF_Layers.lua` | [Tags and layers](#tags-and-layers): marks on single items, and layers that add to an item on top of its style. |
@@ -111,6 +111,8 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Combat.lua` | [Combat](#combat): hit guards that stop or soften any hit, and NPC kinds. |
 | `shared/StyleFramework/SF_Npcs.lua` | [NPCs](#npcs): other mods' NPCs for a mod built on the framework: ids, scans, fighting, weapons they carry, reactions. |
 | `shared/StyleFramework/SF_NpcMods.lua` | [NPCs](#npcs): the NPC mods the framework knows (loads `SF_NpcEchoes.lua`, `SF_NpcALife.lua`, `SF_NpcBandits.lua`; Knoxbound here). |
+| `shared/StyleFramework/SF_Abilities.lua` | [Abilities](#abilities): what players use on a key, from any mod, its costs in resources, cooldowns, and the shared slots. |
+| `client/StyleFramework/SF_AbilityInput.lua`, `client/StyleFramework/SF_AbilityWindow.lua`, `client/StyleFramework/SF_AbilityPage.lua` | [Abilities](#abilities): the slot keys, the notice of a new ability, the Abilities window, and the character window's Abilities tab. |
 | `client/StyleFramework/SF_AttackInput.lua` | Wires attacks and layers to the game: every player update, the game's swing and hit events, and the Heavy attacks key. |
 | `shared/Translate/EN/UI.json` | The window's text. |
 
@@ -664,6 +666,41 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
 - An NPC kind may add `present`, `id`, `bodies`, `fighting` and `react` for all this (see `SF_Npcs.lua`'s header).
 - The adapters install at `OnGameStart` (single player, clients) or `OnServerStarted`, and log
   `[StyleFramework] npc_mod_patched mod=<kind> missing=...` with any patch whose target wasn't found.
+
+## Abilities
+
+Things a player uses on a key, from any mod: Awakened's spells, a sword technique. `shared/StyleFramework/SF_Abilities.lua`
+has the full call in its header.
+
+- **One set of slots for every mod.** Three slots, used with `,` `.` `/` by default (Options > Mods > Style
+  Framework). Any ability the player knows, from any mod, goes in any slot; an ability is in one slot at most.
+- **Nothing is slotted for the player.** Coming to know an ability says so once over their head ("New ability: ...",
+  with the Abilities key); they put it in a slot in the **Abilities window** (`K`, or "Abilities" on the right-click
+  menu once one is known). The window lists every known ability under its mod's group, with its cost and cooldown,
+  a button per slot and a Use button (for controller players), and scrolls with the mouse wheel. A mod can open it
+  on its own group (`SF.toggleAbilities(character, group)`), with a Show all button back.
+- **The Abilities tab.** Once any mod registers an ability, the character window gets an Abilities tab after
+  Styles (`client/StyleFramework/SF_AbilityPage.lua`): the slots and their keys, every known ability under its
+  group (its slot, or its cooldown while recharging), the selected one's description, cost and cooldown, buttons
+  to put it in each slot (Clear when it's there) and to use it, and Open <book> for the selected group alongside
+  Open Abilities window. A group names its book with `SF.registerAbilityGroup(group, { book = "UI_Key", open =
+  fn })` (Awakened's is the Spellbook); `open` replaces what the button does, else it opens the Abilities window on
+  that group. `SF.openAbilitiesTab(character)` shows the tab.
+- **A slot remembers.** A slot whose ability is unavailable (its mod off, or the ability forgotten) shows
+  "unavailable" and keeps the ability's id, so it works again when the ability does.
+- **Registering:** `SF.registerAbility{ id, group, name, description, colour, learn or known, range, cost, cooldown,
+  inVehicle, aim, server, show }`. `learn` names a recipe an item teaches (`LearnedRecipes`: the game saves and syncs
+  it); `known` is any other test.
+- **Costs are resources.** `cost = { endurance = 0.05, mymod_mana = 10 }`, or a function of the character and heavy
+  mode. `SF.registerResource(id, { name, get, spend, serverSpend, format })` adds one; `endurance` is built in. A
+  resource the server keeps gives `serverSpend`, which takes it there and can refuse the ability.
+- **Per-ability cooldowns**, kept on the caster's client and checked again on the server (a reuse within 80% of the
+  cooldown is refused there).
+- **Using one** (`SF.useAbility`, `SF.useAbilitySlot`): known, off cooldown, alive, out of a vehicle unless the
+  ability allows it, enough of each resource; then `aim` on the caster's client, and the ability goes out as an
+  [effect](#effects) (`sf:ability:<id>`) that waits for the server's word, which checks it all again. A refusal comes
+  back as a translation key, said over the player's head. Heavy mode is passed to `aim` and `cost`.
+- **Saved** in the character's modData (`SFAbilities`). Prepared for multiplayer but untested.
 
 ## Multiplayer relay
 

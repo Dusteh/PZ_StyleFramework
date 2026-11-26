@@ -21,6 +21,16 @@ if not SFO.openKey then
     -- released. On: held swings chain heavies like the normal combo. Normal swings always run on while held.
     SFO.continuousHeavy = options:addTickBox("continuousHeavy", getText("UI_SF_Options_ContinuousHeavy"), false,
         "UI_SF_Options_ContinuousHeavy_tooltip")
+    -- Abilities (SF_Abilities.lua): one key per slot, shared by every mod's abilities, and the Abilities window.
+    -- , . / and K: keys the game leaves unbound, side by side under the right hand (Awakened's spell keys before
+    -- the slots moved here, so its players keep them).
+    SFO.abilityKeys = {
+        options:addKeyBind("ability1", getText("UI_SF_Options_Ability1"), Keyboard.KEY_COMMA, "UI_SF_Options_Ability_tooltip"),
+        options:addKeyBind("ability2", getText("UI_SF_Options_Ability2"), Keyboard.KEY_PERIOD, "UI_SF_Options_Ability_tooltip"),
+        options:addKeyBind("ability3", getText("UI_SF_Options_Ability3"), Keyboard.KEY_SLASH, "UI_SF_Options_Ability_tooltip"),
+    }
+    SFO.abilitiesKey = options:addKeyBind("abilitiesKey", getText("UI_SF_Options_AbilitiesKey"), Keyboard.KEY_K,
+        "UI_SF_Options_AbilitiesKey_tooltip")
 end
 
 return SFO

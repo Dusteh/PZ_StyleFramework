@@ -85,6 +85,10 @@
 -- kinds for the NPC mods (SF.registerNpcKind, SF.npcKind, SF.isNpc, SF.hitNpc; SF_NpcMods.lua has the built-in
 -- ones). Guard (SF_Guard.lua): SF.isGuarding, SF.setGuarding, SF.onGuardChanged.
 --
+-- Abilities (SF_Abilities.lua): things a player uses on a key, from any mod (spells, techniques): SF.registerAbility,
+-- SF.registerResource (what they cost; endurance is built in), and the shared slots every mod's abilities go in
+-- (SF.setAbilitySlot, SF.useAbility). The Abilities window and keys are the framework's (SF_AbilityWindow.lua).
+--
 -- Player picks, disabled styles, the player's chain and guard poses (SF_Moves.lua) and chosen layer (SF_Layers.lua)
 -- persist in the player's modData under "StyleFramework". (SF.choose's per-item picks stay in the API, but the
 -- Styles page no longer offers them: the chain is the player's.)

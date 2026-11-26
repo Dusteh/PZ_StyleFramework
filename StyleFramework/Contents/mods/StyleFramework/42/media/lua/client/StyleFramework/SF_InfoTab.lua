@@ -1,21 +1,51 @@
 -- Adds the Styles page (SF_StylePage.lua) as a tab of each local player's character info window, after its own
--- tabs, and opens it with the Open Styles key (SF_Options.lua; unbound by default).
+-- tabs, and opens it with the Open Styles key (SF_Options.lua; unbound by default). Once any mod registers an
+-- ability (SF_Abilities.lua), an Abilities tab (SF_AbilityPage.lua) follows it.
 local SFStylePage = require "StyleFramework/SF_StylePage"
+local SFAbilityPage = require "StyleFramework/SF_AbilityPage"
+local SF = require "StyleFramework/SF_Abilities"
 local SFO = require "StyleFramework/SF_Options"
 
 local function tabName()
     return getText("UI_SF_Tab")
 end
 
--- Adds the tab to one info window, once.
+-- Adds the tabs to one info window, once each.
 local function attach(window)
-    if not window or window.sfStylePage or not window.panel then
+    if not window or not window.panel then
         return
     end
-    local page = SFStylePage:new(0, 8, window.playerNum or 0)
-    page:initialise()
-    window.panel:addView(tabName(), page)
-    window.sfStylePage = page
+    if not window.sfStylePage then
+        local page = SFStylePage:new(0, 8, window.playerNum or 0)
+        page:initialise()
+        window.panel:addView(tabName(), page)
+        window.sfStylePage = page
+    end
+    if not window.sfAbilityPage and #SF.getAbilities() > 0 then
+        local page = SFAbilityPage:new(0, 8, window.playerNum or 0)
+        page:initialise()
+        window.panel:addView(getText("UI_SF_Abilities_Title"), page)
+        window.sfAbilityPage = page
+    end
+end
+
+-- openAbilitiesTab(character): shows the Abilities tab of the player's character window.
+function SF.openAbilitiesTab(character)
+    local num = character and character:getPlayerNum() or 0
+    local window = getPlayerInfoPanel(num)
+    if not window then
+        return false
+    end
+    attach(window)
+    if not window.sfAbilityPage then
+        return false
+    end
+    if not window:getIsVisible() then
+        window:toggleView(getText("UI_SF_Abilities_Title"))
+    elseif window.panel and window.panel.activateView then
+        window.panel:activateView(getText("UI_SF_Abilities_Title"))
+    end
+    return true
 end
 
 local function attachAll()

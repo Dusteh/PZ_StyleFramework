@@ -2097,6 +2097,99 @@ do
     allow = true
     mode = "client"
 
+    -- Abilities: any mod's, in shared slots, costing resources, with per-ability cooldowns.
+    mode = "single"
+    require "StyleFramework/SF_Abilities"
+    local textWas = getText
+    getText = getText or function(key, a) return key .. (a ~= nil and (" " .. tostring(a)) or "") end
+    p.recipes = {}
+    function p:isRecipeKnown(name) return self.recipes[name] == true end
+    if not p.getOnlineID then function p:getOnlineID() return 77 end end
+    check(not pcall(SF.registerAbility, { id = "sft_x", range = 3, learn = "X" }), "abilities: aim is required")
+    check(not pcall(SF.registerAbility, { id = "sft_x", range = 3, aim = function() end }),
+        "abilities: learn or known is required")
+    check(not pcall(SF.registerAbility, { id = "sft_x", range = 3, learn = "X", aim = function() end,
+        cost = { sft_nothing = 1 } }), "abilities: a cost in an unregistered resource is refused")
+    local mana, serverMana = { [20] = 5 }, true
+    SF.registerResource("sft_mana", { name = "UI_SFT_Mana",
+        get = function(c) return mana[c.num] or 0 end,
+        spend = function(c, amount) mana[c.num] = (mana[c.num] or 0) - amount end,
+        serverSpend = function() return serverMana end })
+    local used = {}
+    SF.registerAbility({ id = "sft_zap", group = "UI_SFT_G1", learn = "SFT_Zap", range = 3,
+        cost = { endurance = 0.1, sft_mana = 2 }, cooldown = 2,
+        aim = function(c) return zombie end,
+        server = function(c, target) used[#used + 1] = "server" end,
+        show = function() used[#used + 1] = "show" end })
+    local dashKnown = false
+    SF.registerAbility({ id = "sft_dash", group = "UI_SFT_G2", known = function() return dashKnown end, range = 3,
+        cost = function(c, heavy) return { endurance = heavy and 0.3 or 0.05 } end,
+        aim = function() return false, "UI_SFT_NoRoom" end })
+    check(table.concat((function() local g = {} for i, v in ipairs(SF.getAbilityGroups()) do g[i] = v end return g end)(), ",")
+        == "UI_SFT_G1,UI_SFT_G2", "abilities: groups in the order registered")
+    local okUse, whyUse = SF.useAbility(p, "sft_zap")
+    check(not okUse and whyUse == "UI_SF_Ability_Unknown", "abilities: one not known can't be used")
+    check(not SF.setAbilitySlot(p, 1, "sft_zap"), "abilities: ... or slotted")
+    p.recipes.SFT_Zap = true
+    check(SF.getAbilitySlotId(p, 1) == nil and SF.getAbilitySlotId(p, 2) == nil,
+        "abilities: learning one slots nothing (the player chooses)")
+    okUse, whyUse = SF.useAbilitySlot(p, 1)
+    check(not okUse and whyUse == "UI_SF_Ability_EmptySlot", "abilities: an empty slot says so")
+    check(SF.setAbilitySlot(p, 1, "sft_zap") and SF.getAbilitySlot(p, 1).id == "sft_zap", "abilities: slotted")
+    check(not SF.setAbilitySlot(p, 4, "sft_zap"), "abilities: only " .. SF.ABILITY_SLOTS .. " slots")
+    p.stats.ENDURANCE = 1
+    clock = clock + 5000
+    okUse, whyUse = SF.useAbilitySlot(p, 1)
+    check(okUse and table.concat(used, ",") == "server,show", "abilities: a slot's ability is used (" .. tostring(whyUse) .. ")")
+    check(math.abs(p.stats.ENDURANCE - 0.9) < 1e-9 and mana[20] == 3, "abilities: it spends every resource it costs")
+    okUse, whyUse = SF.useAbilitySlot(p, 1)
+    check(not okUse and whyUse == "UI_SF_Ability_Recharging" and SF.abilityCooldownLeft(p, "sft_zap") > 0,
+        "abilities: its own cooldown")
+    clock = clock + 2500
+    mana[20] = 1
+    local argUse
+    okUse, whyUse, argUse = SF.useAbility(p, "sft_zap")
+    check(not okUse and whyUse == "UI_SF_Ability_NotEnough" and tostring(argUse):find("UI_SFT_Mana"),
+        "abilities: not enough of a resource says which")
+    mana[20] = 5
+    dashKnown = true
+    check(#SF.knownAbilities(p) == 2 and #SF.knownAbilities(p, "UI_SFT_G2") == 1, "abilities: known, by group")
+    check(SF.setAbilitySlot(p, 2, "sft_zap") and SF.getAbilitySlotId(p, 1) == nil, "abilities: one slot each at most")
+    okUse, whyUse = SF.useAbility(p, "sft_dash")
+    check(not okUse and whyUse == "UI_SFT_NoRoom", "abilities: aim can refuse, with its own message")
+    check(SF.abilityCost(p, SF.getAbility("sft_dash"), true).endurance == 0.3, "abilities: cost can depend on heavy mode")
+    p.recipes.SFT_Zap = nil
+    okUse, whyUse = SF.useAbilitySlot(p, 2)
+    check(not okUse and whyUse == "UI_SF_Ability_Unavailable" and SF.getAbilitySlotId(p, 2) == "sft_zap",
+        "abilities: a slot keeps a forgotten ability's id, and says it's unavailable")
+    p.recipes.SFT_Zap = true
+    check(SF.getAbilitySlot(p, 2).id == "sft_zap", "abilities: ... which is back when it is")
+    p.vehicle = {}
+    clock = clock + 5000
+    okUse, whyUse = SF.useAbility(p, "sft_zap")
+    check(not okUse and whyUse == "UI_SF_Ability_Vehicle", "abilities: not from a vehicle unless it allows it")
+    p.vehicle = nil
+    -- The server checks again: known, its cooldown, and a resource it keeps.
+    mode = "server"
+    local zapServer = SF.getEffect("sf:ability:sft_zap").server
+    local point = { x = 11, y = 10, z = 0 }
+    clock = clock + 5000
+    serverMana = false
+    check(zapServer(p, zombie, point, {}) == false, "abilities: the server refuses when a resource it keeps says no")
+    serverMana = true
+    clock = clock + 5000
+    check(zapServer(p, zombie, point, {}) ~= false, "abilities: the server takes it")
+    check(zapServer(p, zombie, point, {}) == false, "abilities: ... but not again within its cooldown")
+    p.recipes.SFT_Zap = nil
+    clock = clock + 5000
+    check(zapServer(p, zombie, point, {}) == false, "abilities: the server refuses one the caster doesn't know")
+    p.recipes.SFT_Zap = true
+    SF.registerAbilityGroup("UI_SFT_G1", { book = "UI_SFT_Book" })
+    check(SF.getAbilityGroup("UI_SFT_G1").book == "UI_SFT_Book" and SF.getAbilityGroup("UI_SFT_G2").book == nil,
+        "abilities: a group can name its book; one that doesn't has none")
+    check(not pcall(SF.registerAbilityGroup, "UI_SFT_G1"), "abilities: a group's presentation must be a table")
+    getText = textWas
+
     -- A hit the game decided on the server (as it may for a gun) runs the layer there, and every client shows it.
     mode = "server"
     clock = clock + 1000
