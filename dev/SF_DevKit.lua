@@ -7,6 +7,8 @@
 --   SFDevKit.trace(on)           the framework's own trace lines
 --   SFDevKit.give()              a katana, a nightstick and a flashlight, to try the sample styles
 --   SFDevKit.attacks()           the attacking style, the next move, heavy mode, endurance and fatigue
+--   SFDevKit.npcAdapter(name, on)  switch an NPC mod's adapter (echoes, alife, bandits) off (false) or on: its
+--                                patches call the mod straight through, to tell its bugs from ours
 local SF = require "StyleFramework/SF_Attacks"
 
 SFDevKit = {}
@@ -161,4 +163,19 @@ function SFDevKit.give()
     inventory:AddItem("Base.HandTorch")
     inventory:AddItem("Base.Nightstick")
     say("added a katana, a nightstick and a flashlight")
+end
+
+-- An NPC mod's adapter off (on = false) or back on, for comparing the mod's NPCs without Style Framework's patches.
+-- Its wraps pass straight through while it's off; what it registered at install (its kind, A-Life's loot exclusions)
+-- stays. NPCs the mod already built keep what the adapter gave them (A-Life's armed loadouts, for one).
+function SFDevKit.npcAdapter(name, on)
+    local Npcs = require("StyleFramework/SF_NpcMods")._Npcs
+    if not Npcs.setAdapter(name, on ~= false) then
+        local names = {}
+        for _, installer in ipairs(Npcs.installers) do names[#names + 1] = installer.name end
+        say("no NPC adapter " .. tostring(name) .. " (there's " .. table.concat(names, ", ") .. ")")
+        return false
+    end
+    say("NPC adapter " .. name .. (on ~= false and " on" or " off: its patches pass straight through"))
+    return true
 end

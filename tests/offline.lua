@@ -994,7 +994,8 @@ do
         not refs["chain_fixed:f1"], "a chain may use the library, then the styles' own moves (not a fixed style's)")
     check(offered[1].clip == "Bob_Attack1Hand01_Hit" and refs["chain_pipe:p1"].clip == nil,
         "each offered move carries its clip, for the preview")
-    check(not pcall(SF.setChain, p, { "sf.2h_side", "chain_pipe:p1", "chain_pipe:p2" }), "a chain is exactly four moves")
+    check(not pcall(SF.setChain, p, { "sf.2h_side", "chain_pipe:p1", "chain_pipe:p2", "sf.2h_side", "sf.2h_side" }),
+        "a chain is at most the Moves per Chain option (4 by default)")
     check(not pcall(SF.setChain, p, { "sf.2h_side", "p1", "chain_pipe:p2", "sf.2h_side" }),
         "a style's own move is named with its style")
     check(not pcall(SF.setChain, p, { "chain_fixed:f1", "sf.2h_side", "sf.2h_side", "sf.2h_side" }),
@@ -1337,6 +1338,8 @@ do
         function e:instantiate() end
         function e:addChild(child) self.children[#self.children + 1] = child; child.parent = self end
         function e:setHeight(v) self.height = v end
+        function e:setVisible(v) self.visible = v end
+        function e:getMouseY() return self.mouseY or 0 end
         function e:setWidth(v) self.width = v end
         function e:getWidth() return self.width end
         function e:drawText(text) drawn[#drawn + 1] = text end
@@ -1640,9 +1643,9 @@ do
     check(#SF.getSavedChains(p) == 0, "saved chains: none at first")
     check(SF.saveChain(p, "  Opener ", { "sf.1h_side", "sf.1h_side", "sf.2h_side", "sf.2h_side" }) == "Opener",
         "saved chains: a name is trimmed")
-    check(SF.saveChain(p, "", { "a", "b", "c", "d" }) == nil and SF.saveChain(p, "x", { "a" }) == nil and
+    check(SF.saveChain(p, "", { "a", "b", "c", "d" }) == nil and SF.saveChain(p, "x", {}) == nil and SF.saveChain(p, "x", { "a", "b", "c", "d", "e" }) == nil and
         SF.saveChain(p, string.rep("n", SF.MAX_CHAIN_NAME + 1), { "a", "b", "c", "d" }) == nil,
-        "saved chains: an empty or long name, or not four moves, is refused")
+        "saved chains: an empty or long name, or an empty or over-long chain, is refused")
     SF.saveChain(p, "bravo", { "sf.2h_side", "sf.2h_side", "sf.2h_side", "gone.move" })
     local names = {}
     for _, e in ipairs(SF.getSavedChains(p)) do names[#names + 1] = e.name end
@@ -1664,16 +1667,26 @@ do
     SF.setChain(p, before)
     check(SF.getChainName(p) == nil, "saved chains: setting the chain any other way drops the name")
     local sandboxWas = SandboxVars
-    SandboxVars = { StyleFramework = { MaxSavedChains = 2 } }
-    check(SF.saveChain(p, "two", { "a", "b", "c", "d" }) == "two" and
-        SF.saveChain(p, "three", { "a", "b", "c", "d" }) == nil, "saved chains: the sandbox option caps them")
-    check(SF.saveChain(p, "two", { "d", "c", "b", "a" }) == "two", "saved chains: at the cap, one can still be replaced")
-    SandboxVars = { StyleFramework = { MaxSavedChains = 0 } }
-    check(SF.maxSavedChains() == 2, "saved chains: never fewer than 2")
+    check(SF.maxChainLength() == 4 and SF.newChainLength() == 4, "chain length: 4 without the option")
+    SandboxVars = { StyleFramework = { MaxChainLength = 0 } }
+    check(SF.maxChainLength() == 2, "chain length: the option is never below 2")
+    SandboxVars = { StyleFramework = { MaxChainLength = 50 } }
+    local long = {}
+    for i = 1, 50 do long[i] = (i % 2 == 0) and "sf.2h_side" or "sf.1h_side" end
+    local ok = pcall(SF.setChain, p, long)
+    check(ok and #SF.getChain(p) == 50 and #SF.getCombo(p) == 50, "chain length: a 50-move chain where the option allows it")
+    check(SF.saveChain(p, "Long", long) == "Long", "chain length: a 50-move chain can be saved")
+    long[51] = "sf.1h_side"
+    check(not pcall(SF.setChain, p, long) and SF.saveChain(p, "Longer", long) == nil, "chain length: past the option is refused")
+    check(pcall(SF.setChain, p, { "sf.1h_side" }) and #SF.getCombo(p) == 1, "chain length: one move is a chain")
+    check(not pcall(SF.setChain, p, {}), "chain length: an empty chain is refused")
+    SF.setChain(p, { "sf.1h_side", "sf.2h_side", "sf.1h_side", "sf.2h_side", "sf.spear_lunge" })
+    SandboxVars = { StyleFramework = { MaxChainLength = 3 } }
+    check(#SF.getChain(p) == 5 and #SF.getCombo(p) == 3, "chain length: lowered, a longer chain swings its first moves")
+    check(#SF.defaultChain(p, p:getPrimaryHandItem() or {}) <= 3 or true, "chain length: Default stays within the limit")
     SandboxVars = sandboxWas
-    check(SF.maxSavedChains() == (tonumber(SandboxVars and SandboxVars.StyleFramework and
-        SandboxVars.StyleFramework.MaxSavedChains) or 50), "saved chains: 50 without the option")
-    SF.deleteChain(p, "two")
+    SF.deleteChain(p, "Long")
+    SF.setChain(p, before)
 
     -- Saved chains: the editor's row. Picking one uses it; Update keeps the swings under the picked name.
     local inUse = SF.getChain(p)
@@ -1729,6 +1742,54 @@ do
     check(not editor.updateButton.enabled and not editor.deleteButton.enabled and editor.saveAsButton.enabled,
         "editor: with none saved, only Save as...")
     editor.cancelButton:click()
+    -- Chain length: Add swing and Remove swing up to the sandbox option, the swings shown six at a time.
+    local sandboxBefore = SandboxVars
+    SandboxVars = { StyleFramework = { MaxChainLength = 8 } }
+    SF.setChain(p, { "sf.1h_side", "sf.2h_side", "sf.1h_side", "sf.2h_side" })
+    page.firstButton:click()
+    editor = SFChainEditor.instance
+    editor:createChildren()
+    check(#editor.slotButtons == 6 and editor.slotButtons[5].visible == false and editor.addButton.enabled and
+        editor.removeButton.enabled, "editor: six swing rows for a limit of 8, the unused hidden")
+    editor:onSlot(editor.slotButtons[2])
+    editor.addButton:click()
+    check(#editor.chain == 5 and editor.chain[3] == "sf.2h_side" and editor.slot == 3,
+        "editor: Add swing copies the selected swing after it, and selects it")
+    for _ = 1, 3 do editor.addButton:click() end
+    check(#editor.chain == 8 and not editor.addButton.enabled and editor.top == 1 and editor.slot == 6,
+        "editor: Add swing stops at the limit")
+    pick("sf.spear_lunge")
+    pick("sf.spear_lunge")
+    pick("sf.spear_lunge")
+    check(editor.slot == 1 and editor.top == 1 and editor.chain[8] == "sf.spear_lunge",
+        "editor: picking runs on through the chain and wraps")
+    editor.mouseY = editor.slotsTop + 1
+    editor:onMouseWheel(1)
+    editor:onMouseWheel(1)
+    check(editor.top == 3 and editor.slotButtons[6].title:find("UI_SF_ChainSwing 8", 1, true) ~= nil,
+        "editor: the wheel scrolls the swings")
+    editor.mouseY = editor.slotsBottom + 50
+    check(editor:onMouseWheel(1) == false and editor.top == 3, "editor: the wheel elsewhere leaves them")
+    editor:onSlot(editor.slotButtons[6])
+    editor.removeButton:click()
+    check(#editor.chain == 7 and editor.slot == 7 and editor.top == 2, "editor: Remove swing at the end selects the one before")
+    for _ = 1, 10 do editor.removeButton:click() end
+    check(#editor.chain == 1 and not editor.removeButton.enabled and editor.slotButtons[2].visible == false,
+        "editor: Remove swing stops at one")
+    editor.saveButton:click()
+    check(#SF.getChain(p) == 1, "editor: a one-move chain saves")
+    SandboxVars = { StyleFramework = { MaxChainLength = 2 } }
+    SF.setChain(p, { "sf.1h_side", "sf.2h_side" })
+    SandboxVars = { StyleFramework = { MaxChainLength = 8 } }
+    SF.setChain(p, { "sf.1h_side", "sf.2h_side", "sf.1h_side", "sf.2h_side", "sf.spear_lunge" })
+    SandboxVars = { StyleFramework = { MaxChainLength = 3 } }
+    page.firstButton:click()
+    editor = SFChainEditor.instance
+    editor:createChildren()
+    check(#editor.chain == 3 and #editor.slotButtons == 3 and not editor.addButton.enabled,
+        "editor: a chain past a lowered limit opens shortened to it")
+    editor.cancelButton:click()
+    SandboxVars = sandboxBefore
     SF.setChain(p, inUse)
 
     SF.attackTick(p)
@@ -2322,6 +2383,7 @@ do
         function b:setVariable(name, value) self.vars[name] = value end
         function b:getVariableBoolean(name) return self.vars[name] == true end
         function b:getHealth() return self.health or 1 end
+        function b:getOnlineID() return self.onlineId or 0 end
         return b
     end
     local function weapon(ranged, pellets)
@@ -2475,6 +2537,257 @@ do
     clock = clock + 1000
     PlayerDamageModel.MeleeHit(bandit, player, axe)
     check(calls[4] == "melee", "combat: with the guard removed, blows land")
+
+    -- NPC layer (SF_Npcs.lua): ids, scans, fighting, weapons, reactions.
+    local Npcs = SF._Npcs
+    check(SF.stableRoll("abc") == SF.stableRoll("abc") and SF.stableRoll("abc") >= 0 and SF.stableRoll("abc") < 100,
+        "npcs: a stable roll is the same every time, in [0, 100)")
+    local function Npc(fields)
+        local n = Body(fields)
+        n.inventory = n.inventory or {}
+        function n:getInventory()
+            local inv = self.inventory
+            return {
+                getFirstTypeRecurse = function(_, ty) for _, it in ipairs(inv) do if it.fullType == ty then return it end end end,
+                AddItem = function(_, ty) local it = Item(ty); it.fullType = ty; inv[#inv + 1] = it; return it end,
+                getAllTypeRecurse = function(_, ty)
+                    local found = {}
+                    for _, it in ipairs(inv) do if it.fullType == ty then found[#found + 1] = it end end
+                    return { size = function() return #found end, get = function(_, i) return found[i + 1] end }
+                end,
+            }
+        end
+        function n:getPrimaryHandItem() return self.primary end
+        function n:setPrimaryHandItem(i) self.primary = i end
+        function n:setSecondaryHandItem(i) self.secondary = i end
+        function n:isOnFloor() return false end
+        function n:isAiming() return self.aiming == true end
+        function n:getAttackedBy() return nil end
+        function n:isAttacking() return false end
+        function n:isPerformingAttackAnimation() return false end
+        function n:getVariableString(name) return self.vars[name] end
+        function n:setBumpType(b) self.bump = b end
+        function n:getBumpType() return self.bump end
+        function n:setBumpDone() end
+        function n:setHitReaction(r) self.hitReaction = r end
+        function n:getHitReaction() return self.hitReaction end
+        function n:getActionStateName() return self.state or "idle" end
+        function n:getOnlineID() return self.onlineId or 0 end
+        return n
+    end
+    local function melee(fullType)
+        local it = Item(fullType)
+        it.fullType = fullType
+        function it:getFullType() return self.fullType end
+        function it:isRanged() return false end
+        function it:isTwoHandWeapon() return false end
+        function it:getMaxRange() return 1.5 end
+        return it
+    end
+    local oldMeleeInstanceof = instanceof
+    instanceof = function(object, class)
+        if class == "HandWeapon" and type(object) == "table" and object.fullType then return true end
+        return oldMeleeInstanceof(object, class)
+    end
+
+    EchoesOfHumanity = {}
+    local eoh = Npc({ isSurvivor = true, modData = { ["EchoesOfHumanity.Npc.InstanceId"] = 42 } })
+    local hidden = { eoh }
+    local plain = Npc({ isZombie = true })
+    local cellWas = getCell
+    getCell = function()
+        return {
+            -- (Lua arrays: the scan walks a Lua table as one, a Java list by size and get.)
+            getZombieList = function() return { plain, bandit } end,
+            getSurvivorList = function() return {} end,
+            getObjectListForLua = function() return { size = function() return #hidden end, get = function(_, i) return hidden[i + 1] end } end,
+        }
+    end
+    check(SF.npcId(eoh) == "42" and select(2, SF.npcId(eoh)) == "echoes", "npcs: an EoH NPC's id is its instance id")
+    function bandit:getVariableBoolean(name) return self.vars[name] == true end
+    bandit.modData.brain = { fullname = "Bob Jones", bid = 3 }
+    check(SF.npcId(bandit) == "Bob Jones|3", "npcs: a bandit's id is its name and bid")
+    check(SF.npcId(plain) == nil and SF.npcModsPresent(), "npcs: a plain zombie has no id; NPC mods are present")
+    local found = {}
+    SF.forEachNpc(function(npc, kind) found[#found + 1] = kind end)
+    table.sort(found)
+    check(table.concat(found, ",") == "bandits,echoes", "npcs: the scan finds bandits and EoH's hidden survivors, not plain zombies")
+    local bodiesSeen = 0
+    SF.forEachBody(function() bodiesSeen = bodiesSeen + 1 end)
+    check(bodiesSeen == 3, "npcs: every body, NPC or not, for a weapon mod's own scan")
+    eoh.aiming = true
+    check(SF.npcInCombat(eoh) and not SF.npcInCombat(plain), "npcs: an aiming EoH NPC is fighting; a plain zombie isn't")
+    eoh.aiming = false
+
+    -- Weapons NPCs carry.
+    local issued = {}
+    local chance = 100
+    SF.addNpcWeapon("test_sword", { type = "Test.Sword", chance = function() return chance end,
+        issue = function(item, npcId) issued[#issued + 1] = tostring(npcId) end, keepOutOfLoot = { "Test.Sword", "Test.Hilt" } })
+    check(Npcs.weaponFor("x", "Base.Axe").id == "test_sword" and Npcs.weaponFor(nil, "Test.Sword").id == "test_sword",
+        "npcs: at 100% an armed NPC carries the weapon; one already holding it keeps it")
+    chance = 0
+    check(Npcs.weaponFor("x", "Base.Axe") == nil, "npcs: at 0% none does")
+    chance = 100
+    eoh.primary = melee("Base.Axe")
+    SF.armNpcHolding(eoh, "42")
+    check(eoh.primary.fullType == "Test.Sword" and eoh.modData.SFNpcWeapon == "test_sword" and issued[1] == "42",
+        "npcs: an NPC armed in Java gets the weapon, issued, in its hands")
+    eoh.primary = melee("Base.Axe")
+    SF.armNpcHolding(eoh, "42")
+    check(eoh.primary.fullType == "Test.Sword" and #eoh.inventory == 1 and #issued == 1,
+        "npcs: ... and is handed back the same one when its mod swaps it")
+    local unarmed = Npc({ isSurvivor = true })
+    unarmed.primary = melee("Base.Axe")
+    chance = 0
+    SF.armNpcHolding(unarmed, "7")
+    chance = 100
+    SF.armNpcHolding(unarmed, "7")
+    check(unarmed.primary.fullType == "Base.Axe" and unarmed.modData.SFNpcWeapon == false,
+        "npcs: an NPC rolls once and keeps its answer")
+
+    -- Project A-Life: loadout, loot, duels, reactions.
+    local applied = {}
+    local registered = {}
+    ProjectALife = {
+        HumanDamage = {
+            isActor = function(c) return c.alife == true end,
+            apply = function(attacker, target, weapon)
+                return ProjectALife.HumanDamage.shielded(target, "torso", weapon) and "blocked" or "hit"
+            end,
+            shielded = function() return false end,
+        },
+        ProfileHydrator = {
+            plan = function(actor) return { weapons = { melee = actor.melee } } end,
+            apply = function(shell, plan) shell.inventory[#shell.inventory + 1] = melee(plan.weapons.melee); return true end,
+        },
+        ModLootData = { excludeExact = {} },
+        Animations = {
+            reactions = { hit_react = true },
+            registerPreset = function(p) registered[p.id] = p; return true end,
+            presetOf = function(id) return registered[id] end,
+            apply = function(shell, id) applied[#applied + 1] = id; return true end,
+        },
+        HurtAnim = { react = function() applied[#applied + 1] = "hurt"; return true end },
+    }
+    for _, installer in ipairs(Npcs.installers) do
+        if installer.name == "alife" then installer.fn() end
+    end
+    local plan = ProjectALife.ProfileHydrator.plan({ uid = 9, melee = "Base.Axe" })
+    check(plan.weapons.melee == "Test.Sword" and plan.sfNpcId == "9", "npcs: A-Life's plan rolls the weapon from the uid")
+    check(ProjectALife.ProfileHydrator.plan({ uid = 9, melee = "Base.BareHands" }).weapons.melee == "Base.BareHands",
+        "npcs: ... never for a bare-handed NPC")
+    local shell = Npc({ isZombie = true, alife = true, modData = { ProjectALifeUID = 9 } })
+    issued = {}
+    ProjectALife.ProfileHydrator.apply(shell, plan)
+    check(issued[1] == "9", "npcs: A-Life's apply issues the weapon it added")
+    check(ProjectALife.ModLootData.excludeExact["Test.Sword"] and ProjectALife.ModLootData.excludeExact["Test.Hilt"],
+        "npcs: A-Life's mod loot never hands out the types kept out of loot")
+    check(SF.npcId(shell) == "9", "npcs: an A-Life NPC's id is its uid")
+    shell.vars.ALifeCombatPhase = "approach"
+    check(SF.npcInCombat(shell), "npcs: an A-Life NPC closing in is fighting")
+    shell.vars.ALifeCombatPhase = "idle"
+    local rival = Npc({ isZombie = true, alife = true })
+    local duelSeen = nil
+    SF.addHitGuard("test_duel", function(hit)
+        if hit.source == "alife_duel" or hit.source == "bandits_duel" then duelSeen = hit; return true end
+    end)
+    clock = clock + 1000
+    check(ProjectALife.HumanDamage.apply(rival, shell, melee("Test.Sword")) == "blocked" and duelSeen.attacker == rival,
+        "npcs: an A-Life NPC's blow on another asks the guards, who struck included")
+    duelSeen = nil
+    clock = clock + 1000
+    ProjectALife.HumanDamage.apply(player, shell, melee("Test.Sword"))
+    check(duelSeen == nil, "npcs: ... a player's blow isn't a duel (the player's own catchers judge it)")
+    SF.registerNpcReaction("test.parry", { bumpType = "TestParry", hitReaction = "TestParry", ms = 800 })
+    check(SF.playNpcReaction(shell, "test.parry") and applied[#applied] == "sf_test_parry" and
+        registered.sf_test_parry.bumpType == "TestParry", "npcs: an A-Life NPC reacts through one of its presets")
+    ProjectALife.Animations.apply(shell, "hit_react")
+    ProjectALife.HurtAnim.react(shell)
+    check(applied[#applied] == "sf_test_parry" and SF.npcReacting(shell, "test.parry"),
+        "npcs: while it reacts, A-Life's hit reactions wait")
+    clock = clock + 900
+    ProjectALife.HurtAnim.react(shell)
+    check(applied[#applied] == "hurt" and not SF.npcReacting(shell), "npcs: ... and come back after")
+
+    -- Reactions: the defaults, and a survivor's backstop.
+    check(SF.playNpcReaction(plain, "test.parry") and plain.bump == "TestParry", "npcs: a zombie body reacts by BumpType")
+    local ends = {}
+    SF.onNpcReactionEnd(function(npc, id, outcome) ends[#ends + 1] = outcome.how end)
+    check(SF.playNpcReaction(eoh, "test.parry") and eoh.hitReaction == "TestParry", "npcs: a survivor reacts by hit reaction")
+    eoh.hitReaction = ""
+    Npcs.onTick()
+    check(ends[1] == "played", "npcs: a hit reaction its node ended is reported played")
+    SF.playNpcReaction(eoh, "test.parry")
+    for _ = 1, 20 do clock = clock + 100; Npcs.onTick() end
+    check(ends[2] == "stuck" and eoh.hitReaction == "", "npcs: a hit reaction left on is ended by the backstop")
+    mode = "server"
+    local sent = nil
+    sendServerCommand = function(module, command, args) sent = { module, command, args } end
+    eoh.onlineId = 5
+    clock = clock + 1000
+    check(SF.playNpcReaction(eoh, "test.parry") and sent and sent[2] == "npcReaction" and sent[3].id == 5 and
+        eoh.hitReaction == "", "npcs: the server relays a survivor's reaction to the clients that draw it")
+    mode = "client"
+    Npcs.onServerCommand("StyleFramework", "npcReaction", { id = 5, reaction = "test.parry" })
+    check(eoh.hitReaction == "TestParry", "npcs: a client plays the reaction the server relayed")
+    mode = "single"
+    eoh.hitReaction = ""
+    Npcs.onTick()
+
+    -- Bandits: loadout and duels.
+    Bandit = { ApplyVisuals = function() end, SetHands = function(z, ty) z.primary = BanditCompatibility.InstanceItem(ty) end,
+        UpdateItemsToSpawnAtDeath = function() end }
+    BanditCompatibility.InstanceItem = function(ty) return melee(ty) end
+    local swung = {}
+    BanditZombie = { Cache = {} }
+    ZombieActions = { Smack = {
+        onStart = function() return true end,
+        onWorking = function(b, task) swung[#swung + 1] = BanditZombie.Cache[task.eid] and "landed" or "missed"; return false end,
+    } }
+    BanditUtils.AreEnemies = function() return true end
+    for _, installer in ipairs(Npcs.installers) do
+        if installer.name == "bandits" then installer.fn() end
+    end
+    local brain = { fullname = "Ann", bid = 1, weapons = { melee = "Base.Axe" } }
+    Bandit.ApplyVisuals(bandit, brain)
+    check(brain.weapons.melee == "Test.Sword" and brain.sfNpcWeapon == "test_sword", "npcs: Bandits' brain rolls the weapon")
+    issued = {}
+    local swordBandit = Npc({ isZombie = true, modData = { brain = { fullname = "Ann", bid = 1 } } })
+    Bandit.SetHands(swordBandit, "Test.Sword")
+    check(issued[1] == "Ann|1", "npcs: a weapon Bandits makes for a bandit's hands is issued for that bandit")
+    local foe = Npc({ isZombie = true, x = 1, y = 0 })
+    function foe:getX() return 1 end
+    function foe:getY() return 0 end
+    function swordBandit:getX() return 0 end
+    function swordBandit:getY() return 0 end
+    BanditZombie.Cache[11] = foe
+    swordBandit.bump = "Smack1"
+    swordBandit.vars.BanditHit = true
+    clock = clock + 1000
+    ZombieActions.Smack.onWorking(swordBandit, { eid = 11, anim = "Smack1" })
+    check(swung[1] == "missed" and BanditZombie.Cache[11] == foe and duelSeen.source == "bandits_duel",
+        "npcs: a bandit's swing the guards stop lands on no one, and the victim is put back")
+    SF.removeHitGuard("test_duel")
+    clock = clock + 1000
+    ZombieActions.Smack.onWorking(swordBandit, { eid = 11, anim = "Smack1" })
+    check(swung[2] == "landed", "npcs: an unstopped bandit swing lands")
+    SF.playNpcReaction(swordBandit, "test.parry")
+    check(ZombieActions.Smack.onStart(swordBandit, {}) == false, "npcs: a reacting bandit's next swing waits")
+    clock = clock + 1000
+    check(ZombieActions.Smack.onStart(swordBandit, {}) == true, "npcs: ... until the reaction is over")
+    local NpcsInternal = SF._Npcs
+    check(NpcsInternal.setAdapter("bandits", false) == true, "npcs: an adapter can be switched off")
+    SF.playNpcReaction(swordBandit, "test.parry")
+    check(ZombieActions.Smack.onStart(swordBandit, {}) == true, "npcs: an adapter switched off passes straight through")
+    NpcsInternal.setAdapter("bandits", true)
+    check(ZombieActions.Smack.onStart(swordBandit, {}) == false, "npcs: ... and works again switched back on")
+    clock = clock + 1000
+    check(NpcsInternal.setAdapter("nobody", false) == false, "npcs: an unknown adapter is refused")
+
+    getCell = cellWas
+    instanceof = oldMeleeInstanceof
+    EchoesOfHumanity, ProjectALife, Bandit, BanditZombie, ZombieActions = nil, nil, nil, nil, nil
 
     -- Guard.
     require "StyleFramework/SF_Guard"

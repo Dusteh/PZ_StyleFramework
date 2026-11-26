@@ -44,7 +44,7 @@ should feel. Its styles, animations and clips are its own or come from the mods 
    type, tag, weapon category, or an empty hand), plus any conditions on the rest of the loadout (worn items, the
    other hand, aiming), or a `matches` function for anything else. Among a slot's fitting styles, the player's pick
    for that item wins; without one, priority picks the default.
-3. **The player builds their own chain.** One chain of four moves per player, kept across weapons, with each
+3. **The player builds their own chain.** One chain per player (four moves by default, up to the **Moves per Chain** sandbox option), kept across weapons, with each
    move's grip deciding the hands the weapon is in for that swing; a guard pose per item; one school for every
    focus. Styles give the defaults and their own moves, and each is enabled or disabled in the style window. A
    disabled style, or no fitting style at all, leaves that hand to the game's own behavior. (Per-item style picks,
@@ -109,7 +109,8 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Grip.lua` | The chain drives the grip: the weapon moves to the next move's hands between swings, and the guard pose (`SFGuardPose`). |
 | `shared/StyleFramework/SF_GuardLibrary.lua` | The game's four held stances as guard poses and three weapon idles as rest poses, three sneaking idles as sneak poses (written by `tools/gen_move_library.py`). |
 | `shared/StyleFramework/SF_Combat.lua` | [Combat](#combat): hit guards that stop or soften any hit, and NPC kinds. |
-| `shared/StyleFramework/SF_NpcMods.lua` | [Combat](#combat): the NPC mods the framework knows, and their hit adapters. |
+| `shared/StyleFramework/SF_Npcs.lua` | [NPCs](#npcs): other mods' NPCs for a mod built on the framework: ids, scans, fighting, weapons they carry, reactions. |
+| `shared/StyleFramework/SF_NpcMods.lua` | [NPCs](#npcs): the NPC mods the framework knows (loads `SF_NpcEchoes.lua`, `SF_NpcALife.lua`, `SF_NpcBandits.lua`; Knoxbound here). |
 | `client/StyleFramework/SF_AttackInput.lua` | Wires attacks and layers to the game: every player update, the game's swing and hit events, and the Heavy attacks key. |
 | `shared/Translate/EN/UI.json` | The window's text. |
 
@@ -232,7 +233,7 @@ School (on a focus)
   without one, the held style's combo; or none, the game's own swing. Each step shows its grip, the hands the
   weapon moves to before that swing, and the step the next swing plays is marked. The held weapon's heavy moves
   follow (its style's, whichever grip the chain has it in: `SF.heavyStyle`). **Chain...** opens the editor;
-  **Default** makes the chain the held item's own four swings (`SF.defaultChain`: the combo of the style that takes
+  **Default** makes the chain the held item's own swings (`SF.defaultChain`: the combo of the style that takes
   it, repeated to four, else the game's swings for its kind, `SF.DEFAULT_CHAINS`).
 - **Guard:** the guard pose of what the main hand holds (see [Guard](#guard)): the player's pick for that item, or
   its style's. **Pick pose...** opens the editor on the guard poses, **Default** forgets the pick.
@@ -348,7 +349,9 @@ attacks = {
 
 ### Chains of your own
 
-A player has **one chain** of their own, kept whatever they hold: **four moves** (`SF.CHAIN_LENGTH`) the swings
+A player has **one chain** of their own, kept whatever they hold: **1 to `SF.maxChainLength()` moves**, the **Moves per Chain** sandbox option (Style Framework's sandbox
+page: 4 by default, at least 2, up to 100; a new chain is 4, or the limit if lower; lowered below a player's chain,
+it swings only the first moves until the editor shortens it), the swings
 of every melee weapon go through. Without one, the attacking style's combo is the chain. The heavy attack stays the
 held style's own. A style that keeps its combo to itself says `customChain = false` in its `attacks`: its combo
 then always plays while it's the attacking style, and its moves aren't offered to chains.
@@ -389,9 +392,10 @@ must do the same.
 - **Other mods' moves:** `SF.registerMove{ id = "mymod.spin_cut", name, group, description, clip, grip }`,
   shipping a node like the library's (needing only `SFMove = "mymod.spin_cut"`). Ids carry a mod prefix and a dot,
   which a style's own move names can't have, so they never collide.
-- **The editor** (the Styles page's Chain button, `SF_ChainEditor.lua`): four swings, and the moves under their
+- **The editor** (the Styles page's Chain button, `SF_ChainEditor.lua`): the swings (six shown at a time; the mouse wheel scrolls them; **Add swing** copies the
+  selected one after it, up to the limit, **Remove swing** takes it out, down to one), and the moves under their
   groups, each with its grip. Click a swing, then a move: the move goes in that swing and the next is selected.
-  **Save** keeps the chain, **Default** fills the four swings with the held item's own (to save or change),
+  **Save** keeps the chain, **Default** fills the swings with the held item's own (to save or change),
   **Cancel** changes nothing. The same window, with one slot,
   picks an item's guard pose.
   - **Preview** (`SF_MovePreview.lua`): beside the list, a 3D mannequin of the player's sex swings the move just
@@ -409,9 +413,7 @@ must do the same.
     it, the mannequin stays. Its one jar (`42/java/StyleFrameworkPreview.jar`) loads under either Java loader:
     ZombieBuddy calls `Main.main`, and Faded Java Loader reads the jar's `META-INF/faded-java-mod.json` (client
     only, FJL 0.6.11 or later, Build 42.22) and calls `FjlEntry`; both make the same `Exposer` call.
-- **Saved chains:** the editor's bottom row keeps named chains of the player's own, up to the **Saved Chains per
-  Player** sandbox option (Style Framework's sandbox page; 50 by default, at least 2; lowering it keeps chains
-  already saved but refuses new names past it, `SF.maxSavedChains()`). **Picking** one in the list makes it the
+- **Saved chains:** the editor's bottom row keeps named chains of the player's own, up to 50 (`SF.MAX_SAVED_CHAINS`). **Picking** one in the list makes it the
   chain in use at once and puts it in the swings; **Update** keeps the swings as they are under the picked name
   (and in use); **Save as...** keeps them under a new name and uses it; **Rename...**; **Delete** (asked first;
   the chain stays in use, unnamed). The page's chain head names the saved chain in use. A saved chain with a move
@@ -595,8 +597,8 @@ registers `photonsword.sneak` (`PS_RestSneak`, one hand). Sneaking on the move k
 
 `require "StyleFramework/SF_Combat"`. One place to stop or soften a hit on anyone, whichever mod lands it: a shield
 spell, a sword's guard or a parry registers a **hit guard** once, and it sees the game's own hits and every
-supported NPC mod's. It replaces a patch per NPC mod per feature (Photon Sword's three patches each caught hits their
-own way, one of them in Java).
+supported NPC mod's. It replaces a patch per NPC mod per feature: Photon Sword's three NPC patch mods are gone, their
+work done here and in [NPCs](#npcs).
 
 ```lua
 SF.addHitGuard("mymod_shield", function(hit)
@@ -620,16 +622,48 @@ end)
   | `wounds` | `BodyDamage.DamageFromWeapon`, replaced for Lua callers through the class metatable; a soaked wound gives back its share | Project A-Life |
   | `bandits` | `PlayerDamageModel.BulletHit`, `MeleeHit` and `BareHandHit`, wrapped | Bandits, and mods built on it |
   | `alife_fence` | A-Life's `AIFence.shield`, when a player's blow on its NPC is weighed | Project A-Life |
+  | `alife_duel` | A-Life's `HumanDamage.shielded`, when one of its NPCs' blows lands on another | Project A-Life |
+  | `bandits_duel` | Bandits' `ZombieActions.Smack.onWorking` at a swing's hit frame, at an enemy in reach | Bandits |
+
+  So NPC-on-NPC blows reach the guards too (Echoes of Humanity's through the game's `Hit`).
 
 - Never `Hook.WeaponHitCharacter`: while any function is on that hook, the game cancels every weapon hit, whatever it
   returns (found with the NPC probe on 2026-11-25).
 - **NPC kinds** tell NPCs from players and zombies, and hurt an NPC its own mod's way: `SF.registerNpcKind(id, { is,
   hit, serverHits })`, `SF.npcKind`, `SF.isNpc`, `SF.isRealPlayer`, `SF.hitNpc(npc, attacker, weapon, damage)`.
-  `SF_NpcMods.lua` registers the built-in ones (`echoes`, `knoxbound`, `alife`, `bandits`), each inert unless its
+  `SF_NpcMods.lua` registers the built-in ones (`echoes`, `alife`, `bandits`, `knoxbound`), each inert unless its
   mod is loaded, and the adapters above. Another mod can add a kind and an adapter for an NPC mod we don't know, with
   `SF.judgeHit`, `SF.withAttacker`, `SF.soak` and `SF.justStopped` (to mute the pain cry after a stopped hit).
-- Verified in single player against Echoes of Humanity, Knoxbound Survivors, Project A-Life and Bandits with the NPC
-  probe (`../npc_bridge/probe`). Prepared for multiplayer but untested.
+- The NPC-on-player and player-on-NPC paths were verified in single player against Echoes of Humanity, Knoxbound
+  Survivors, Project A-Life and Bandits with the NPC probe (now in the dev kit, `dev/SF_NpcProbe.lua`:
+  `NPCProbe.run()`). The NPC-on-NPC paths came over from Photon Sword's patches, untested since the move. Prepared
+  for multiplayer but untested.
+
+## NPCs
+
+`require "StyleFramework/SF_NpcMods"`. What a mod built on the framework needs from other mods' NPCs, the same for
+every NPC mod the framework knows, so a weapon mod registers once instead of shipping a patch per NPC mod. It took
+over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Bandits) on 2026-11-26.
+
+- **Who they are:** `SF.npcId(character)` (a stable id: EoH's instance id, A-Life's uid, a bandit's name and bid),
+  `SF.npcModsPresent()`, `SF.forEachNpc(fn, wants)` (every living NPC in the loaded cell, EoH's survivors included,
+  which aren't in the cell's survivor list), `SF.forEachBody(fn, wants)` (every body an NPC can be, NPC or not),
+  `SF.npcInCombat(npc)` (attacking, or its mod's own signs: A-Life's combat phase, a bandit's queued swing or nearby
+  enemy, an EoH NPC aiming or just hit), `SF.stableRoll(key)`.
+- **Weapons NPCs carry:** `SF.addNpcWeapon(id, { type, chance, issue, keepOutOfLoot })`. An armed NPC's melee
+  weapon becomes the type at its chance, rolled once per NPC from its id, as its mod builds or rebuilds it: A-Life's
+  `ProfileHydrator.plan`, Bandits' `Bandit.ApplyVisuals` (on the brain), and for EoH, which arms in Java, a look
+  over its NPCs every 2 s (`SF.armNpcHolding`). `issue(item, npcId)` readies each item of that type the mod makes
+  for an NPC (A-Life's `apply`; Bandits' `InstanceItem`, for the hands, each swing and the corpse).
+  `SF.keepOutOfNpcLoot(type)` keeps a type out of A-Life's mod loot scan. Runs where the NPC mod arms its NPCs.
+- **Reactions:** `SF.registerNpcReaction(id, { bumpType, hitReaction, ms })` and `SF.playNpcReaction(npc, id)`: a
+  zombie body by BumpType, an A-Life NPC as one of its own animation presets (`sf_<id>`), a survivor body by hit
+  reaction (with a backstop that clears one its node never ended; `SF.onNpcReactionEnd` says how each ended).
+  While one plays (`SF.npcReacting`), A-Life's hit reactions and a bandit's next swing wait. In multiplayer the
+  server relays a survivor's reaction to the clients, which draw it (`npcReaction`).
+- An NPC kind may add `present`, `id`, `bodies`, `fighting` and `react` for all this (see `SF_Npcs.lua`'s header).
+- The adapters install at `OnGameStart` (single player, clients) or `OnServerStarted`, and log
+  `[StyleFramework] npc_mod_patched mod=<kind> missing=...` with any patch whose target wasn't found.
 
 ## Multiplayer relay
 
@@ -714,6 +748,8 @@ StyleFrameworkPreview/          Workshop folder of the optional preview companio
                                 jar is built by tools/common/build_java.sh, not committed)
 dev/SF_DevKit.lua               sample styles and SFDevKit commands (dev only, deployed as client Lua)
 dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
+dev/SF_NpcProbe.lua             the NPC probe: logs and test-blocks each way an NPC mod hurts a player (shared Lua)
+dev/SF_NpcProbeTest.lua         NPCProbe.run(): its in-game tests, against real NPCs of each mod loaded
 tests/offline.lua               offline tests of the core and the patch's style, with the game stubbed (lua5.1)
 modtools.conf                   the mods this repo builds (read by the scripts below)
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
@@ -732,11 +768,12 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
-- Offline: `lua5.1 tests/offline.lua` (464 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (514 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
   a smoke test of the Styles page, the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks
-  right, combat (hit guards, NPC kinds, the catchers and the Bandits adapter) and the guard, and Photon Sword's style
+  right, combat (hit guards, NPC kinds, the catchers and the Bandits adapter), the NPC layer (ids, scans, weapons through
+  A-Life's loadout, Bandits' brain and EoH's look-over, NPC-on-NPC blocks, reactions and their relay) and the guard, and Photon Sword's style
   (from `../photon_sword`) on the framework: registration, acceptance of only the ignited blade,
   its chain and heavy chain, and no style for the inert hilt), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
@@ -746,6 +783,14 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
     the variables, and that the preview's 3D scene is there (and, with Style Framework - Preview loaded, that its
     Java reaches the scene's characters on this version of the game). Results go to
     `~/Zomboid/Lua/StyleFrameworkTests.log`.
+  - `NPCProbe.run()` (the NPC probe, `dev/SF_NpcProbe.lua`) drives each NPC mod's damage path against you, with
+    its blocking switch off and on; stand still in the open, away from zombies. `NPCProbe.list()`, `NPCProbe.spawn(kind)`.
+    `NPCProbe.stuck(seconds, radius)` during a lock-up names the NPC mod whose NPCs play movement without getting
+    anywhere: a `stuck_npc` line per NPC within `radius` tiles (default 20) after `seconds` (default 3), then
+    `stuck_summary stuckByMod=alife:1/3,...`.
+    `SFDevKit.npcAdapter("alife", false)` switches an NPC mod's adapter off (`echoes`, `alife`, `bandits`; `true`
+    turns it back on): its patches call the mod straight through, to tell the mod's own bugs from Style
+    Framework's. NPCs the mod built while it was on keep what it gave them.
   - The dev kit registers sample styles for each slot, all under the group Dev kit. Each prints and shows a halo
     note when it becomes active.
     - Both hands: `sf_dev_unarmed` (empty), `sf_dev_blade_both` (a sword, priority 1) and

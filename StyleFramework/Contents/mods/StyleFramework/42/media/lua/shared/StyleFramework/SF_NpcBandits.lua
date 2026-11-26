@@ -1,0 +1,277 @@
+-- Bandits' NPCs (and mods built on it; SF_NpcMods.lua loads this): zombie bodies with a brain in modData.
+--
+--   Hits on players   its NPCs hit players on the client that runs them, through PlayerDamageModel.BulletHit,
+--                     MeleeHit and BareHandHit, wrapped (source "bandits"); a stopped hit mutes the pain cry and blood
+--                     splash after it. A hit on a bandit from a client syncs its health the way Bandits does.
+--   NPC on NPC        a bandit's swing lands in ZombieActions.Smack.onWorking (ZASmack), once per swing: at its hit
+--                     frame it looks the victim up in BanditZombie.Cache by the task's eid and hits it through a local
+--                     function nothing else reaches. A swing at an enemy in reach asks the guards (source
+--                     "bandits_duel"); a stopped one runs with the victim hidden from the cache for that one call, so
+--                     Bandits finishes the swing without landing it.
+--   Ids, fighting     its name and id (brain.fullname or brain.id, and brain.bid), kept through a rebuild; fighting
+--                     while a melee swing is queued or running (a "Smack" task), or with a zombie, a player it's
+--                     hostile to (brain.hostileP) or an enemy bandit (brain.hostile differs) within ENGAGE tiles on
+--                     its floor, from Bandits' client caches (BanditZombie).
+--   Weapons           a bandit's melee weapon is a type name on its brain (brain.weapons.melee), from its profile;
+--                     Bandits makes the item from it (BanditCompatibility.InstanceItem) for the hands
+--                     (Bandit.SetHands), each swing (ZASmack) and the corpse (Bandit.UpdateItemsToSpawnAtDeath).
+--                     Bandit.ApplyVisuals, which runs on each new brain before Bandits stores it, rolls the registered
+--                     weapons where the game has authority (brain.sfNpcWeapon keeps the answer); InstanceItem issues
+--                     each one Bandits makes, for that bandit while it makes one for its hands or corpse.
+--   Reactions         the default (BumpType). A bandit's own next swing waits in Smack.onStart, which Bandits calls
+--                     again each update until it returns true, until the reaction is over.
+local SF = require "StyleFramework/SF_Npcs"
+local Npcs = SF._Npcs
+local wrap = Npcs.wrap
+
+local MUTE_MS = 250
+local ENGAGE = 6
+local ENGAGE_SQ = ENGAGE * ENGAGE
+
+local function bandits()
+    return type(BanditUtils) == "table"
+end
+
+local function brainOf(zombie)
+    if type(BanditBrain) == "table" and type(BanditBrain.Get) == "function" then
+        local brain = BanditBrain.Get(zombie)
+        if type(brain) == "table" then
+            return brain
+        end
+    end
+    local brain = zombie:getModData().brain
+    return type(brain) == "table" and brain or nil
+end
+
+-- The same for one bandit on every machine and through a rebuild (which keeps its name).
+local function brainKey(brain)
+    return tostring(brain.fullname or brain.id) .. "|" .. tostring(brain.bid)
+end
+
+-- z is the bandit's floor, already rounded down. The cheap one-axis test rejects most of a big list first.
+local function within(x, y, z, ox, oy, oz)
+    local dx = x - ox
+    if dx > ENGAGE or dx < -ENGAGE then
+        return false
+    end
+    local dy = y - oy
+    return dx * dx + dy * dy <= ENGAGE_SQ and z == math.floor(oz)
+end
+
+-- Cheapest first: the bandit's own tasks, then the few bandits and players, then the zombies (thousands, maybe).
+local function fighting(zombie)
+    if not zombie:getVariableBoolean("Bandit") or type(BanditZombie) ~= "table" then
+        return false
+    end
+    local brain = brainOf(zombie)
+    if not brain then
+        return false
+    end
+    if brain.tasks then
+        for _, task in ipairs(brain.tasks) do
+            if task.action == "Smack" then
+                return true
+            end
+        end
+    end
+    local x, y, z = zombie:getX(), zombie:getY(), math.floor(zombie:getZ())
+    for _, other in pairs(BanditZombie.GetAllB()) do
+        local otherBrain = other.brain
+        if otherBrain and otherBrain ~= brain and otherBrain.hostile ~= brain.hostile
+                and within(x, y, z, other.x, other.y, other.z) then
+            return true
+        end
+    end
+    if brain.hostileP then
+        local players = BanditPlayer and BanditPlayer.GetPlayers()
+        for i = 0, (players and players:size() or 0) - 1 do
+            local player = players:get(i)
+            if player and not player:isDead() and within(x, y, z, player:getX(), player:getY(), player:getZ()) then
+                return true
+            end
+        end
+    end
+    for _, other in pairs(BanditZombie.GetAllZ()) do
+        if within(x, y, z, other.x, other.y, other.z) then
+            return true
+        end
+    end
+    return false
+end
+
+SF.registerNpcKind("bandits", {
+    is = function(character)
+        return bandits() and instanceof(character, "IsoZombie") and character:getModData().brain ~= nil
+    end,
+    present = bandits,
+    id = function(npc)
+        local brain = brainOf(npc)
+        return brain and brainKey(brain) or nil
+    end,
+    fighting = fighting,
+    hit = function(npc, attacker, weapon, damage)
+        if attacker then
+            npc:setAttackedBy(attacker)
+        end
+        npc:Hit(weapon, attacker, damage or 1, false, 1, false)
+        if isClient() and attacker and instanceof(attacker, "IsoPlayer") and attacker:isLocalPlayer()
+                and type(BanditUtils.GetCharacterID) == "function" then
+            sendClientCommand(attacker, "Sync", "Health", { id = BanditUtils.GetCharacterID(npc), h = npc:getHealth() })
+        end
+        return true
+    end,
+})
+
+-- A hit Bandits lands on player: the guards' answer, or nil when it isn't this side's to settle.
+local function judgeBandit(shooter, player, weapon)
+    local side = player and SF._Combat.woundSide(player)
+    if side == nil then
+        return nil
+    end
+    return SF.judgeHit(SF._Combat.hitOf(shooter, player, weapon, nil, side, "bandits"))
+end
+
+-- Wraps BanditCompatibility[name](player, ...) to do nothing just after a hit on player was stopped.
+local function muteAfterStop(name)
+    return wrap(BanditCompatibility, name, function(original, player, ...)
+        if SF.justStopped(player, MUTE_MS) then
+            return
+        end
+        return original(player, ...)
+    end)
+end
+
+-- Whether this onWorking call is the one where the swing lands.
+local function hitFrame(bandit, task)
+    return type(task) == "table" and not task.hit and bandit:getBumpType() == task.anim
+        and bandit:getVariableBoolean("BanditHit")
+end
+
+-- The victim of bandit's swing, if the guards stop it.
+local function stoppedVictim(bandit, task)
+    if type(BanditZombie) ~= "table" or type(BanditZombie.Cache) ~= "table" then
+        return nil
+    end
+    local enemy = BanditZombie.Cache[task.eid]
+    local weapon = bandit:getPrimaryHandItem()
+    if not enemy or not weapon or not instanceof(weapon, "HandWeapon") then
+        return nil
+    end
+    if type(BanditUtils.AreEnemies) == "function" and not BanditUtils.AreEnemies(brainOf(enemy), brainOf(bandit)) then
+        return nil
+    end
+    local dx, dy = enemy:getX() - bandit:getX(), enemy:getY() - bandit:getY()
+    if math.sqrt(dx * dx + dy * dy) >= weapon:getMaxRange() + 0.1 then
+        return nil
+    end
+    if SF.judgeHit(SF._Combat.hitOf(bandit, enemy, weapon, nil, true, "bandits_duel")) then
+        return enemy
+    end
+    return nil
+end
+
+local issuing = {} -- .value: the id of the bandit Bandits makes an item for, while it does
+
+-- ApplyVisuals: where the game has authority, an armed bandit's melee weapon becomes a registered one at its chance.
+local function arm(brain)
+    local weapons = type(brain) == "table" and brain.weapons or nil
+    if type(weapons) ~= "table" or brain.sfNpcWeapon ~= nil or isClient() or not Npcs.hasWeapons() then
+        return
+    end
+    local melee = weapons.melee
+    if melee == nil or melee == "Base.BareHands" then
+        return
+    end
+    local def = Npcs.weaponFor(brainKey(brain), melee)
+    brain.sfNpcWeapon = def and def.id or false
+    if def then
+        weapons.melee = def.type
+    end
+end
+
+local function installBandits()
+    if not bandits() then
+        return
+    end
+    local Model = PlayerDamageModel
+    local Smack = ZombieActions and ZombieActions.Smack
+    local done = {
+        -- Bandits lands a whole blast as one hit: a soaked one lands, then gives back the share.
+        wrap(Model, "BulletHit", function(original, shooter, item, player, ...)
+            local stopped, share = judgeBandit(shooter, player, item)
+            if stopped then
+                return
+            end
+            if share and share > 0 then
+                return SF.soak(player, share, original, shooter, item, player, ...)
+            end
+            return original(shooter, item, player, ...)
+        end),
+        wrap(Model, "MeleeHit", function(original, shooter, player, item, ...)
+            if judgeBandit(shooter, player, item) then
+                return
+            end
+            return original(shooter, player, item, ...)
+        end),
+        wrap(Model, "BareHandHit", function(original, shooter, player, ...)
+            if judgeBandit(shooter, player, nil) then
+                return
+            end
+            return original(shooter, player, ...)
+        end),
+        muteAfterStop("PlayerVoiceSound"),
+        muteAfterStop("Splash"),
+        wrap(Smack, "onStart", function(original, bandit, task, ...)
+            if SF.npcReacting(bandit) then
+                return false
+            end
+            return original(bandit, task, ...)
+        end),
+        wrap(Smack, "onWorking", function(original, bandit, task, ...)
+            local enemy = hitFrame(bandit, task) and stoppedVictim(bandit, task)
+            if not enemy then
+                return original(bandit, task, ...)
+            end
+            local cache, eid = BanditZombie.Cache, task.eid
+            cache[eid] = nil
+            local ok, result = pcall(original, bandit, task, ...)
+            if cache[eid] == nil then
+                cache[eid] = enemy
+            end
+            if not ok then
+                error(result, 0)
+            end
+            return result
+        end),
+        wrap(Bandit, "ApplyVisuals", function(original, zombie, brain, ...)
+            arm(brain)
+            return original(zombie, brain, ...)
+        end),
+        wrap(BanditCompatibility, "InstanceItem", function(original, itemFullType, ...)
+            local results = Npcs.pack(original(itemFullType, ...))
+            if results[1] and Npcs.weaponOfType(itemFullType) then
+                Npcs.issue(results[1], issuing.value)
+            end
+            return unpack(results, 1, results.n)
+        end),
+        wrap(Bandit, "SetHands", function(original, zombie, itemType, ...)
+            if not Npcs.weaponOfType(itemType) then
+                return original(zombie, itemType, ...)
+            end
+            local brain = brainOf(zombie)
+            return Npcs.during(issuing, brain and brainKey(brain), original, zombie, itemType, ...)
+        end),
+        wrap(Bandit, "UpdateItemsToSpawnAtDeath", function(original, zombie, brain, ...)
+            local owner = brain or brainOf(zombie)
+            return Npcs.during(issuing, owner and brainKey(owner), original, zombie, brain, ...)
+        end),
+    }
+    Npcs.logPatched("bandits", { "PlayerDamageModel.BulletHit", "PlayerDamageModel.MeleeHit",
+        "PlayerDamageModel.BareHandHit", "BanditCompatibility.PlayerVoiceSound", "BanditCompatibility.Splash",
+        "Smack.onStart", "Smack.onWorking", "Bandit.ApplyVisuals", "BanditCompatibility.InstanceItem",
+        "Bandit.SetHands", "Bandit.UpdateItemsToSpawnAtDeath" }, done)
+end
+
+Npcs.addInstaller("bandits", installBandits)
+
+return SF

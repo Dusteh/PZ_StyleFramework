@@ -6,7 +6,8 @@
 --     Swing 2: Overhead (One-handed)    Main   |  preview  |
 --     Swing 3: cut1 (Photon Sword)      Both   |  (3D, the |
 --     Swing 4: Spear lunge (Spear)      Both   |  move, in |
---   +--------------------------------+         |  hand)    |
+--   [Add swing]  [Remove swing]   4 of 8 moves  |  hand)    |
+--   +--------------------------------+         |           |
 --   | One-handed                     |         |           |
 --   |   Side swing          Main hand|         +-----------+
 --   |   ...                          |         Overhead
@@ -25,6 +26,10 @@
 -- Rename... and Delete (asked first). One editor at a time.
 --
 -- Like the page it reads and writes only through the public API (SF.chainMoves, SF.getChain, SF.getCombo,
+-- The swings show SLOT_ROWS at a time; the mouse wheel over them scrolls, and the selected swing is kept in view. Add
+-- swing puts a copy of the selected swing after it, up to SF.maxChainLength() (the Moves per Chain sandbox option);
+-- Remove swing takes the selected one out, down to one.
+--
 -- SF.setChain; SF.getGuardPoses, SF.getGuardPose, SF.setGuardPose, and the same for rest poses).
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
@@ -44,6 +49,7 @@ local ROW_HGT = FONT_HGT_SMALL + 6
 local LIST_ROWS = 12
 local BUTTON_HGT = FONT_HGT_SMALL + 8
 local INDENT = 16
+local SLOT_ROWS = 6 -- swings shown at once
 
 local COLOR = {
     title = { r = 0.95, g = 0.9, b = 0.6 },
@@ -69,16 +75,20 @@ end
 local SFChainEditor = ISPanelJoypad:derive("SFChainEditor")
 SFChainEditor.instance = nil
 
--- What the chain starts as: the player's chain, else the combo in use now, repeated to fill the swings.
+-- What the chain starts as: the player's chain (its first moves, past the limit), else the combo in use now,
+-- repeated to a new chain's length.
 local function startingChain(player)
     local chain = SF.getChain(player)
     if chain then
+        while #chain > SF.maxChainLength() do
+            table.remove(chain)
+        end
         return chain
     end
     chain = {}
     local steps = SF.getCombo(player)
     if steps and #steps > 0 then
-        for i = 1, SF.CHAIN_LENGTH do
+        for i = 1, SF.newChainLength() do
             chain[i] = steps[(i - 1) % #steps + 1].ref
         end
     else
@@ -88,7 +98,7 @@ local function startingChain(player)
             return default
         end
         local first = SF.getMoves()[1]
-        for i = 1, SF.CHAIN_LENGTH do
+        for i = 1, SF.newChainLength() do
             chain[i] = first and first.id or nil
         end
     end
@@ -98,10 +108,10 @@ end
 -- options: { mode = "chain" } or { mode = "guard" | "rest" | "sneak", item = full type, itemName = shown name }.
 local POSE_MODES = { guard = "Guard", rest = "Rest", sneak = "Sneak" } -- a pose mode and its name in the API and text keys
 function SFChainEditor:new(x, y, playerNum, options, onDone)
-    local slots = POSE_MODES[options.mode] and 1 or SF.CHAIN_LENGTH
+    local slots = POSE_MODES[options.mode] and 1 or math.min(SLOT_ROWS, SF.maxChainLength())
     local height = PAD * 6 + FONT_HGT_SMALL * 2 + BUTTON_HGT * (slots + 1) + ROW_HGT * LIST_ROWS
     if not POSE_MODES[options.mode] then
-        height = height + BUTTON_HGT + PAD -- the saved chains row
+        height = height + (BUTTON_HGT + PAD) * 2 -- the add/remove row, and the saved chains row
     end
     local o = ISPanelJoypad.new(self, x, y, WIDTH, height)
     o.playerNum = playerNum
@@ -109,9 +119,10 @@ function SFChainEditor:new(x, y, playerNum, options, onDone)
     o.pose = POSE_MODES[options.mode] -- "Guard", "Rest", or nil for the chain
     o.itemKey = options.item
     o.itemName = options.itemName
-    o.slotCount = slots
+    o.slotCount = slots -- swing buttons shown
     o.onDone = onDone
-    o.slot = 1
+    o.slot = 1 -- the selected swing, in the chain
+    o.top = 1 -- the swing the first button shows
     o.moveWithMouse = true
     o.backgroundColor = { r = 0, g = 0, b = 0, a = 0.9 }
     o.borderColor = { r = 0.6, g = 0.6, b = 0.6, a = 1 }
@@ -179,7 +190,25 @@ function SFChainEditor:createChildren()
         self.slotButtons[i] = b
         y = y + BUTTON_HGT
     end
+    self.slotsTop, self.slotsBottom = top, y
     y = y + PAD
+    if not self.pose then
+        local w = math.floor((LIST_W - PAD * 2) / 3)
+        local function small(x, title, tooltip, onclick)
+            local b = ISButton:new(x, y, w, BUTTON_HGT, title, self, onclick)
+            b:initialise()
+            b:instantiate()
+            b:setTooltip(tooltip)
+            self:addChild(b)
+            return b
+        end
+        self.addButton = small(PAD, getText("UI_SF_ChainAdd"), getText("UI_SF_ChainAdd_tooltip"),
+            SFChainEditor.onAddSwing)
+        self.removeButton = small(PAD * 2 + w, getText("UI_SF_ChainRemove"), getText("UI_SF_ChainRemove_tooltip"),
+            SFChainEditor.onRemoveSwing)
+        self.countX, self.countY = PAD * 3 + w * 2, y + (BUTTON_HGT - FONT_HGT_SMALL) / 2
+        y = y + BUTTON_HGT + PAD
+    end
 
     self.list = ISScrollingListBox:new(PAD, y, LIST_W, ROW_HGT * LIST_ROWS)
     self.list:initialise()
@@ -302,7 +331,7 @@ function SFChainEditor:updateSavedButtons()
         return
     end
     local picked = self:savedName() ~= nil
-    local full = #self.chain == SF.CHAIN_LENGTH
+    local full = #self.chain >= 1 and #self.chain <= SF.maxChainLength()
     self.updateButton:setEnable(picked and full)
     self.renameButton:setEnable(picked)
     self.deleteButton:setEnable(picked)
@@ -343,7 +372,7 @@ function SFChainEditor:onSavedPicked()
         return
     end
     self.chain = SF.getSavedChain(player, name)
-    self.slot = 1
+    self.slot, self.top = 1, 1
     self:updateSlots()
     self:showMove(self.chain[1])
     self:refreshSaved(name)
@@ -436,17 +465,85 @@ function SFChainEditor:onSavedDelete()
     self.deleteDialog = dialog
 end
 
-function SFChainEditor:updateSlots()
-    for i, b in ipairs(self.slotButtons) do
-        local mark = i == self.slot and "> " or "   "
-        local entry = self.byId[self.chain[i]]
-        local grip = gripLabel(entry and entry.grip)
-        local text = self.pose and self:label(self.chain[i]) or
-            getText("UI_SF_ChainSwing", i, self:label(self.chain[i]))
-        b:setTitle(mark .. text .. (grip ~= "" and ("  [" .. grip .. "]") or ""))
+-- Keeps the selected swing among the ones shown, and the window within the chain.
+function SFChainEditor:keepInView()
+    local count = math.max(#self.chain, 1)
+    if self.slot > count then
+        self.slot = count
     end
-    self.saveButton:setEnable(self.pose ~= nil or #self.chain == SF.CHAIN_LENGTH)
+    if self.slot < self.top then
+        self.top = self.slot
+    elseif self.slot > self.top + self.slotCount - 1 then
+        self.top = self.slot - self.slotCount + 1
+    end
+    self.top = math.max(1, math.min(self.top, count - self.slotCount + 1))
+end
+
+function SFChainEditor:updateSlots()
+    if not self.pose then
+        self:keepInView()
+    end
+    for i, b in ipairs(self.slotButtons) do
+        local n = self.top + i - 1
+        local shown = self.pose ~= nil or n <= #self.chain
+        b:setVisible(shown)
+        if shown then
+            local mark = n == self.slot and "> " or "   "
+            local entry = self.byId[self.chain[n]]
+            local grip = gripLabel(entry and entry.grip)
+            local text = self.pose and self:label(self.chain[n]) or
+                getText("UI_SF_ChainSwing", n, self:label(self.chain[n]))
+            b:setTitle(mark .. text .. (grip ~= "" and ("  [" .. grip .. "]") or ""))
+        end
+    end
+    local max = SF.maxChainLength()
+    self.saveButton:setEnable(self.pose ~= nil or (#self.chain >= 1 and #self.chain <= max))
+    if self.addButton then
+        self.addButton:setEnable(#self.chain < max)
+        self.removeButton:setEnable(#self.chain > 1)
+    end
     self:updateSavedButtons()
+end
+
+-- Add swing: a copy of the selected swing goes after it, and is selected.
+function SFChainEditor:onAddSwing()
+    if #self.chain >= SF.maxChainLength() then
+        return
+    end
+    local copy = self.chain[self.slot] or (self.moves[1] and self.moves[1].id)
+    table.insert(self.chain, self.slot + 1, copy)
+    self.slot = self.slot + 1
+    self:updateSlots()
+    self:showMove(copy)
+end
+
+-- Remove swing: the selected swing goes; the one after it (or before, at the end) is selected.
+function SFChainEditor:onRemoveSwing()
+    if #self.chain <= 1 then
+        return
+    end
+    table.remove(self.chain, self.slot)
+    self:updateSlots()
+    self:showMove(self.chain[self.slot])
+end
+
+-- The mouse wheel over the swings scrolls them.
+function SFChainEditor:onMouseWheel(del)
+    if self.pose or #self.chain <= self.slotCount then
+        return false
+    end
+    local y = self:getMouseY()
+    if y < self.slotsTop or y > self.slotsBottom then
+        return false
+    end
+    self.top = math.max(1, math.min(self.top + (del > 0 and 1 or -1), #self.chain - self.slotCount + 1))
+    if self.slot < self.top then
+        self.slot = self.top
+    elseif self.slot > self.top + self.slotCount - 1 then
+        self.slot = self.top + self.slotCount - 1
+    end
+    self:updateSlots()
+    return true
 end
 
 -- showMove(id): the preview plays it.
@@ -457,7 +554,7 @@ function SFChainEditor:showMove(id)
 end
 
 function SFChainEditor:onSlot(button)
-    self.slot = button.internal
+    self.slot = self.pose and 1 or (self.top + button.internal - 1)
     self:updateSlots()
     self:showMove(self.chain[self.slot])
 end
@@ -468,7 +565,7 @@ function SFChainEditor:onPick(row)
         return
     end
     self.chain[self.slot] = row.move.id
-    self.slot = self.slot % self.slotCount + 1
+    self.slot = self.slot % #self.chain + 1
     self:updateSlots()
     self:showMove(row.move.id)
 end
@@ -511,7 +608,7 @@ function SFChainEditor:onOwn()
             local chain = SF.defaultChain(player, player:getPrimaryHandItem())
             if chain then
                 self.chain = chain
-                self.slot = 1
+                self.slot, self.top = 1, 1
                 self:updateSlots()
                 self:showMove(chain[1])
             end
@@ -556,6 +653,10 @@ function SFChainEditor:render()
     self:drawText(title, PAD, PAD, COLOR.title.r, COLOR.title.g, COLOR.title.b, 1, UIFont.Small)
     self:drawText(getText(self.pose and ("UI_SF_" .. self.pose .. "Help") or "UI_SF_ChainHelp"), PAD,
         PAD + FONT_HGT_SMALL, COLOR.dim.r, COLOR.dim.g, COLOR.dim.b, 1, UIFont.Small)
+    if self.countX then
+        self:drawText(getText("UI_SF_ChainCount", #self.chain, SF.maxChainLength()), self.countX, self.countY,
+            COLOR.dim.r, COLOR.dim.g, COLOR.dim.b, 1, UIFont.Small)
+    end
     local p = self.preview
     if p then
         local entry = self.previewMove and self.byId[self.previewMove]

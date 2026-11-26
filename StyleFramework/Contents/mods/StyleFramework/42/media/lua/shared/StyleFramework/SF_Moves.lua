@@ -18,7 +18,8 @@
 --                                       -- held for the move (SF_Grip.lua); omitted, the grip stays as it is
 --   }
 --
--- The chain: one per player, kept whatever they hold. SF.CHAIN_LENGTH (4) moves, each a library move's id or a
+-- The chain: one per player, kept whatever they hold. 1 to SF.maxChainLength() moves (the Moves per Chain sandbox
+-- option, at least 2; 4 by default, and a new chain's length, SF.DEFAULT_CHAIN_LENGTH), each a library move's id or a
 -- style's own move ("<style id>:<move>", from a style with attacks that allows it: attacks.customChain ~= false).
 -- A style's own move takes its style's slot as its grip (both hands "two", the main hand "one"), and plays only
 -- while that style is active; otherwise that swing is the game's own. With no chain of the player's own, the
@@ -34,7 +35,8 @@
 --   SF.saveChain(character, name, refs), SF.getSavedChains(character), SF.getSavedChain(character, name),
 --   SF.renameChain(character, from, to), SF.deleteChain(character, name), SF.useSavedChain(character, name),
 --   SF.getChainName(character)              -- named chains the player keeps; using one makes it the chain in use
---   SF.defaultChain(character, item)        -- a full chain from the item's own moves: its style's combo, else the
+--   SF.maxChainLength()                     -- the most moves a chain may have (sandbox: Moves per Chain)
+--   SF.defaultChain(character, item)        -- a new chain from the item's own moves: its style's combo, else the
 --                                           -- game's swings for its kind (SF.DEFAULT_CHAINS, by SF.weaponKind)
 --
 -- Guard poses: what the character holds while the Guard key is down (SF_Guard.lua), picked per item. A pose's
@@ -55,7 +57,36 @@
 -- client has the library's nodes. The guard, rest and sneak poses are relayed (SFGuardPose, SFRestPose, SFSneakPose).
 local SF = require "StyleFramework/SF_API"
 
-SF.CHAIN_LENGTH = 4
+SF.DEFAULT_CHAIN_LENGTH = 4 -- a new chain's length (Default, the editor's start), within the limit
+SF.CHAIN_LENGTH = SF.DEFAULT_CHAIN_LENGTH -- the old name, kept for mods that read it
+SF.MIN_CHAIN_LIMIT = 2 -- the least the sandbox option may set
+
+-- The most moves a chain may have: the Moves per Chain sandbox option (StyleFramework.MaxChainLength), at least 2.
+-- A chain longer than it (the server lowered it) swings its first moves only, and must be shortened to be saved.
+function SF.maxChainLength()
+    local page = SandboxVars and SandboxVars.StyleFramework
+    local n = tonumber(page and page.MaxChainLength) or SF.DEFAULT_CHAIN_LENGTH
+    return math.max(SF.MIN_CHAIN_LIMIT, math.floor(n))
+end
+
+-- A new chain's length: SF.DEFAULT_CHAIN_LENGTH, within the limit.
+function SF.newChainLength()
+    return math.min(SF.DEFAULT_CHAIN_LENGTH, SF.maxChainLength())
+end
+
+-- Whether refs is a list of move refs a chain may be (1 to SF.maxChainLength() strings); else false and why.
+local function chainShape(refs)
+    local max = SF.maxChainLength()
+    if type(refs) ~= "table" or #refs < 1 or #refs > max then
+        return false, "a chain is 1 to " .. max .. " moves"
+    end
+    for i = 1, #refs do
+        if type(refs[i]) ~= "string" then
+            return false, "a chain is 1 to " .. max .. " moves"
+        end
+    end
+    return true
+end
 SF.GRIPS = { one = "primary", two = "both" } -- a grip, and the slot an item held that way is in
 
 local ID_PATTERN = "^[%w_%.%-]+$"
@@ -193,11 +224,12 @@ function SF.setChain(character, chain)
         mine.chain = nil
         return
     end
-    if type(chain) ~= "table" or #chain ~= SF.CHAIN_LENGTH then
-        error("StyleFramework.setChain: a chain is a list of " .. SF.CHAIN_LENGTH .. " moves", 2)
+    local shaped, why = chainShape(chain)
+    if not shaped then
+        error("StyleFramework.setChain: " .. why, 2)
     end
     local copy = {}
-    for i = 1, SF.CHAIN_LENGTH do
+    for i = 1, #chain do
         local step = SF.resolveMove(chain[i])
         if not step then
             error("StyleFramework.setChain: '" .. tostring(chain[i]) .. "' is neither a registered move nor a " ..
@@ -229,15 +261,7 @@ end
 -- (SF.saveChain under its name) changes the chain in use too. A saved chain naming a move that isn't loaded (its mod
 -- removed) is kept as it is, but can't be used until the move is back.
 
-SF.MAX_SAVED_CHAINS = 50 -- the default; the server sets it with the Saved Chains per Player sandbox option
-SF.MIN_SAVED_CHAINS = 2
-
--- How many saved chains a player may keep: the sandbox option (StyleFramework.MaxSavedChains), at least 2.
-function SF.maxSavedChains()
-    local page = SandboxVars and SandboxVars.StyleFramework
-    local n = tonumber(page and page.MaxSavedChains) or SF.MAX_SAVED_CHAINS
-    return math.max(SF.MIN_SAVED_CHAINS, math.floor(n))
-end
+SF.MAX_SAVED_CHAINS = 50
 SF.MAX_CHAIN_NAME = 40
 
 local function savedChains(character)
@@ -293,21 +317,16 @@ function SF.getSavedChain(character, name)
     return refs and copyRefs(refs) or nil
 end
 
--- saveChain(character, name, refs): keeps refs (SF.CHAIN_LENGTH move refs) under the name, replacing any chain saved
--- under it (always allowed, even past the limit). A new name past SF.maxSavedChains() is refused. Returns the name
--- as kept, or nil and the reason.
+-- saveChain(character, name, refs): keeps refs (1 to SF.maxChainLength() move refs) under the name, replacing any
+-- chain saved under it (always allowed, even at SF.MAX_SAVED_CHAINS). Returns the name as kept, or nil and the reason.
 function SF.saveChain(character, name, refs)
     local clean, problem = SF.cleanChainName(name)
     if not clean then
         return nil, problem
     end
-    if type(refs) ~= "table" or #refs ~= SF.CHAIN_LENGTH then
-        return nil, "a chain is " .. SF.CHAIN_LENGTH .. " moves"
-    end
-    for i = 1, SF.CHAIN_LENGTH do
-        if type(refs[i]) ~= "string" then
-            return nil, "a chain is " .. SF.CHAIN_LENGTH .. " moves"
-        end
+    local shaped, why = chainShape(refs)
+    if not shaped then
+        return nil, why
     end
     local saved = savedChains(character)
     if not saved[clean] then
@@ -315,9 +334,8 @@ function SF.saveChain(character, name, refs)
         for _ in pairs(saved) do
             count = count + 1
         end
-        local max = SF.maxSavedChains()
-        if count >= max then
-            return nil, "at most " .. max .. " saved chains"
+        if count >= SF.MAX_SAVED_CHAINS then
+            return nil, "at most " .. SF.MAX_SAVED_CHAINS .. " saved chains"
         end
     end
     saved[clean] = copyRefs(refs)
@@ -404,14 +422,15 @@ function SF.isMeleeWeapon(item)
     return item ~= nil and instanceof(item, "HandWeapon") and not item:isRanged()
 end
 
--- The player's chain as steps, when it's set and every move in it is loaded; else nil.
+-- The player's chain as steps, when it's set and every move in it is loaded; else nil. Past the limit (the server
+-- lowered it), only its first SF.maxChainLength() moves.
 local function playerSteps(character)
     local chain = SF._choices(character).chain
-    if type(chain) ~= "table" or #chain ~= SF.CHAIN_LENGTH then
+    if type(chain) ~= "table" or #chain < 1 then
         return nil
     end
     local steps = {}
-    for i = 1, SF.CHAIN_LENGTH do
+    for i = 1, math.min(#chain, SF.maxChainLength()) do
         steps[i] = SF.resolveMove(chain[i])
         if not steps[i] then
             return nil
@@ -514,7 +533,7 @@ function SF.weaponKind(item)
     return item:isTwoHandWeapon() and "twohanded" or "onehanded"
 end
 
--- defaultChain(character, item): a full chain (SF.CHAIN_LENGTH refs) from the item's own moves: the combo of the
+-- defaultChain(character, item): a new chain (SF.newChainLength() refs) from the item's own moves: the combo of the
 -- first style that takes it (repeated to fill the swings), else the game's swings for its kind. nil when it's no
 -- melee weapon and no style takes it.
 function SF.defaultChain(character, item)
@@ -534,7 +553,7 @@ function SF.defaultChain(character, item)
         return nil
     end
     local chain = {}
-    for i = 1, SF.CHAIN_LENGTH do
+    for i = 1, SF.newChainLength() do
         local ref = source[(i - 1) % #source + 1]
         if not SF.resolveMove(ref) then
             return nil

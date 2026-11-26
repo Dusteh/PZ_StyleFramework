@@ -35,6 +35,7 @@
 --       hit = function(npc, attacker, weapon, damage) return true end, -- optional: deal a hit its mod's way;
 --                       -- return true when done, else the game's Hit is used
 --       serverHits = true, -- optional: in multiplayer, players' hits on these NPCs are decided on the server
+--       -- and present, id, bodies, fighting, react, for SF_Npcs.lua (NPC ids, scans, weapons, reactions)
 --   })
 --   SF.npcKind(character)     the kind's id, or nil (a player, a zombie, anything else)
 --   SF.isNpc(character)       whether any kind claims it
@@ -119,6 +120,7 @@ function SF.registerNpcKind(id, definition)
     if type(definition) ~= "table" or type(definition.is) ~= "function" then
         error("StyleFramework.registerNpcKind(" .. id .. "): expected { is = function(character) }", 2)
     end
+    definition.kindId = id
     kinds[id] = definition
     kindOrder[#kindOrder + 1] = id
 end
@@ -373,5 +375,6 @@ if Events and Events.OnServerStarted then
 end
 
 Combat.kinds = kinds
+Combat.kindOrder = kindOrder
 SF._Combat = Combat
 return SF
