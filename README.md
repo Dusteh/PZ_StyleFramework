@@ -677,6 +677,13 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   simulated health, recorded as a wound (`Health.onEngineHit`), as A-Life weighs every hit as a share; Bandits off
   the body's health on every client; anything else through its body damage (`ReduceGeneralHealth`), as a player.
   `SF.showNpcDamage(npc, result)` runs `damageShown`.
+- **Powers** (`SF_Powers.lua`), for abilities that reach into the world, the same for zombies and every NPC mod:
+  `SF.charactersInArea(x, y, z, radius, opts)` (a circle or a cone, in sight by default, `mindful` to skip the
+  mindless: zombies, whose minds are gone, never answer a power of the mind), `SF.clearLine`, `SF.push` (a timed
+  slide that stops at walls), `SF.knockDown`, and timed statuses `SF.applyStatus(target, name, ms, source)`:
+  `frozen` (a zombie body is the game's "useless" zombie, a survivor or player body is held in place and kept from
+  attacking), `calm` and `fleeing` (powers of the mind, an NPC's own mod's way). NPC kinds add `knockDown` and
+  `status` hooks to do these their own way. In game: `SFTest.powers()`.
 - **NPC Damage from Players** (sandbox, `StyleFramework.NpcDamageFromPlayers`, percent, default 100) scales what
   NPCs take from real players through Style Framework: `SF.damageNpc`'s share and `SF.hitNpc`'s damage
   (`SF.npcDamageScale(attacker)`; 0 leaves them unhurt). Zombies and NPC-on-NPC hits are untouched.

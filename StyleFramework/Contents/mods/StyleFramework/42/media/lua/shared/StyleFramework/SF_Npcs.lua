@@ -101,6 +101,17 @@ local function call(kind, field, ...)
     return true, result
 end
 
+-- A hook of an NPC's kind, called safely: true and its result when it ran (false when the kind has none, or it
+-- failed, reported once). For Style Framework's own files (SF_Powers.lua).
+function Npcs.callKind(npc, field, ...)
+    local kindId = npc and SF.npcKind(npc)
+    local kind = kindId and Combat.kinds[kindId]
+    if not kind then
+        return false, nil
+    end
+    return call(kind, field, ...)
+end
+
 -- For adapters (SF_NpcMods.lua and its SF_Npc<Mod>.lua files) ----------------------------------------------------
 
 function Npcs.pack(...)

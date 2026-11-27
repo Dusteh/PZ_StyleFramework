@@ -3082,6 +3082,125 @@ do
     instanceof, isClient, isServer, SafeHouse = was.instanceof, was.isClient, was.isServer, was.SafeHouse
 end
 
+-- Powers (SF_Powers): who is in an area, pushing, knocking down and timed statuses.
+do
+    local was = { instanceof = instanceof, getCell = getCell, getTimestampMs = getTimestampMs, isClient = isClient,
+        isServer = isServer }
+    instanceof = function(o, class)
+        if type(o) ~= "table" then return false end
+        if class == "IsoGameCharacter" then return o.class ~= nil end
+        if class == "IsoZombie" then return o.class == "IsoZombie" end
+        if class == "IsoPlayer" then return o.class == "IsoPlayer" end
+        return was.instanceof(o, class)
+    end
+    isClient, isServer = function() return false end, function() return false end
+    local now = 1000
+    getTimestampMs = function() return now end
+    local walls, squares, bodies = {}, {}, {}
+    local function sq(x, y)
+        local key = x .. "," .. y
+        if not squares[key] then
+            local s = { x = x, y = y }
+            function s:getX() return self.x end
+            function s:getY() return self.y end
+            function s:getZ() return 0 end
+            function s:isBlockedTo(o) return walls[o.x .. "," .. o.y] == true or walls[self.x .. "," .. self.y] == true end
+            function s:isFree() return walls[key] ~= true end
+            function s:getDoorOrWindow() return nil end
+            function s:getGarageDoor() return nil end
+            function s:getThumpableWall() return nil end
+            function s:getWall() return nil end
+            function s:getHoppable() return nil end
+            function s:getMovingObjects()
+                local here = {}
+                for _, b in ipairs(bodies) do
+                    if math.floor(b.x) == x and math.floor(b.y) == y then here[#here + 1] = b end
+                end
+                return { size = function() return #here end, get = function(_, i) return here[i + 1] end }
+            end
+            squares[key] = s
+        end
+        return squares[key]
+    end
+    getCell = function() return { getGridSquare = function(_, x, y) return sq(x, y) end } end
+    local function Char(class, x, y, fields)
+        local c = { class = class, x = x, y = y, vars = {}, useless = false }
+        for k, v in pairs(fields or {}) do c[k] = v end
+        function c:getX() return self.x end
+        function c:getY() return self.y end
+        function c:getZ() return 0 end
+        function c:setX(v) self.x = v end
+        function c:setY(v) self.y = v end
+        function c:isDead() return self.dead == true end
+        function c:getCurrentSquare() return sq(math.floor(self.x), math.floor(self.y)) end
+        function c:getModData() return self.md or {} end
+        function c:isUseless() return self.useless end
+        function c:setUseless(v) self.useless = v end
+        function c:knockDown() self.down = true end
+        function c:setBumpType(v) self.bump = v end
+        function c:setVariable(k, v) self.vars[k] = v end
+        function c:isBannedAttacking() return self.banned == true end
+        function c:setBannedAttacking(v) self.banned = v end
+        bodies[#bodies + 1] = c
+        return c
+    end
+    local SFP = require "StyleFramework/SF_Powers"
+    local P = SFP._Powers
+    local kindCalls = {}
+    SFP.registerNpcKind("powertest", { is = function(c) return c.ptNpc == true end,
+        status = function(npc, name, on) kindCalls[#kindCalls + 1] = name .. ":" .. tostring(on) return name ~= "frozen" end,
+        knockDown = function(npc) npc.ownDown = true return true end })
+    local caster = Char("IsoPlayer", 10.5, 10.5, { isPlayer = true })
+    local zed = Char("IsoZombie", 12.5, 10.5)
+    local npc = Char("IsoZombie", 10.5, 12.5, { ptNpc = true })
+    local survivor = Char("IsoPlayer", 8.5, 10.5, { ptNpc = true, isPlayer = true })
+    local far = Char("IsoZombie", 16.5, 10.5)
+    local around = SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster })
+    check(#around == 3, "powers: the area holds the three within 3 tiles, not the caster or the far one")
+    local east = SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster, cone = { 1, 0, 90 } })
+    check(#east == 1 and east[1] == zed, "powers: a cone east holds only the zombie east")
+    local minds = SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster, mindful = true })
+    check(#minds == 2 and SFP.isMindless(zed) and not SFP.isMindless(npc), "powers: a power of the mind skips the mindless zombie")
+    walls["12,10"] = true
+    local seen = SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster })
+    local hidden = true
+    for _, c in ipairs(seen) do if c == zed then hidden = false end end
+    check(hidden and #SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster, sight = false }) == 3,
+        "powers: one behind a wall is out of sight (unless sight = false)")
+    walls["12,10"] = nil
+    -- Pushing: by time, stopping at a wall.
+    check(SFP.push(zed, 10.5, 10.5, 2, 4), "powers: a push starts")
+    for _ = 1, 5 do now = now + 50 P.pushTick() end
+    check(math.abs(zed.x - 13.5) < 1e-6, "powers: a quarter second at 4 tiles a second moves it a tile")
+    walls["14,10"] = true
+    for _ = 1, 5 do now = now + 50 P.pushTick() end
+    check(zed.x < 14 and P.pushing() == 0, "powers: a wall stops it, and the push ends")
+    walls["14,10"] = nil
+    -- Knocking down: a kind's own way, a zombie body's knockDown, a player body's fall.
+    SFP.knockDown(zed)
+    SFP.knockDown(npc)
+    local plainSurvivor = Char("IsoPlayer", 9.5, 9.5, { isPlayer = true })
+    SFP.knockDown(plainSurvivor)
+    check(zed.down and npc.ownDown and not npc.down and plainSurvivor.vars.BumpFall == true,
+        "powers: knockDown goes the kind's way, else the body's")
+    -- Statuses.
+    check(SFP.applyStatus(zed, "frozen", 1000) and zed.useless, "powers: a frozen zombie is useless")
+    check(select(2, SFP.applyStatus(zed, "calm", 1000)) == "mindless", "powers: calm never takes on a zombie")
+    check(SFP.applyStatus(npc, "calm", 1000) and kindCalls[1] == "calm:true", "powers: an NPC is calmed its kind's way")
+    check(select(2, SFP.applyStatus(plainSurvivor, "fleeing", 1000)) == "refused", "powers: no default for fleeing")
+    local sx = survivor.x
+    check(SFP.applyStatus(survivor, "frozen", 1000) and survivor.banned, "powers: a frozen survivor body can't attack")
+    survivor.x = sx + 1
+    P.statusTick()
+    check(survivor.x == sx, "powers: ... and is held where it stood")
+    now = now + 1500
+    P.statusTick()
+    check(not zed.useless and not survivor.banned and kindCalls[#kindCalls] == "calm:false"
+        and not SFP.hasStatus(zed, "frozen"), "powers: statuses end on time, put back")
+    instanceof, getCell, getTimestampMs, isClient, isServer = was.instanceof, was.getCell, was.getTimestampMs,
+        was.isClient, was.isServer
+end
+
 print = realPrint
 print(string.format("%d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)

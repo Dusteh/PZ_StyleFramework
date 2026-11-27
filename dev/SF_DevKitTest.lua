@@ -9,6 +9,12 @@
 -- character window's Abilities tab, and NPCs within 10 tiles as effect targets (their NPC id there and back).
 -- Cursor targeting (SF.characterUnderCursor): the mouse reading pointed at the feet, then the chest, of the nearest
 -- zombie or NPC within 10 tiles (from its screen position, ISCoordConversion.ToScreen at the zoom) finds it.
+--
+--   SFTest.powers()  Powers (SF_Powers.lua), over about 3 s, standing in the open: two docile zombies spawned 2
+--                    tiles east and west; the area around you holds both (a cone east only the east one, a power of
+--                    the mind neither); a push moves the east one at least a tile; the west one frozen is useless
+--                    and thaws on time; a knockdown floors the east one; then any NPC within 8 tiles: frozen and
+--                    thawed, its mod's way or the default. Results added to the same log.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local Match = require "StyleFramework/SF_Match"
@@ -253,4 +259,75 @@ function SFTest.run()
     end
     writer:close()
     return fails == 0
+end
+
+-- Powers ------------------------------------------------------------------------------------------------------------
+
+function SFTest.powers()
+    local SFP = require "StyleFramework/SF_Powers"
+    local p = getSpecificPlayer(0)
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local function spawn(dx)
+        local list = addZombiesInOutfit(math.floor(p:getX() + dx), math.floor(p:getY()), p:getZ(), 1, "Generic01", 50)
+        local z = list and list:size() > 0 and list:get(0) or nil
+        if z then
+            z:setUseless(true)
+            z:setX(p:getX() + dx)
+            z:setY(p:getY())
+        end
+        return z
+    end
+    local east, west = spawn(2), spawn(-2)
+    if not east or not west then return print("[SFTest] powers: couldn't spawn the test zombies") end
+    east:setUseless(false)
+    west:setUseless(false)
+    local function has(list, c) for _, o in ipairs(list) do if o == c then return true end end return false end
+    local x, y, z = p:getX(), p:getY(), p:getZ()
+    local around = SFP.charactersInArea(x, y, z, 3, { except = p })
+    check(has(around, east) and has(around, west) and not has(around, p), "the area around you holds both zombies")
+    local cone = SFP.charactersInArea(x, y, z, 3, { except = p, cone = { 1, 0, 90 } })
+    check(has(cone, east) and not has(cone, west), "a cone east holds only the east zombie")
+    check(not has(SFP.charactersInArea(x, y, z, 3, { except = p, mindful = true }), east),
+        "a power of the mind skips zombies")
+    local startX = east:getX()
+    SFP.push(east, x, y, 2)
+    check(SFP.applyStatus(west, "frozen", 1500) and west:isUseless(), "a frozen zombie is useless")
+    local npc
+    SFP.forEachNpc(function(o) if not npc and o:DistTo(p) <= 8 then npc = o end end)
+    local npcFrozen = npc and SFP.applyStatus(npc, "frozen", 1500)
+    local started = getTimestampMs()
+    local stage = 1
+    local function tick()
+        local now = getTimestampMs()
+        if stage == 1 and now - started >= 800 then
+            check(east:getX() - startX >= 1, string.format("the push moved the east zombie %.1f tiles", east:getX() - startX))
+            check(SFP.knockDown(east), "a knockdown floors the east zombie")
+            stage = 2
+        elseif stage == 2 and now - started >= 2200 then
+            check(not west:isUseless() and not SFP.hasStatus(west, "frozen"), "the west zombie thawed on time")
+            if npc then
+                check(npcFrozen and not SFP.hasStatus(npc, "frozen"), "an NPC (" .. tostring(SFP.npcKind(npc))
+                    .. ") was frozen and thawed")
+            else
+                lines[#lines + 1] = "skip NPC freeze: no NPC within 8 tiles"
+            end
+            for _, zed in ipairs({ east, west }) do zed:removeFromWorld() zed:removeFromSquare() end
+            local summary = string.format("Style Framework powers: %d checks, %d failed", checks, fails)
+            lines[#lines + 1] = summary
+            print("[SFTest] " .. summary)
+            local ok, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
+            if ok and writer then
+                for _, line in ipairs(lines) do writer:write(line .. "\n") end
+                writer:close()
+            end
+            Events.OnTick.Remove(tick)
+        end
+    end
+    Events.OnTick.Add(tick)
 end
