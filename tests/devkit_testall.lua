@@ -16,7 +16,13 @@ Events = setmetatable({ OnTick = { Add = function(fn) ticks[#ticks + 1] = fn end
     { __index = function() return { Add = function() end, Remove = function() end } end })
 local SF = setmetatable({}, { __index = function() return function() return nil end end })
 local npcNear = false
-SF.forEachNpc = function(fn) if npcNear then fn({ DistTo = function() return 3 end, isDead = function() return false end }) end end
+local banditNear = false
+local function body(kind) return { kind = kind, DistTo = function() return 3 end, isDead = function() return false end } end
+SF.forEachNpc = function(fn)
+    if npcNear then fn(body("alife")) end
+    if banditNear then fn(body("bandits")) end
+end
+SF.npcKind = function(o) return o.kind end
 package.preload["StyleFramework/SF_Attacks"] = function() return SF end
 package.preload["StyleFramework/SF_Abilities"] = function() return SF end
 setmetatable(_G, { __index = function(_, k) return anything() end })
@@ -26,6 +32,8 @@ isClient, isServer = function() return false end, function() return false end
 getSpecificPlayer = function() return {} end
 HaloTextHelper = nil
 ProjectALife = nil
+-- The other NPC mods aren't loaded (false: the stubbed globals would answer anything).
+BanditCustom, Knoxbound, EchoesOfHumanity = false, false, false
 dofile(here .. "/dev/SF_DevKit.lua")
 local function tick() for _, fn in ipairs(ticks) do fn() end end
 
@@ -82,6 +90,24 @@ check(spawned == 2 and order[2] == nil, "the NPC gone: another spawned before th
 npcNear = true
 for _ = 1, 8 do tick() end
 check(order[2] == "start B", "the second run starts once it's near")
+for _ = 1, 5 do tick() end
+-- A second NPC mod loaded: one of each kind before a run, and it waits for both.
+order, npcNear, banditNear = {}, true, false
+local bandits = 0
+SFDevKit.spawners.bandits = function() bandits = bandits + 1 return true end
+SFDevRuns = { A = run("A", 10, 1) }
+SFDevKit.testAll()
+for _ = 1, 3 do tick() end
+check(bandits == 1 and #order == 0, "a bandit spawned, and the run waits for it though an A-Life NPC is near")
+banditNear = true
+for _ = 1, 3 do tick() end
+check(order[1] == "start A", "starts once both kinds are near")
+for _ = 1, 5 do tick() end
+SFDevKit.spawners.bandits = function() return nil, "Bandits isn't loaded" end
+order, banditNear = {}, false
+SFDevKit.testAll()
+for _ = 1, 3 do tick() end
+check(order[1] == "start A", "a mod that isn't loaded isn't waited for")
 for _ = 1, 5 do tick() end
 SFDevRuns = {}
 SFDevKit.testAll()

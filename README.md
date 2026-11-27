@@ -862,8 +862,10 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 - Everything at once, in game: `SFDevKit.testAll()` runs every powers mod's in-game tests one after another
   (Awakened's `AWKTest`, then Photon Sword's `PSTest` without the A-Life duels, which run on their own with
-  `PSTest.run("duel")`), spawning a friendly A-Life NPC before each if none is
-  within 8 tiles so the NPC tests run. Then it runs each mod's hand-testing setup (spells and powers learned, tainted
+  `PSTest.run("duel")`), spawning before each one NPC of every loaded NPC mod that has none within 7 tiles
+  (`SFDevKit.spawnKind`: a friendly A-Life NPC, a Bandits companion, an Echoes of Humanity civilian, a Knoxbound
+  survivor), so the NPC tests run; a mod that isn't loaded or refuses is said once and its tests skip.
+  `SFTest.spawns()` checks the spawners alone. Then it runs each mod's hand-testing setup (spells and powers learned, tainted
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.

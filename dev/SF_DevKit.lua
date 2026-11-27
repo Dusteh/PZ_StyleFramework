@@ -20,9 +20,12 @@
 --   (death report)               when the player dies, Zomboid/Lua/DeathReport.log (and the console): the last
 --                                damage by type, health and each hurt body part, bleeding, sickness, the attacker,
 --                                and every character within 15 tiles
+--   SFDevKit.spawnKind(kind)    one NPC of an NPC mod ("alife", "bandits", "echoes", "knoxbound") a few tiles east,
+--                                friendly where the mod allows; nil, why when it isn't loaded or refuses.
+--                                SFDevKit.nearestOfKind(kind, radius) finds one.
 --   SFDevKit.testAll()           every powers mod's in-game tests, one after another (Awakened's AWKTest, Photon
---                                Sword's PSTest, not its A-Life duels): before each, an NPC spawned if none is within 8 tiles, so the NPC
---                                tests run; then each mod's hand-testing setup (spells and powers learned, tainted
+--                                Sword's PSTest, not its A-Life duels): before each, one NPC of every loaded NPC mod
+--                                spawned if none is within 7 tiles, so the NPC tests run; then each mod's hand-testing setup (spells and powers learned, tainted
 --                                water, a sick and overheated body, lost health). A summary at the end.
 --                                Mods join with SFDevRuns[name] = { order, start(), busy(), counts(), after() }.
 local SF = require "StyleFramework/SF_Attacks"
@@ -301,6 +304,87 @@ function SFDevKit.spawnNpc()
     return r
 end
 
+-- One NPC of every loaded NPC mod, for the tests that want a kind (Awakened's bolt and Mend on each mod's NPCs).
+-- Each spawner returns true once asked, or nil, why. All spawn a few tiles east of you, friendly where the mod has
+-- such a thing: A-Life's "friendly" stance, a Bandits companion, a Knoxbound survivor (a follower), an Echoes of
+-- Humanity civilian.
+SFDevKit.KIND_RANGE = 7
+local EOH_DEF = "styleframework.dev.civilian"
+local eohDefined = false
+
+local function spotEast(dx)
+    local p = getSpecificPlayer(0)
+    return p, math.floor(p:getX() + dx), math.floor(p:getY()), math.floor(p:getZ())
+end
+
+local spawners = {}
+spawners.alife = function()
+    return SFDevKit.spawnNpc()
+end
+spawners.bandits = function()
+    if type(BanditCustom) ~= "table" or type(BanditCustom.ClanGetAllSorted) ~= "function" then
+        return nil, "Bandits isn't loaded"
+    end
+    pcall(BanditCustom.Load)
+    local cid = nil
+    for id in pairs(BanditCustom.ClanGetAllSorted() or {}) do cid = cid or id end
+    if not cid then return nil, "Bandits has no clan to spawn from" end
+    local p, x, y, z = spotEast(3)
+    local args = { cid = cid, x = x, y = y + 1, z = z, program = "Companion", size = 1 }
+    -- Single player runs the server's Lua too: call its spawner straight (the menu sends it as a client command).
+    local server = BanditServer and BanditServer.Spawner and BanditServer.Spawner.Clan
+    if type(server) == "function" then server(p, args) else sendClientCommand(p, "Spawner", "Clan", args) end
+    return true
+end
+spawners.knoxbound = function()
+    local director = Knoxbound and Knoxbound.Director
+    if type(director) ~= "table" or type(director.spawn) ~= "function" then return nil, "Knoxbound Survivors isn't loaded" end
+    local _, x, y, z = spotEast(3)
+    local square = getCell():getGridSquare(x, y - 1, z)
+    if not square then return nil, "no square to spawn on" end
+    local npc = director:spawn(square, nil)
+    if not npc then return nil, "Knoxbound refused (its survivor limit, or no free square)" end
+    return true
+end
+spawners.echoes = function()
+    local api = EchoesOfHumanity and EchoesOfHumanity.NPC
+    if type(api) ~= "table" or type(api.spawnDefinition) ~= "function" then return nil, "Echoes of Humanity isn't loaded" end
+    if not eohDefined then
+        local r = api.registerDefinition({ id = EOH_DEF, displayName = "Test Civilian", role = "CIVILIAN" })
+        local reason = type(r) ~= "boolean" and r and r.reason or nil
+        if not (r and (r == true or r.accepted or reason == "duplicate_definition_id")) then
+            return nil, "Echoes of Humanity refused the definition: " .. tostring(reason)
+        end
+        eohDefined = true
+    end
+    local p, x, y, z = spotEast(4)
+    local r = api.spawnDefinition({ definitionId = EOH_DEF, x = x, y = y, z = z, displayName = "Test Civilian" })
+    if not (r and r.accepted) then return nil, "Echoes of Humanity refused: " .. tostring(r and r.reason) end
+    return true
+end
+SFDevKit.spawners = spawners
+
+-- The nearest NPC of kind ("alife", "bandits", "echoes", "knoxbound") within radius of the player.
+function SFDevKit.nearestOfKind(kind, radius)
+    local p, best, bestD = getSpecificPlayer(0), nil, radius
+    if not (p and SF.forEachNpc and SF.npcKind) then return nil end
+    SF.forEachNpc(function(o)
+        local d = o:DistTo(p)
+        if not o:isDead() and d <= bestD and SF.npcKind(o) == kind then best, bestD = o, d end
+    end)
+    return best
+end
+
+-- Spawns one NPC of kind; nil, why when its mod isn't loaded or refuses.
+function SFDevKit.spawnKind(kind)
+    local spawn = spawners[kind]
+    if not spawn then return nil, "no spawner for " .. tostring(kind) end
+    local ok, r, why = pcall(spawn)
+    if not ok then return nil, "spawner failed: " .. tostring(r) end
+    if r then print("[SFDevKit] npc_spawn kind=" .. kind) end
+    return r, why
+end
+
 -- Every mod's tests in one go -------------------------------------------------------------------------------------
 
 SFDevRuns = SFDevRuns or {}
@@ -361,26 +445,48 @@ local function allFinish()
     all = nil
 end
 
--- Before each run: an NPC within 8 tiles (the last run's may have been pushed off, frozen away or killed), spawning
--- one and waiting up to NPC_WAIT_MS for it.
+-- Before each run: an NPC of every loaded NPC mod within KIND_RANGE tiles (the last run's may have been pushed off,
+-- frozen away or killed), spawning those missing and waiting up to NPC_WAIT_MS for them. A mod that isn't loaded
+-- or refuses is left out (its tests skip); all.wanted is the kinds still awaited.
+local function kindsMissing()
+    local missing = {}
+    for kind in pairs(all.wanted or {}) do
+        if not SFDevKit.nearestOfKind(kind, SFDevKit.KIND_RANGE) then missing[#missing + 1] = kind end
+    end
+    table.sort(missing)
+    return missing
+end
 local function wantNpc(now)
-    all.phase, all.npcDeadline = "npc", now + SFDevKit.NPC_WAIT_MS
-    if nearestNpc(getSpecificPlayer(0), 8) then
-        all.npcDeadline = 0
-        return
+    all.phase, all.npcDeadline, all.wanted = "npc", now + SFDevKit.NPC_WAIT_MS, {}
+    local kinds = {}
+    for kind in pairs(spawners) do kinds[#kinds + 1] = kind end
+    table.sort(kinds)
+    for _, kind in ipairs(kinds) do
+        if not SFDevKit.nearestOfKind(kind, SFDevKit.KIND_RANGE) then
+            local r, why = SFDevKit.spawnKind(kind)
+            if r then
+                all.wanted[kind] = true
+            elseif not all.told[kind] then
+                all.told[kind] = true
+                allLog("no " .. kind .. " NPC spawned (" .. tostring(why) .. ")")
+            end
+        end
     end
-    local r, why = SFDevKit.spawnNpc()
-    if not r then
-        allLog("no NPC spawned (" .. tostring(why) .. ")")
-        all.npcDeadline = 0
-    end
+    local any = false
+    for _ in pairs(all.wanted) do any = true end
+    if not any then all.npcDeadline = 0 end
 end
 
 local function allTick()
     if not all then return end
     local now = getTimestampMs()
     if all.phase == "npc" then
-        if nearestNpc(getSpecificPlayer(0), 8) or now >= all.npcDeadline then
+        local missing = kindsMissing()
+        if #missing == 0 or now >= all.npcDeadline then
+            if #missing > 0 then
+                allLog("not near after " .. (SFDevKit.NPC_WAIT_MS / 1000) .. " s: " .. table.concat(missing, ", ")
+                    .. " (their NPC tests will skip)")
+            end
             allLog(nearestNpc(getSpecificPlayer(0), 8) and "an NPC is near" or "no NPC near: the NPC tests will skip")
             local run = all.runs[all.index]
             all.phase = "runs"
@@ -403,7 +509,7 @@ function SFDevKit.testAll()
     if isClient() or isServer() then return say("testAll: single player only") end
     local p = getSpecificPlayer(0)
     if not p then return say("testAll: load into a game first") end
-    all = { runs = {}, lines = {}, phase = "runs", index = 0 }
+    all = { runs = {}, lines = {}, phase = "runs", index = 0, told = {} }
     for name, def in pairs(SFDevRuns) do
         all.runs[#all.runs + 1] = { name = name, order = def.order or 50, start = def.start, busy = def.busy,
             counts = def.counts, after = def.after }

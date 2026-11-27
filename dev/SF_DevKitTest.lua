@@ -22,6 +22,9 @@
 --   SFTest.channel() Channels (SF_Channels.lua), over about 2 s, standing still: a dev-only channelled ability
 --                    (sfdev_hold, 0.1 endurance a second) runs, ticks on both sides and costs its upkeep, then
 --                    using it again ends it. Results added to the same log.
+--   SFTest.spawns()  The dev kit's NPC spawners (SFDevKit.spawnKind), over up to 12 s: one NPC of each NPC mod
+--                    (A-Life, Bandits, Echoes of Humanity, Knoxbound) spawned, and each found within 7 tiles as its
+--                    kind; a mod that isn't loaded is skipped. Results added to the same log. They stay in the world.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local Match = require "StyleFramework/SF_Match"
@@ -448,6 +451,56 @@ function SFTest.minds()
         local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
         if okW and writer then
             for _, line in ipairs(lines) do writer:write(line .. "\n") end
+            writer:close()
+        end
+    end
+    Events.OnTick.Add(tick)
+end
+
+function SFTest.spawns()
+    local lines, fails, checks = {}, 0, 0
+    local function line(text)
+        lines[#lines + 1] = text
+        print("[SFTest] " .. text)
+    end
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        line((ok and "ok   " or "FAIL ") .. message)
+    end
+    if not (SFDevKit and SFDevKit.spawnKind) then return print("[SFTest] spawns: the dev kit isn't loaded") end
+    local waiting = {}
+    for _, kind in ipairs({ "alife", "bandits", "echoes", "knoxbound" }) do
+        local r, why = SFDevKit.spawnKind(kind)
+        if r then
+            waiting[kind] = true
+        elseif tostring(why):find("isn't loaded") then
+            line("skip " .. kind .. ": " .. tostring(why))
+        else
+            check(false, kind .. " spawns (" .. tostring(why) .. ")")
+        end
+    end
+    local started = getTimestampMs()
+    local function tick()
+        local left = false
+        for kind in pairs(waiting) do
+            if SFDevKit.nearestOfKind(kind, SFDevKit.KIND_RANGE) then
+                waiting[kind] = nil
+                check(true, kind .. " NPC spawned within " .. SFDevKit.KIND_RANGE .. " tiles, seen as " .. kind)
+            else
+                left = true
+            end
+        end
+        if left and getTimestampMs() - started < 12000 then return end
+        Events.OnTick.Remove(tick)
+        for kind in pairs(waiting) do
+            check(false, kind .. " NPC within " .. SFDevKit.KIND_RANGE .. " tiles after 12 s")
+        end
+        local summary = string.format("Style Framework spawns: %d checks, %d failed", checks, fails)
+        line(summary)
+        local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
+        if okW and writer then
+            for _, l in ipairs(lines) do writer:write(l .. "\n") end
             writer:close()
         end
     end
