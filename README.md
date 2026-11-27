@@ -11,10 +11,11 @@ Patch mods for other mods' styles live in this repo next to the framework; the f
 them. Users so far: [Awakened](../awakened/README.md), a magic mod, and [Photon Sword](../photon_sword/README.md),
 which requires the framework and registers its sword's style itself.
 
-Status: **in development**. The core and the style window worked in game with one active style per player. They
-are now reworked around [hand slots](#hand-slots) (main hand, off hand, both hands, each with its own style and
-per-item picks), which passes the offline tests but is **not yet tested in game**. There's no actions layer yet.
-`SF` is the Lua prefix.
+Status (2026-11-27): **in development**. Tested in game: the core, the style window with [hand
+slots](#hand-slots), the attack chain and heavy attacks, and [abilities](#abilities) with their powers and channels
+(through Awakened's 19 spells and Photon Sword's 13 powers, whose in-game suites pass under `SFDevKit.testAll()`).
+Tested offline, to test in game: the player's own chains and grips, guard poses, layers and the School section,
+`SF.strikeEnvironment` and the Guard key. Prepared for multiplayer but untested. `SF` is the Lua prefix.
 
 ## Why a framework
 
@@ -819,8 +820,10 @@ from outside (skipped when that repo isn't there).
    - Revisit after player feedback: a heavy turned on while the weapon is in one hand moves it to both hands
      first, and a click within the quarter-second grip gap swings the game's own swing (counted as a chain
      step) instead of the heavy. Left as is for now (decided 2026-11-25).
-   - Then: actions that aren't swings (stances, techniques, spells), blocking, dodging, cooldowns and resources,
-     each with its relay.
+   - ~~Abilities (three shared slots, endurance costs and cooldowns, the Abilities window), powers (areas, pushes,
+     knockdowns, statuses, disarm, reach, sense) and channels, each with its relay.~~ Tested in game through
+     Awakened's spells and Photon Sword's powers (2026-11-27); multiplayer untested.
+   - Then: stances and techniques as actions, blocking and dodging.
 5. Progression (learning, mastery) as opt-in features.
 6. Prove the API with Awakened's first school, and fix anything in the framework it shows to be missing.
 7. Photon Sword's style (now in Photon Sword): ~~the style with its attack chain~~ (written, tested offline; to
@@ -864,7 +867,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (514 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (628 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
   a smoke test of the Styles page, the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks
