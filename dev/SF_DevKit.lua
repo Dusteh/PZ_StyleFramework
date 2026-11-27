@@ -21,7 +21,7 @@
 --                                damage by type, health and each hurt body part, bleeding, sickness, the attacker,
 --                                and every character within 15 tiles
 --   SFDevKit.testAll()           every powers mod's in-game tests, one after another (Awakened's AWKTest, Photon
---                                Sword's PSTest): before each, an NPC spawned if none is within 8 tiles, so the NPC
+--                                Sword's PSTest, not its A-Life duels): before each, an NPC spawned if none is within 8 tiles, so the NPC
 --                                tests run; then each mod's hand-testing setup (spells and powers learned, tainted
 --                                water, a sick and overheated body, lost health). A summary at the end.
 --                                Mods join with SFDevRuns[name] = { order, start(), busy(), counts(), after() }.
