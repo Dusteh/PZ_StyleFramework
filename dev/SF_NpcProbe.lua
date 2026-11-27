@@ -15,6 +15,8 @@
 -- own catchers, which run whatever the probe does; its blocking switches are its own.
 -- Blocking test, from the debug Lua console:  NPCProbe.block = true   (and false to stop)
 --   hit_event  sets avoidDamage on the player;  dfw and bandits_cmd skip the call.
+-- Health: NPCProbe.health() logs how each nearby NPC's mod keeps its health and wounds (health_npc lines), for
+--   Style Framework's NPC heals (SF.healNpc): run it on a hurt NPC, heal it (Awakened's Mend, aim held), run it again.
 -- Lock-ups: NPCProbe.stuck() during one names the NPC mod whose NPCs move without getting anywhere (stuck_npc lines).
 -- Every line is "[NPCProbe] <event> key=value ...", in ~/Zomboid/console.txt.
 NPCProbe = NPCProbe or { block = false }
@@ -380,6 +382,65 @@ function P.stuck(seconds, radius)
         log("stuck_summary", { stuckByMod = #parts > 0 and table.concat(parts, ",") or "none" })
     end
     Events.OnTick.Add(check)
+end
+
+-- NPCProbe.health(radius): one "health_npc" line per NPC within radius tiles (default 10): its mod, id, the body's
+-- health (getHealth), the game's body damage (overall health, wounded parts and what's wrong with them), its mod's
+-- own record (A-Life's simulated health, full health and open injuries; Bandits' full health), and whether its kind
+-- heals its own way (heal=true) or like a player (heal=false: Mend uses the body damage). Echoes of Humanity is the
+-- one to check: whether hurting its survivors shows in their body damage, and whether mending them changes it.
+function P.health(radius)
+    local player = getPlayer()
+    if not player then print("[NPCProbe] health needs a player") return end
+    radius = radius or 10
+    local npcs = npcsNear(player, radius)
+    log("health_start", { npcs = #npcs, radius = radius })
+    local kinds = SF._Combat and SF._Combat.kinds or {}
+    for _, s in ipairs(npcs) do
+        local c, kind = s.body, s.kind
+        local fields = { kind = kind, id = SF.npcId and SF.npcId(c) or "-", health = string.format("%.3f", c:getHealth()),
+            dist = string.format("%.1f", c:DistTo(player)), heal = kinds[kind] and type(kinds[kind].heal) == "function" }
+        local damage = try(c, "getBodyDamage")
+        if damage then
+            fields.bodyHealth = tostring(try(damage, "getOverallBodyHealth"))
+            local parts, wounded, what = try(damage, "getBodyParts"), 0, {}
+            for i = 0, (parts and parts:size() or 0) - 1 do
+                local part = parts:get(i)
+                local wrong = {}
+                if try(part, "bleeding") then wrong[#wrong + 1] = "bleed" end
+                if try(part, "isDeepWounded") then wrong[#wrong + 1] = "deep" end
+                if try(part, "isCut") then wrong[#wrong + 1] = "cut" end
+                if try(part, "scratched") then wrong[#wrong + 1] = "scratch" end
+                if try(part, "bitten") then wrong[#wrong + 1] = "bite" end
+                if (tonumber(try(part, "getBurnTime")) or 0) > 0 then wrong[#wrong + 1] = "burn" end
+                if #wrong > 0 then
+                    wounded = wounded + 1
+                    what[#what + 1] = tostring(try(part, "getType")) .. ":" .. table.concat(wrong, "+")
+                        .. "@" .. string.format("%.0f", tonumber(try(part, "getHealth")) or -1)
+                end
+            end
+            fields.woundedParts, fields.wounds = wounded, #what > 0 and table.concat(what, ",") or "-"
+        else
+            fields.bodyHealth = "none"
+        end
+        if kind == "alife" and ProjectALife then
+            local Sim, Health = ProjectALife.ShellSimulation, ProjectALife.Health
+            if Sim then
+                fields.simHealth = tostring(Sim.trueHealth and Sim.trueHealth(c))
+                fields.simFull = tostring(Sim.maximumFor and Sim.maximumFor(c))
+            end
+            if Health and Health.injuriesOf then
+                local ok, list = pcall(Health.injuriesOf, c, c:getModData())
+                fields.injuries = ok and type(list) == "table" and #list or "?"
+            else
+                fields.injuries = "server-only"
+            end
+        elseif kind == "bandits" then
+            local brain = c:getModData().brain
+            fields.full = type(brain) == "table" and tostring(brain.health) or "-"
+        end
+        log("health_npc", fields)
+    end
 end
 
 local installed = false

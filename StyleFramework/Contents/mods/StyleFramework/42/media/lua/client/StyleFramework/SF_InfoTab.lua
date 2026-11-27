@@ -1,5 +1,5 @@
 -- Adds the Styles page (SF_StylePage.lua) as a tab of each local player's character info window, after its own
--- tabs, and opens it with the Open Styles key (SF_Options.lua; unbound by default). Once any mod registers an
+-- tabs, and opens it with the Open Styles key (SF_Options.lua; K by default). Once any mod registers an
 -- ability (SF_Abilities.lua), an Abilities tab (SF_AbilityPage.lua) follows it.
 local SFStylePage = require "StyleFramework/SF_StylePage"
 local SFAbilityPage = require "StyleFramework/SF_AbilityPage"

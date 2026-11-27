@@ -2184,6 +2184,29 @@ do
     clock = clock + 5000
     check(zapServer(p, zombie, point, {}) == false, "abilities: the server refuses one the caster doesn't know")
     p.recipes.SFT_Zap = true
+    -- Projectiles: at the aim cursor while the aim is held, else straight ahead.
+    local aimedAt
+    SF.registerAbility({ id = "sft_dart", known = function() return true end, range = 5, projectile = true,
+        aim = function(c, heavy, at) aimedAt = at return false, "UI_SFT_Stop" end })
+    local cursorWas, mouseX, mouseY, joyWas = ISCoordConversion, getMouseXScaled, getMouseYScaled, p.getJoypadBind
+    ISCoordConversion = { ToWorld = function() return 20.5, 3.5 end }
+    getMouseXScaled, getMouseYScaled = function() return 0 end, function() return 0 end
+    function p:getForwardDirection() return { getX = function() return 0 end, getY = function() return 1 end } end
+    function p:getJoypadBind() return self.joypad or -1 end
+    p.aiming = true
+    SF.useAbility(p, "sft_dart")
+    check(aimedAt and aimedAt.aimed and aimedAt.x == 20.5 and aimedAt.y == 3.5,
+        "abilities: a projectile follows the aim cursor while the aim is held")
+    p.aiming = false
+    SF.useAbility(p, "sft_dart")
+    check(aimedAt and not aimedAt.aimed and aimedAt.x == p.x and aimedAt.y == p.y + 5,
+        "abilities: ... and goes straight ahead, its range, when it isn't")
+    p.aiming, p.joypad = true, 1
+    SF.useAbility(p, "sft_dart")
+    check(aimedAt and aimedAt.aimed and aimedAt.x == p.x and aimedAt.y == p.y + 5,
+        "abilities: a controller's aim goes the way the character faces")
+    p.aiming, p.joypad, p.getJoypadBind = false, nil, joyWas
+    ISCoordConversion, getMouseXScaled, getMouseYScaled = cursorWas, mouseX, mouseY
     SF.registerAbilityGroup("UI_SFT_G1", { book = "UI_SFT_Book" })
     check(SF.getAbilityGroup("UI_SFT_G1").book == "UI_SFT_Book" and SF.getAbilityGroup("UI_SFT_G2").book == nil,
         "abilities: a group can name its book; one that doesn't has none")
@@ -2615,6 +2638,29 @@ do
     Combat.installNpcMods()
     local bandit = Body({ isZombie = true, modData = { brain = {} } })
     check(SF.npcKind(bandit) == "bandits", "combat: the Bandits kind finds a bandit once Bandits is loaded")
+    -- Healing a bandit: its body's health, up to its brain's full health; every client sets it (Bandits' own sync
+    -- only ever lowers it).
+    bandit.modData.brain.health = 2
+    bandit.health = 1
+    function bandit:setHealth(h) self.health = h end
+    local healedOk, healedResult = SF.healNpc(bandit, 0.25)
+    check(healedOk and math.abs(bandit.health - 1.5) < 1e-9 and healedResult.h == bandit.health,
+        "npcs: a bandit heals a share of its full health")
+    bandit.health = 1
+    SF.showNpcHeal(bandit, healedResult)
+    check(math.abs(bandit.health - 1.5) < 1e-9, "npcs: ... and each client sets it")
+    SF.showNpcHeal(bandit, { h = 0.5 })
+    check(math.abs(bandit.health - 1.5) < 1e-9, "npcs: ... never lowering it")
+    bandit.health = 2
+    local fullOk, fullWhy = SF.healNpc(bandit, 0.25)
+    check(not fullOk and fullWhy == "not_needed", "npcs: a bandit at full health needs nothing")
+    check(select(2, SF.healNpc(knox, 0.25)) == "no_heal", "npcs: a kind without a heal heals like a player")
+    -- Effects carry an NPC by its stable id.
+    local Effects = SF._Effects
+    check(Effects.clean({ effect = "sft:burn", kind = "npc", target = -1, npc = "abc", x = 1, y = 1, z = 0, data = {} })
+        .npc == "abc", "effects: an NPC target travels by its NPC id")
+    check(Effects.clean({ effect = "sft:burn", kind = "npc", target = -1, x = 1, y = 1, z = 0, data = {} }) == nil,
+        "effects: ... and isn't taken without one")
     clock = clock + 1000
     PlayerDamageModel.MeleeHit(bandit, player, axe)
     BanditCompatibility.PlayerVoiceSound(player)

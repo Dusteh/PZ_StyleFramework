@@ -16,6 +16,11 @@
 --                     weapons (plan.weapons.melee, a type name), ProfileHydrator.apply(shell, plan) adds and equips
 --                     them. plan rolls the registered weapons (SF.addNpcWeapon) from the uid; apply issues the items.
 --                     Its mod loot scan (ModLootData.excludeExact) never hands out the types kept out of loot.
+--   Healing           where the world is kept (its Health module is server Lua): its own wound list
+--                     (ProjectALife.Health.injuriesOf; the worst open, bleeding one bandaged as its own kits do,
+--                     Wounds' injury.b, then applyInjuries and persistInjuries as its splinting does), its bleed-out
+--                     ended when nothing bleeds, and its health raised through ShellSimulation.setHealth, which syncs
+--                     it A-Life's way. Read from A-Life 42.20 on 2026-11-26; untested in game.
 --   Reactions         it runs its NPCs' animations itself (ProjectALife.Animations, synced to clients), so each
 --                     reaction is one of its presets (sf_<id>), and while one plays its hit reactions (the preset
 --                     reactions, HurtAnim.react) are left out, so a stagger doesn't cut it off.
@@ -72,6 +77,55 @@ SF.registerNpcKind("alife", {
     present = present,
     id = function(npc)
         return npc:getModData().ProjectALifeUID
+    end,
+    heal = function(npc, share)
+        local A = ProjectALife
+        local Health, Sim, Wounds = A and A.Health, A and A.ShellSimulation, A and A.Wounds
+        if type(Health) ~= "table" or type(Sim) ~= "table" or type(Wounds) ~= "table"
+                or type(Health.injuriesOf) ~= "function" or type(Sim.setHealth) ~= "function" then
+            return "unavailable"
+        end
+        local data = npc:getModData()
+        local hours = type(Health.worldHours) == "function" and Health.worldHours() or 0
+        if type(Health.refreshInjuries) == "function" then
+            Health.refreshInjuries(data)
+        end
+        local list = Health.injuriesOf(npc, data) or {}
+        local worst
+        for _, injury in ipairs(list) do
+            if Wounds.bleeding(injury, hours) and (not worst or (tonumber(injury.s) or 0) > (tonumber(worst.s) or 0)) then
+                worst = injury
+            end
+        end
+        if worst then
+            worst.b = true
+            if type(Health.applyInjuries) == "function" then
+                Health.applyInjuries(data, list, hours)
+            end
+            if type(Health.persistInjuries) == "function" then
+                Health.persistInjuries(data)
+            end
+        end
+        local stillBleeding = false
+        for _, injury in ipairs(list) do
+            if Wounds.bleeding(injury, hours) then
+                stillBleeding = true
+            end
+        end
+        local bledOut = data.ProjectALifeBleedOutAtMs ~= nil
+        if not stillBleeding then
+            data.ProjectALifeBleedOutAtMs = nil
+        end
+        local full = tonumber(Sim.maximumFor(npc)) or 0
+        local now = tonumber(Sim.trueHealth(npc)) or 0
+        local raised = full > 0 and now > 0 and now < full
+        if raised then
+            Sim.setHealth(npc, math.min(full, now + full * share))
+        end
+        if not worst and not raised and not (bledOut and not stillBleeding) then
+            return "not_needed"
+        end
+        return { closed = worst and tostring(worst.k) or "" }
     end,
     fighting = function(npc)
         local phase = npc:getVariableString("ALifeCombatPhase")

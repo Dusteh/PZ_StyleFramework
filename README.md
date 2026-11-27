@@ -97,7 +97,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `client/StyleFramework/SF_Selector.lua` | Keeps each local player's slots current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
 | `client/StyleFramework/SF_StylePage.lua` | The Styles page: the player's chain with each step's grip, the held item's guard pose, the school on a focus, and the styles they know. Built only on the public API. |
 | `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, and opens it with the Open Styles key; and the Abilities tab once any ability is registered. |
-| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, unbound by default, the Heavy attacks on/off key, Caps Lock by default, and Continuous heavy attacks, off by default; the three ability keys (`,` `.` `/`) and Open Abilities (`K`). |
+| `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, K by default, the Heavy attacks on/off key, Caps Lock by default, and Continuous heavy attacks, off by default; the three ability keys (`,` `.` `/`) and Open Abilities (unbound). |
 | `shared/StyleFramework/SF_Attacks.lua` | [Attacks](#attacks): the combo chain, heavy attacks and their costs, keeping `SFMove` current. |
 | `shared/StyleFramework/SF_Relay.lua`, `client/StyleFramework/SF_RelayClient.lua`, `server/StyleFramework/SF_RelayServer.lua` | The [multiplayer relay](#multiplayer-relay): other players' styles and moves. |
 | `shared/StyleFramework/SF_Layers.lua` | [Tags and layers](#tags-and-layers): marks on single items, and layers that add to an item on top of its style. |
@@ -207,7 +207,7 @@ Version 1's single list of recent choices is dropped on load.
 
 A **Styles** tab in the character window, after the game's own tabs. Like any tab it can be dragged out into a
 window of its own, and the page widens its window to fit every tab. The Open Styles key (Options > Mods > Style
-Framework, unbound by default) opens it.
+Framework, K by default; the game also binds K to Display FPS) opens it.
 
 The page shows what the player's swings do now, and what they can change:
 
@@ -664,6 +664,19 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   While one plays (`SF.npcReacting`), A-Life's hit reactions and a bandit's next swing wait. In multiplayer the
   server relays a survivor's reaction to the clients, which draw it (`npcReaction`).
 - An NPC kind may add `present`, `id`, `bodies`, `fighting` and `react` for all this (see `SF_Npcs.lua`'s header).
+- **Healing NPCs** (for abilities like Awakened's Mend): `SF.healNpc(npc, share)` heals an NPC its mod's way, where
+  the world is kept: `share` of its full health and its worst open wound. A kind gives `heal(npc, share)` (and
+  `healShown(npc, result)` on every client, for a mod whose health sync can't carry a heal); one without heals like
+  a player, through the game's body damage, which the caller does. `SF.showNpcHeal(npc, result)` runs `healShown`.
+  - **A-Life**: its own wound list (the worst bleeding injury bandaged, as its kits do), its bleed-out ended, and
+    its simulated health raised through `ShellSimulation.setHealth`, which syncs it. Server Lua only.
+  - **Bandits**: the body's health, up to the brain's full health. Bandits' health sync only ever lowers it, so
+    every client sets the heal itself (`healShown`).
+  - **Knoxbound** (player bodies) and **Echoes** (survivors) heal like players, by their body damage. Echoes' is
+    unconfirmed: `NPCProbe.health()` shows whether its survivors' wounds live there.
+- `SF.characterAt(x, y, z, radius, wants)` finds the living character nearest a point (any kind, from the
+  squares' moving objects), and an [effect](#effects) aimed at an NPC that isn't a zombie body or a real player
+  travels by its NPC id (kind `npc`) and is found again near its point.
 - The adapters install at `OnGameStart` (single player, clients) or `OnServerStarted`, and log
   `[StyleFramework] npc_mod_patched mod=<kind> missing=...` with any patch whose target wasn't found.
 
@@ -675,8 +688,8 @@ has the full call in its header.
 - **One set of slots for every mod.** Three slots, used with `,` `.` `/` by default (Options > Mods > Style
   Framework). Any ability the player knows, from any mod, goes in any slot; an ability is in one slot at most.
 - **Nothing is slotted for the player.** Coming to know an ability says so once over their head ("New ability: ...",
-  with the Abilities key); they put it in a slot in the **Abilities window** (`K`, or "Abilities" on the right-click
-  menu once one is known). The window lists every known ability under its mod's group, with its cost and cooldown,
+  with the Abilities key); they put it in a slot in the **Abilities window** (the Abilities tab, its key once bound, or
+  "Abilities" on the right-click menu once one is known). The window lists every known ability under its mod's group, with its cost and cooldown,
   a button per slot and a Use button (for controller players), and scrolls with the mouse wheel. A mod can open it
   on its own group (`SF.toggleAbilities(character, group)`), with a Show all button back.
 - **The Abilities tab.** Once any mod registers an ability, the character window gets an Abilities tab after
@@ -689,8 +702,12 @@ has the full call in its header.
 - **A slot remembers.** A slot whose ability is unavailable (its mod off, or the ability forgotten) shows
   "unavailable" and keeps the ability's id, so it works again when the ability does.
 - **Registering:** `SF.registerAbility{ id, group, name, description, colour, learn or known, range, cost, cooldown,
-  inVehicle, aim, server, show }`. `learn` names a recipe an item teaches (`LearnedRecipes`: the game saves and syncs
+  inVehicle, projectile, aim, server, show }`. `learn` names a recipe an item teaches (`LearnedRecipes`: the game saves and syncs
   it); `known` is any other test.
+- **Projectiles aim like weapons.** An ability with `projectile = true` follows the aim cursor while the player
+  holds the aim (right mouse; on a controller its aim turns the character, and the shot goes the way they face),
+  and otherwise flies straight ahead, its range. `SF.abilityAimPoint(character, range)` works it out and is passed
+  to `aim` as its third argument (`{ x, y, z, aimed }`).
 - **Costs are resources.** `cost = { endurance = 0.05, mymod_mana = 10 }`, or a function of the character and heavy
   mode. `SF.registerResource(id, { name, get, spend, serverSpend, format })` adds one; `endurance` is built in. A
   resource the server keeps gives `serverSpend`, which takes it there and can refuse the ability.
@@ -818,13 +835,19 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's
     acceptance lists and the item scripts they name, the catalogue on the real inventory, a real player's loadout,
     the variables, and that the preview's 3D scene is there (and, with Style Framework - Preview loaded, that its
-    Java reaches the scene's characters on this version of the game). Results go to
+    Java reaches the scene's characters on this version of the game), and abilities with the dev kit's
+    Dev: Spark (a projectile in the "Dev kit" group: slot, use, costs, cooldown, the aim held and not, the
+    Abilities tab) and nearby NPCs as effect targets. `SFDevKit.spark()` puts Dev: Spark in slot 1 to try by
+    hand. Results go to
     `~/Zomboid/Lua/StyleFrameworkTests.log`.
   - `NPCProbe.run()` (the NPC probe, `dev/SF_NpcProbe.lua`) drives each NPC mod's damage path against you, with
     its blocking switch off and on; stand still in the open, away from zombies. `NPCProbe.list()`, `NPCProbe.spawn(kind)`.
     `NPCProbe.stuck(seconds, radius)` during a lock-up names the NPC mod whose NPCs play movement without getting
     anywhere: a `stuck_npc` line per NPC within `radius` tiles (default 20) after `seconds` (default 3), then
     `stuck_summary stuckByMod=alife:1/3,...`.
+    `NPCProbe.health(radius)` logs a `health_npc` line per NPC within `radius` tiles (default 10): its body's
+    health, its body damage (overall health, each wounded part and what's wrong), its mod's own record (A-Life's
+    simulated and full health and injuries, Bandits' full health) and whether its kind heals its own way.
     `SFDevKit.npcAdapter("alife", false)` switches an NPC mod's adapter off (`echoes`, `alife`, `bandits`; `true`
     turns it back on): its patches call the mod straight through, to tell the mod's own bugs from Style
     Framework's. NPCs the mod built while it was on keep what it gave them.

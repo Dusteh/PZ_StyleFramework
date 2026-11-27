@@ -1,5 +1,5 @@
 -- The Abilities window: every ability a player knows, from every mod, under its mod's group heading, with what each
--- costs, and which of the shared slots holds it. Opened with the Abilities key (K by default, SF_AbilityInput.lua)
+-- costs, and which of the shared slots holds it. Opened with the Abilities key (unbound by default, SF_AbilityInput.lua)
 -- or "Abilities" on the right-click menu once one is known; a mod can open it on its own group
 -- (SF.toggleAbilities(character, group), with a button back to all). Each ability has a button per slot to put it
 -- there (pressing its own slot again takes it out) and a Use button, so controller players can use them from here.

@@ -18,6 +18,10 @@
 --                     Bandit.ApplyVisuals, which runs on each new brain before Bandits stores it, rolls the registered
 --                     weapons where the game has authority (brain.sfNpcWeapon keeps the answer); InstanceItem issues
 --                     each one Bandits makes, for that bandit while it makes one for its hands or corpse.
+--   Healing           a bandit's health is the zombie body's; its full health is the brain's (brain.health, set at
+--                     its spawn). Bandits' own health sync (Sync Health, then UpdateHealth on each client) only ever
+--                     lowers it, so a heal is set on every client that has the bandit (healShown), as well as where
+--                     the world is kept. Its wounds are only its own bandage animation's look, so a heal is health.
 --   Reactions         the default (BumpType). A bandit's own next swing waits in Smack.onStart, which Bandits calls
 --                     again each update until it returns true, until the reaction is over.
 local SF = require "StyleFramework/SF_Npcs"
@@ -109,6 +113,26 @@ SF.registerNpcKind("bandits", {
         return brain and brainKey(brain) or nil
     end,
     fighting = fighting,
+    heal = function(npc, share)
+        local brain = brainOf(npc)
+        local full = brain and tonumber(brain.health) or nil
+        if not full or full <= 0 then
+            return nil
+        end
+        local now = npc:getHealth()
+        if now >= full then
+            return "not_needed"
+        end
+        local to = math.min(full, now + full * share)
+        npc:setHealth(to)
+        return { h = to }
+    end,
+    healShown = function(npc, result)
+        local to = tonumber(result.h)
+        if to and npc:getHealth() < to then
+            npc:setHealth(to)
+        end
+    end,
     hit = function(npc, attacker, weapon, damage)
         if attacker then
             npc:setAttackedBy(attacker)

@@ -84,7 +84,30 @@ function Effects.cleanData(data)
     return out
 end
 
--- How a target travels: its kind and online id.
+-- The NPC (SF_Npcs.lua) whose stable id is npcId, on the squares within 4 tiles of the point, if it's loaded here.
+function Effects.findNpc(npcId, point)
+    if type(npcId) ~= "string" or not point or not SF.npcId then
+        return nil
+    end
+    local cell = getCell()
+    local z = math.floor(point.z or 0)
+    for x = math.floor(point.x) - 4, math.floor(point.x) + 4 do
+        for y = math.floor(point.y) - 4, math.floor(point.y) + 4 do
+            local square = cell and cell:getGridSquare(x, y, z)
+            local objects = square and square:getMovingObjects()
+            for i = 0, (objects and objects:size() or 0) - 1 do
+                local o = objects:get(i)
+                if o and instanceof(o, "IsoGameCharacter") and not o:isDead() and SF.npcId(o) == npcId then
+                    return o
+                end
+            end
+        end
+    end
+    return nil
+end
+
+-- How a target travels: its kind and online id, and an NPC's stable id. A zombie body travels as a zombie (Bandits,
+-- A-Life), a real player as a player; any other NPC (Echoes' survivors, Knoxbound's player bodies) by its NPC id.
 function Effects.targetRef(target)
     if target == nil then
         return "", -1
@@ -92,14 +115,21 @@ function Effects.targetRef(target)
     if instanceof(target, "IsoZombie") then
         return "zombie", target:getOnlineID()
     end
+    local npcId = SF.npcId and SF.npcId(target) -- nil for anyone who isn't an NPC
+    if npcId then
+        return "npc", -1, npcId
+    end
     if instanceof(target, "IsoPlayer") then
         return "player", target:getOnlineID()
     end
     return "", -1
 end
 
--- The target a reference names, if it's loaded here: zombies are looked for near the point.
-function Effects.findTarget(kind, id, point)
+-- The target a reference names, if it's loaded here: zombies and NPCs are looked for near the point.
+function Effects.findTarget(kind, id, point, npcId)
+    if kind == "npc" then
+        return Effects.findNpc(npcId, point)
+    end
     if kind == "player" then
         return getPlayerByOnlineID(id)
     end
@@ -138,8 +168,9 @@ Effects.call = call
 
 -- The message for an effect, or nil if it can't be one.
 function Effects.message(id, target, point, data)
-    local kind, targetId = Effects.targetRef(target)
-    return { effect = id, kind = kind, target = targetId, x = point.x, y = point.y, z = point.z, data = data }
+    local kind, targetId, npcId = Effects.targetRef(target)
+    return { effect = id, kind = kind, target = targetId, npc = npcId, x = point.x, y = point.y, z = point.z,
+        data = data }
 end
 
 -- A checked copy of a received message, or nil. (The caster is never read from it.)
@@ -147,7 +178,10 @@ function Effects.clean(args)
     if type(args) ~= "table" or type(args.effect) ~= "string" or not effects[args.effect] then
         return nil
     end
-    if args.kind ~= "" and args.kind ~= "zombie" and args.kind ~= "player" then
+    if args.kind ~= "" and args.kind ~= "zombie" and args.kind ~= "player" and args.kind ~= "npc" then
+        return nil
+    end
+    if args.kind == "npc" and (type(args.npc) ~= "string" or #args.npc > 64) then
         return nil
     end
     for _, field in ipairs({ "target", "x", "y", "z" }) do
@@ -160,7 +194,7 @@ function Effects.clean(args)
         return nil
     end
     local out = { effect = args.effect, kind = args.kind, target = args.target, x = args.x, y = args.y, z = args.z,
-        data = data }
+        data = data, npc = args.kind == "npc" and args.npc or nil }
     if args.caster ~= nil then
         if type(args.caster) ~= "number" then
             return nil
@@ -211,7 +245,7 @@ function Effects.serverRun(player, message, fromClient)
         return false
     end
     repeats[key] = now
-    local target = Effects.findTarget(message.kind, message.target, point)
+    local target = Effects.findTarget(message.kind, message.target, point, message.npc)
     if call(effect, "server", player, target, point, message.data) == false then
         return false -- cancelled by the effect: nobody shows it
     end

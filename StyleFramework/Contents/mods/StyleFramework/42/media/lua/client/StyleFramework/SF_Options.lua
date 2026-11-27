@@ -5,9 +5,9 @@ local SFO = StyleFrameworkOptions
 if not SFO.openKey then
     local options = PZAPI.ModOptions:create("StyleFramework", "UI_SF_Options_Title")
     -- Keybind names must be passed already translated: vanilla's options screen finds the button again by the
-    -- label's translated text. Unbound by default, so it can't take a key another mod or the game uses; the Styles
-    -- tab of the character window is always there.
-    SFO.openKey = options:addKeyBind("openKey", getText("UI_SF_Options_OpenKey"), Keyboard.KEY_NONE,
+    -- label's translated text. K by default. The game also binds K to Display FPS (the frame counter), so pressing
+    -- it shows both until one is rebound.
+    SFO.openKey = options:addKeyBind("openKey", getText("UI_SF_Options_OpenKey"), Keyboard.KEY_K,
         "UI_SF_Options_OpenKey_tooltip")
     -- Caps Lock: nothing in the game uses it, and it sits by the movement keys. The game can't read the keyboard's
     -- Caps Lock light, so the framework keeps its own on/off state, flipped by each press.
@@ -22,14 +22,15 @@ if not SFO.openKey then
     SFO.continuousHeavy = options:addTickBox("continuousHeavy", getText("UI_SF_Options_ContinuousHeavy"), false,
         "UI_SF_Options_ContinuousHeavy_tooltip")
     -- Abilities (SF_Abilities.lua): one key per slot, shared by every mod's abilities, and the Abilities window.
-    -- , . / and K: keys the game leaves unbound, side by side under the right hand (Awakened's spell keys before
-    -- the slots moved here, so its players keep them).
+    -- , . /: keys the game leaves unbound, side by side under the right hand (Awakened's spell keys before the
+    -- slots moved here, so its players keep them). The Abilities window is unbound by default (K is Open Styles);
+    -- the Abilities tab and the right-click menu open it too.
     SFO.abilityKeys = {
         options:addKeyBind("ability1", getText("UI_SF_Options_Ability1"), Keyboard.KEY_COMMA, "UI_SF_Options_Ability_tooltip"),
         options:addKeyBind("ability2", getText("UI_SF_Options_Ability2"), Keyboard.KEY_PERIOD, "UI_SF_Options_Ability_tooltip"),
         options:addKeyBind("ability3", getText("UI_SF_Options_Ability3"), Keyboard.KEY_SLASH, "UI_SF_Options_Ability_tooltip"),
     }
-    SFO.abilitiesKey = options:addKeyBind("abilitiesKey", getText("UI_SF_Options_AbilitiesKey"), Keyboard.KEY_K,
+    SFO.abilitiesKey = options:addKeyBind("abilitiesKey", getText("UI_SF_Options_AbilitiesKey"), Keyboard.KEY_NONE,
         "UI_SF_Options_AbilitiesKey_tooltip")
 end
 

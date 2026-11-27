@@ -9,7 +9,11 @@
 --   SFDevKit.attacks()           the attacking style, the next move, heavy mode, endurance and fatigue
 --   SFDevKit.npcAdapter(name, on)  switch an NPC mod's adapter (echoes, alife, bandits) off (false) or on: its
 --                                patches call the mod straight through, to tell its bugs from ours
+--   SFDevKit.spark()             the dev ability, Dev: Spark (Abilities tab, "Dev kit" group): a projectile that
+--                                says where it landed, costing 1% endurance and 1 dev charge (5, refilled here),
+--                                2 s cooldown. Put it in a slot and press the slot's key, with the aim held and not.
 local SF = require "StyleFramework/SF_Attacks"
+require "StyleFramework/SF_Abilities"
 
 SFDevKit = {}
 
@@ -178,4 +182,49 @@ function SFDevKit.npcAdapter(name, on)
     end
     say("NPC adapter " .. name .. (on ~= false and " on" or " off: its patches pass straight through"))
     return true
+end
+
+-- Abilities: a dev resource and a dev ability, so the shared slots, keys, costs, cooldown and projectile aim can be
+-- tried (and SFTest.run() checks them). Known to everyone while the dev kit is in; single player.
+SFDevKit.CHARGE = 5
+SFDevKit.charge = SFDevKit.CHARGE
+SFDevKit.sparks = {} -- where each Dev: Spark landed (its server side): { x, y, aimed }
+
+SF.registerResource("sf_dev_charge", {
+    name = "Dev charge",
+    get = function() return SFDevKit.charge end,
+    spend = function(_, amount) SFDevKit.charge = SFDevKit.charge - amount end,
+    format = function(amount) return tostring(amount) end,
+})
+
+SF.registerAbility{
+    id = "sf_dev_spark", group = "Dev kit", name = "Dev: Spark",
+    description = "Lands where you aim while the aim is held, else straight ahead, and says where.",
+    colour = { 1.0, 0.8, 0.3 },
+    known = function() return true end,
+    range = 12, projectile = true, cooldown = 2,
+    cost = { endurance = 0.01, sf_dev_charge = 1 },
+    aim = function(_, _, point)
+        return nil, { x = point.x, y = point.y, z = point.z, aimed = point.aimed }
+    end,
+    server = function(_, _, at, data)
+        SFDevKit.sparks[#SFDevKit.sparks + 1] = { x = at.x, y = at.y, aimed = data.aimed == true }
+    end,
+    show = function(caster, _, at, data)
+        local where = string.format("%.1f, %.1f", at.x, at.y)
+        say("spark at " .. where .. (data.aimed and " (aimed)" or " (ahead)"))
+        if caster then
+            caster:setHaloNote("Spark " .. (data.aimed and "aimed" or "ahead") .. " at " .. where)
+        end
+    end,
+}
+
+-- Refills the dev charge and puts Dev: Spark in slot 1 (or slot).
+function SFDevKit.spark(slot)
+    SFDevKit.charge = SFDevKit.CHARGE
+    local p = player()
+    if SF.setAbilitySlot(p, slot or 1, "sf_dev_spark") then
+        local key = SF.abilitySlotKeyName and SF.abilitySlotKeyName(slot or 1) or ""
+        say("Dev: Spark in slot " .. (slot or 1) .. (key ~= "" and (" [" .. key .. "]") or "") .. ", charge " .. SFDevKit.charge)
+    end
 end

@@ -71,7 +71,7 @@ local function showEffect(args)
         return
     end
     local point = { x = message.x, y = message.y, z = message.z }
-    local target = Effects.findTarget(message.kind, message.target, point)
+    local target = Effects.findTarget(message.kind, message.target, point, message.npc)
     Effects.call(effect, "show", caster, target, point, message.data)
 end
 

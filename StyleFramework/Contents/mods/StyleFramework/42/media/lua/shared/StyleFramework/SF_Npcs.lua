@@ -46,6 +46,17 @@
 --   fighting(npc)  whether it's fighting
 --   react(npc, reaction)  plays a reaction its mod's way; true when done (else the default above)
 --   arm(npc, id)   arms it by looking it over (a mod that arms its NPCs in Java: SF.armNpcHolding)
+--   heal(npc, share)  heals it its mod's way, where the world is kept: share of its full health (0-1), and its
+--                  worst open wound. Returns a flat table for healShown (healed), a reason string ("not_needed"),
+--                  or nil when its NPCs heal like players (the game's body damage: the caller's own way)
+--   healShown(npc, result)  on every client, after heal: for a mod whose health doesn't sync a heal by itself
+--
+-- Healing and finding (for abilities that touch NPCs, SF_Abilities.lua):
+--   SF.characterAt(x, y, z, radius, wants)  the living character (NPC, player or zombie) nearest a point, within
+--                                    radius tiles on its floor; wants(character), when given, must say yes
+--   SF.healNpc(npc, share)           its kind's heal: ok, result. ok is false with "not_needed" or "no_heal" (its
+--                                    kind heals like a player: use its body damage)
+--   SF.showNpcHeal(npc, result)      its kind's healShown, on a client
 local SF = require "StyleFramework/SF_Combat"
 local Combat = SF._Combat
 
@@ -538,5 +549,68 @@ if Events and Events.OnServerCommand then
 end
 Npcs.onTick = onTick
 Npcs.onServerCommand = onServerCommand
+
+-- Finding and healing ---------------------------------------------------------------------------------------------
+
+-- The squares' moving objects catch every kind of body: zombies, survivors, players, and an NPC mod's player bodies.
+function SF.characterAt(x, y, z, radius, wants)
+    local cell = getCell()
+    if not cell or type(x) ~= "number" or type(y) ~= "number" then
+        return nil
+    end
+    radius = tonumber(radius) or 0.75
+    z = math.floor(tonumber(z) or 0)
+    local best, bestD = nil, radius * radius
+    local reach = math.ceil(radius)
+    for sx = math.floor(x) - reach, math.floor(x) + reach do
+        for sy = math.floor(y) - reach, math.floor(y) + reach do
+            local square = cell:getGridSquare(sx, sy, z)
+            local objects = square and square:getMovingObjects()
+            for i = 0, (objects and objects:size() or 0) - 1 do
+                local o = objects:get(i)
+                if o and instanceof(o, "IsoGameCharacter") and not o:isDead() then
+                    local dx, dy = o:getX() - x, o:getY() - y
+                    local d = dx * dx + dy * dy
+                    if d <= bestD and (not wants or wants(o)) then
+                        best, bestD = o, d
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+function SF.healNpc(npc, share)
+    if not npc or npc:isDead() then
+        return false, "not_needed"
+    end
+    local kindId = SF.npcKind(npc)
+    local kind = kindId and Combat.kinds[kindId]
+    if not kind or type(kind.heal) ~= "function" then
+        return false, "no_heal"
+    end
+    share = math.max(0, math.min(tonumber(share) or 0, 1))
+    local ok, result = call(kind, "heal", npc, share)
+    if not ok then
+        return false, "failed"
+    end
+    if result == nil then
+        return false, "no_heal"
+    end
+    if type(result) ~= "table" then
+        return false, tostring(result)
+    end
+    print("[StyleFramework] npc_healed mod=" .. kindId .. " share=" .. string.format("%.2f", share))
+    return true, result
+end
+
+function SF.showNpcHeal(npc, result)
+    local kindId = npc and SF.npcKind(npc)
+    local kind = kindId and Combat.kinds[kindId]
+    if kind then
+        call(kind, "healShown", npc, result or {})
+    end
+end
 
 return SF

@@ -19,7 +19,10 @@
 --                                      -- function(character, heavy) -> such a table
 --       cooldown = 1.5,                -- seconds before it can be used again, or function(character) -> seconds
 --       inVehicle = false,             -- optional: true lets it be used from a vehicle
---       aim = function(character, heavy) return target, data end, -- the caster's client: what it's aimed at.
+--       projectile = true,             -- optional: it flies somewhere. Aim follows the aim cursor while the aim
+--                                      -- is held (the mouse; a controller's aim turns the character), else goes
+--                                      -- straight ahead: SF.abilityAimPoint, passed to aim as `point`
+--       aim = function(character, heavy, point) return target, data end, -- the caster's client: what it's aimed at.
 --                                      -- target is a zombie, player, or nil for a point in data.x/y/z (or the
 --                                      -- caster's own square); data is a flat table (SF_Effects.lua). Return
 --                                      -- false, "UI_Key" to refuse with that message (nothing to aim at, say)
@@ -161,7 +164,7 @@ function SF.registerAbility(def)
     local ability = { id = def.id, group = def.group or "UI_SF_Abilities_Other", name = def.name or def.id,
         description = def.description, colour = def.colour or { 0.8, 0.8, 0.85 }, learn = def.learn,
         known = def.known, range = def.range, cost = def.cost or {}, cooldown = def.cooldown or 0,
-        inVehicle = def.inVehicle == true, aim = def.aim, server = def.server, show = def.show,
+        inVehicle = def.inVehicle == true, projectile = def.projectile == true, aim = def.aim, server = def.server, show = def.show,
         effect = Abilities.EFFECT_PREFIX .. def.id }
     -- Fields the framework doesn't use (a mod's own) are kept on the ability untouched.
     for k, v in pairs(def) do
@@ -368,6 +371,24 @@ function Abilities.serverCooldownReady(caster, ability)
     return true
 end
 
+-- abilityAimPoint(character, range): where a local player's projectile goes, as { x, y, z, aimed }. While they
+-- hold the aim, the floor under the mouse cursor (a mouse player) or `range` tiles the way they face (a controller:
+-- its aim turns the character); otherwise `range` tiles straight ahead. aimed says whether the aim was held.
+function SF.abilityAimPoint(character, range)
+    local z = character:getZ()
+    local aiming = character:isAiming() == true
+    if aiming and character:getJoypadBind() == -1 then
+        local ok, wx, wy = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), z)
+        if ok and wx and wy then
+            return { x = wx, y = wy, z = math.floor(z), aimed = true }
+        end
+    end
+    local dir = character:getForwardDirection()
+    range = tonumber(range) or 1
+    return { x = character:getX() + dir:getX() * range, y = character:getY() + dir:getY() * range,
+        z = math.floor(z), aimed = aiming }
+end
+
 -- useAbility(character, id): a local player uses an ability they know, slotted or not. Returns true, or false, a
 -- translation key saying why not, and its argument (the seconds left, the resource lacking).
 function SF.useAbility(character, id)
@@ -393,7 +414,16 @@ function SF.useAbility(character, id)
             return false, "UI_SF_Ability_NotEnough", getText(resources[resource].name)
         end
     end
-    local ok, target, data = pcall(ability.aim, character, heavy)
+    local point = nil
+    if ability.projectile then
+        local okPoint, at = pcall(SF.abilityAimPoint, character, ability.range)
+        if not okPoint then
+            log("ability_aim_failed", { ability = id, error = at })
+            return false, "UI_SF_Ability_Cannot"
+        end
+        point = at
+    end
+    local ok, target, data = pcall(ability.aim, character, heavy, point)
     if not ok then
         log("ability_aim_failed", { ability = id, error = target })
         return false, "UI_SF_Ability_Cannot"

@@ -3,7 +3,12 @@
 -- variables on a real character.
 --
 --   SFTest.run()     results in ~/Zomboid/Lua/StyleFrameworkTests.log and the console
+--
+-- Abilities (with the dev kit's Dev: Spark, SF_DevKit.lua): slotting, the slot's use, its costs (endurance and the
+-- dev charge) and cooldown, the projectile aim with the aim held (the mouse cursor) and not (straight ahead), the
+-- character window's Abilities tab, and NPCs within 10 tiles as effect targets (their NPC id there and back).
 local SF = require "StyleFramework/SF_Attacks"
+require "StyleFramework/SF_Abilities"
 local Match = require "StyleFramework/SF_Match"
 
 SFTest = {}
@@ -119,6 +124,83 @@ function SFTest.run()
             SF.VARIABLES[slot] .. " matches the " .. slot .. " style")
     end
     check(player:getVariableBoolean("SFActive") == any, "SFActive matches")
+
+    -- Abilities, with the dev kit's Dev: Spark.
+    local spark = SF.getAbility("sf_dev_spark")
+    check(spark ~= nil, "the dev kit registered Dev: Spark")
+    if spark and SFDevKit then
+        local md = player:getModData()
+        local savedSlots = {}
+        for slot = 1, SF.ABILITY_SLOTS do
+            savedSlots[slot] = SF.getAbilitySlotId(player, slot)
+        end
+        check(SF.setAbilitySlot(player, 1, "sf_dev_spark") and SF.getAbilitySlot(player, 1) == spark,
+            "Dev: Spark goes in slot 1")
+        check(type(SF.abilitySlotKeyName(1)) == "string", "slot 1's key reads (" .. SF.abilitySlotKeyName(1) .. ")")
+
+        -- Its aim: straight ahead without the aim held, the cursor with it.
+        local aimingWas = player:isAiming()
+        local canAim = type(player.setIsAiming) == "function"
+        if canAim then pcall(player.setIsAiming, player, false) end
+        local ahead = SF.abilityAimPoint(player, 5)
+        local dir = player:getForwardDirection()
+        check(not ahead.aimed and math.abs(ahead.x - (player:getX() + dir:getX() * 5)) < 0.05
+            and math.abs(ahead.y - (player:getY() + dir:getY() * 5)) < 0.05, "aim not held: 5 tiles straight ahead")
+        if canAim and player:getJoypadBind() == -1 then
+            pcall(player.setIsAiming, player, true)
+            local aimed = SF.abilityAimPoint(player, 5)
+            local okMouse, mx, my = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), player:getZ())
+            pcall(player.setIsAiming, player, aimingWas)
+            check(aimed.aimed and okMouse and math.abs(aimed.x - mx) < 0.05 and math.abs(aimed.y - my) < 0.05,
+                "aim held: the mouse cursor (" .. string.format("%.1f, %.1f", aimed.x, aimed.y) .. ")")
+        else
+            lines[#lines + 1] = "skip aim held: no setIsAiming on the player, or a controller player"
+        end
+
+        -- Using it: the server side runs, it spends both resources, and its cooldown holds.
+        if SF.abilityCooldownLeft(player, "sf_dev_spark") > 0 then
+            lines[#lines + 1] = "skip using Dev: Spark: it's recharging (run again in 2 s)"
+        else
+            local enduranceWas = stats:get(CharacterStat.ENDURANCE)
+            stats:set(CharacterStat.ENDURANCE, 1)
+            SFDevKit.charge = SFDevKit.CHARGE
+            local sparks = #SFDevKit.sparks
+            local okUse, why = SF.useAbilitySlot(player, 1)
+            check(okUse, "slot 1 uses Dev: Spark" .. (okUse and "" or (" (" .. tostring(why) .. ")")))
+            check(#SFDevKit.sparks == sparks + 1, "its server side ran")
+            check(math.abs(stats:get(CharacterStat.ENDURANCE) - 0.99) < 0.005 and SFDevKit.charge == SFDevKit.CHARGE - 1,
+                "it spent 1% endurance and 1 dev charge")
+            local okAgain, whyAgain = SF.useAbilitySlot(player, 1)
+            check(not okAgain and whyAgain == "UI_SF_Ability_Recharging", "used again at once: recharging")
+            stats:set(CharacterStat.ENDURANCE, enduranceWas)
+            SFDevKit.charge = SFDevKit.CHARGE
+        end
+        local window = getPlayerInfoPanel(0)
+        check(window ~= nil and window.sfAbilityPage ~= nil, "the character window has an Abilities tab")
+        md.SFAbilities.slots = savedSlots
+    end
+
+    -- NPCs nearby as effect targets: an NPC that isn't a zombie body travels by its NPC id, and is found again.
+    local Effects = SF._Effects
+    local npcs = 0
+    if SF.forEachNpc then
+        SF.forEachNpc(function(npc, kind)
+            if npc:DistTo(player) <= 10 then
+                npcs = npcs + 1
+                local refKind, _, npcId = Effects.targetRef(npc)
+                if instanceof(npc, "IsoZombie") then
+                    check(refKind == "zombie", kind .. " NPC (a zombie body) travels as a zombie")
+                else
+                    local found = Effects.findTarget(refKind, -1, { x = npc:getX(), y = npc:getY(), z = npc:getZ() }, npcId)
+                    check(refKind == "npc" and found == npc, kind .. " NPC travels by its NPC id (" .. tostring(npcId)
+                        .. ") and is found again")
+                end
+            end
+        end)
+    end
+    if npcs == 0 then
+        lines[#lines + 1] = "skip NPC effect targets: no NPC within 10 tiles"
+    end
 
     lines[#lines + 1] = string.format("%d checks, %d failed", checks, fails)
     local writer = getFileWriter("StyleFrameworkTests.log", true, false)
