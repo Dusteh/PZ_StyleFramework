@@ -292,7 +292,7 @@ function SFDevKit.spawnNpc()
     local profile = ok and type(ids) == "table" and ids[1] or nil
     if not profile then return nil, "no A-Life profile to spawn" end
     local r = S.rawSpawn(p, { profileIds = { profile }, count = 1, x = math.floor(p:getX() + 3), y = math.floor(p:getY()),
-        z = math.floor(p:getZ()), mode = "idle", radius = 4, playerStance = "friendly", explicit = true,
+        z = math.floor(p:getZ()), mode = "idle", radius = 1, playerStance = "friendly", explicit = true,
         requestId = "sfdevkit-" .. getTimestampMs() }, true)
     if type(r) ~= "table" or not r.ok then
         return nil, "A-Life refused: " .. tostring(type(r) == "table" and r.reason or r)
