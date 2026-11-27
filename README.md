@@ -684,6 +684,11 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   `frozen` (a zombie body is the game's "useless" zombie, a survivor or player body is held in place and kept from
   attacking), `calm` and `fleeing` (powers of the mind, an NPC's own mod's way), and `SF.disarm` (what it holds, taken from its hands; Bandits' brain forgets it too). NPC kinds add `knockDown`, `disarm` and
   `status` hooks to do these their own way. In game: `SFTest.powers()`.
+- **Channels** (`SF_Channels.lua`): an ability kept up after it's used, paying endurance each moment
+  (`SF.registerChannel(abilityId, { maxSeconds, endurancePerSecond, move, tick, stop, clientTick })`, started by
+  the ability's server with `SF.startChannel` and its show with `SF.followChannel`). It ends when the ability is
+  used again (free, even on cooldown), the caster moves off the spot, runs out of endurance, its time is up, or
+  its tick says so. In game: `SFTest.channel()`.
 - **NPC Damage from Players** (sandbox, `StyleFramework.NpcDamageFromPlayers`, percent, default 100) scales what
   NPCs take from real players through Style Framework: `SF.damageNpc`'s share and `SF.hitNpc`'s damage
   (`SF.npcDamageScale(attacker)`; 0 leaves them unhurt). Zombies and NPC-on-NPC hits are untouched.

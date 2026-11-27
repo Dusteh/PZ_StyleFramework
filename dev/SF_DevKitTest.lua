@@ -15,6 +15,9 @@
 --                    the mind neither); a disarm takes a knife from the west one's hand; a push moves the east one at least a tile; the west one frozen is useless
 --                    and thaws on time; a knockdown floors the east one; then any NPC within 8 tiles: frozen and
 --                    thawed, its mod's way or the default. Results added to the same log.
+--   SFTest.channel() Channels (SF_Channels.lua), over about 2 s, standing still: a dev-only channelled ability
+--                    (sfdev_hold, 0.1 endurance a second) runs, ticks on both sides and costs its upkeep, then
+--                    using it again ends it. Results added to the same log.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local Match = require "StyleFramework/SF_Match"
@@ -330,6 +333,59 @@ function SFTest.powers()
                 writer:close()
             end
             Events.OnTick.Remove(tick)
+        end
+    end
+    Events.OnTick.Add(tick)
+end
+
+-- Channels ----------------------------------------------------------------------------------------------------------
+
+function SFTest.channel()
+    local SFC = require "StyleFramework/SF_Channels"
+    local p = getSpecificPlayer(0)
+    local worldTicks, stopped = 0, nil
+    if not SFC.getAbility("sfdev_hold") then
+        SFC.registerAbility({ id = "sfdev_hold", group = "Dev kit", name = "Dev: Hold",
+            known = function() return SFTest.holdKnown == true end, range = 3, cost = { endurance = 0 }, cooldown = 0,
+            aim = function(c) return c, {} end,
+            server = function(c, target, point, data) SFC.startChannel(c, "sfdev_hold", nil, data) end,
+            show = function(c, target, point, data)
+                if c:isLocalPlayer() then SFC.followChannel(c, "sfdev_hold", nil, data) end
+            end })
+        SFC.registerChannel("sfdev_hold", { maxSeconds = 10, endurancePerSecond = 0.1,
+            tick = function() SFTest.holdTicks = (SFTest.holdTicks or 0) + 1 end,
+            stop = function(c, target, data, why) SFTest.holdStopped = why end })
+    end
+    SFTest.holdKnown, SFTest.holdTicks, SFTest.holdStopped = true, 0, nil
+    local stats = p:getStats()
+    stats:set(CharacterStat.ENDURANCE, 1)
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local ok, why = SFC.useAbility(p, "sfdev_hold")
+    check(ok, "the channelled ability starts (" .. tostring(why) .. ")")
+    local started = getTimestampMs()
+    local function tick()
+        if getTimestampMs() - started < 1500 then return end
+        Events.OnTick.Remove(tick)
+        check(SFC.isChanneling(p, "sfdev_hold") and (SFTest.holdTicks or 0) > 10, "it runs and ticks ("
+            .. tostring(SFTest.holdTicks) .. " world ticks)")
+        local left = stats:get(CharacterStat.ENDURANCE)
+        check(left < 0.9 and left > 0.75, string.format("its upkeep was paid (endurance %.2f after 1.5 s at 0.1)", left))
+        check(SFC.useAbility(p, "sfdev_hold") and not SFC.isChanneling(p, "sfdev_hold") and SFTest.holdStopped == "released",
+            "using it again ends it (" .. tostring(SFTest.holdStopped) .. ")")
+        SFTest.holdKnown = false
+        local summary = string.format("Style Framework channel: %d checks, %d failed", checks, fails)
+        lines[#lines + 1] = summary
+        print("[SFTest] " .. summary)
+        local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
+        if okW and writer then
+            for _, line in ipairs(lines) do writer:write(line .. "\n") end
+            writer:close()
         end
     end
     Events.OnTick.Add(tick)

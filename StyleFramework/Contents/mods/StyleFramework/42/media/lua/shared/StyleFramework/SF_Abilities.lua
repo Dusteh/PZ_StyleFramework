@@ -420,6 +420,10 @@ function SF.useAbility(character, id)
     if not ability or not SF.knowsAbility(character, id) then
         return false, "UI_SF_Ability_Unknown"
     end
+    -- A channelled ability (SF_Channels.lua) used again while it runs ends it, free.
+    if Abilities.channelRelease and Abilities.channelRelease(character, id) then
+        return true
+    end
     if character:getVehicle() and not ability.inVehicle then
         return false, "UI_SF_Ability_Vehicle"
     end

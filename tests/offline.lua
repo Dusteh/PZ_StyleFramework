@@ -2211,6 +2211,51 @@ do
     check(SF.getAbilityGroup("UI_SFT_G1").book == "UI_SFT_Book" and SF.getAbilityGroup("UI_SFT_G2").book == nil,
         "abilities: a group can name its book; one that doesn't has none")
     check(not pcall(SF.registerAbilityGroup, "UI_SFT_G1"), "abilities: a group's presentation must be a table")
+
+    -- Channels: an ability kept up, paying upkeep, ended by using it again, moving, running dry, or time.
+    local SFC = require "StyleFramework/SF_Channels"
+    local C = SFC._Channels
+    local ticks, stops, clientTicks = 0, {}, 0
+    SFC.registerAbility({ id = "sft_hold", group = "UI_SFT_G1", known = function() return true end, range = 3,
+        cost = { endurance = 0.05 }, cooldown = 5,
+        aim = function(c) return c, {} end,
+        server = function(c, target, point, data) SFC.startChannel(c, "sft_hold", nil, data) end,
+        show = function(c, target, point, data) if c:isLocalPlayer() then SFC.followChannel(c, "sft_hold", nil, data) end end })
+    SFC.registerChannel("sft_hold", { maxSeconds = 4, endurancePerSecond = 0.1,
+        tick = function() ticks = ticks + 1 end, stop = function(c, t2, d, why) stops[#stops + 1] = why end,
+        clientTick = function() clientTicks = clientTicks + 1 end })
+    local modeWas = mode
+    mode = "single"
+    p.stats.ENDURANCE = 1
+    local hx, hy = p.x, p.y
+    check(SFC.useAbility(p, "sft_hold") and SFC.isChanneling(p, "sft_hold"), "channels: using it starts it on both sides")
+    clock = clock + 1000
+    C.worldTick(clock)
+    C.clientTick(clock)
+    check(ticks == 1 and clientTicks == 1 and math.abs(p.stats.ENDURANCE - 0.85) < 1e-6,
+        "channels: each tick works on the world, and the client pays its upkeep (a second at 0.1, after 0.05 to start)")
+    check(SFC.useAbility(p, "sft_hold") and not SFC.isChanneling(p, "sft_hold") and stops[1] == "released"
+        and math.abs(p.stats.ENDURANCE - 0.85) < 1e-6, "channels: used again, it ends, free, even on cooldown")
+    clock = clock + 6000
+    SFC.useAbility(p, "sft_hold")
+    p.x = hx + 2
+    clock = clock + 100
+    C.clientTick(clock)
+    check(stops[2] == "moved" and not SFC.isChanneling(p, "sft_hold"), "channels: moving off the spot ends it")
+    p.x = hx
+    clock = clock + 6000
+    SFC.useAbility(p, "sft_hold")
+    p.stats.ENDURANCE = 0.01
+    clock = clock + 500
+    C.clientTick(clock)
+    check(stops[3] == "spent", "channels: out of endurance, it ends")
+    clock = clock + 6000
+    p.stats.ENDURANCE = 1
+    SFC.useAbility(p, "sft_hold")
+    for _ = 1, 5 do clock = clock + 1000 C.clientTick(clock) end
+    check(stops[4] == "time", "channels: its time up, it ends")
+    p.x, p.y = hx, hy
+    mode = modeWas
     getText = textWas
 
     -- A hit the game decided on the server (as it may for a gun) runs the layer there, and every client shows it.
