@@ -15,6 +15,12 @@
 --   SFDevKit.aimWatch(seconds)   for that long (default 15), each half second while you hold the aim: where a
 --                                projectile would go (SF.abilityAimPoint), and how many degrees its way is off the
 --                                game's own aim (getAimVector). A few degrees at most when it matches the reticle.
+--   SFDevKit.spawnNpc()          a neutral A-Life NPC 3 tiles east (needs Project A-Life); nil, why otherwise
+--   SFDevKit.testAll()           every powers mod's in-game tests, one after another (Awakened's AWKTest, Photon
+--                                Sword's PSTest powers): an NPC spawned first if none is within 8 tiles, so the NPC
+--                                tests run; then each mod's hand-testing setup (spells and powers learned, tainted
+--                                water, a sick and overheated body, lost health). A summary at the end.
+--                                Mods join with SFDevRuns[name] = { order, start(), busy(), counts(), after() }.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 
@@ -260,3 +266,112 @@ function SFDevKit.aimWatch(seconds)
     Events.OnTick.Add(tick)
     say("aimWatch: hold the aim and move the cursor")
 end
+
+-- NPCs for testing ---------------------------------------------------------------------------------------------------
+
+local function nearestNpc(p, radius)
+    local best, bestD = nil, radius
+    if not SF.forEachNpc then return nil end
+    SF.forEachNpc(function(o)
+        local d = o:DistTo(p)
+        if not o:isDead() and d <= bestD then best, bestD = o, d end
+    end)
+    return best
+end
+SFDevKit.nearestNpc = nearestNpc
+
+function SFDevKit.spawnNpc()
+    local S = ProjectALife and ProjectALife.DebugService
+    if type(S) ~= "table" or type(S.rawSpawn) ~= "function" then return nil, "A-Life's DebugService isn't loaded" end
+    local p = getSpecificPlayer(0)
+    local ok, ids = pcall(S.hostileProfileIds, 1, getTimestampMs(), nil, true, nil, 1)
+    local profile = ok and type(ids) == "table" and ids[1] or nil
+    if not profile then return nil, "no A-Life profile to spawn" end
+    local r = S.rawSpawn(p, { profileIds = { profile }, count = 1, x = math.floor(p:getX() + 3), y = math.floor(p:getY()),
+        z = math.floor(p:getZ()), mode = "idle", radius = 4, playerStance = "neutral", explicit = true,
+        requestId = "sfdevkit-" .. getTimestampMs() }, true)
+    if type(r) ~= "table" or not r.ok then
+        return nil, "A-Life refused: " .. tostring(type(r) == "table" and r.reason or r)
+    end
+    say("neutral A-Life NPC on its way (" .. tostring(profile) .. ")")
+    return r
+end
+
+-- Every mod's tests in one go -------------------------------------------------------------------------------------
+
+SFDevRuns = SFDevRuns or {}
+SFDevKit.NPC_WAIT_MS = 8000
+local all = nil
+
+local function allLog(line)
+    print("[SFDevKit] testAll: " .. line)
+    if all then all.lines[#all.lines + 1] = line end
+end
+
+local function allFinish()
+    local total = { PASS = 0, FAIL = 0, SKIP = 0 }
+    for _, run in ipairs(all.runs) do
+        local c = run.result or {}
+        for k in pairs(total) do total[k] = total[k] + (c[k] or 0) end
+        allLog(string.format("%s: %d passed, %d failed, %d skipped", run.name, c.PASS or 0, c.FAIL or 0, c.SKIP or 0))
+        if type(run.after) == "function" then
+            local ok, err = pcall(run.after)
+            if not ok then allLog(run.name .. " setup failed: " .. tostring(err)) end
+        end
+    end
+    local summary = string.format("all: %d passed, %d failed, %d skipped", total.PASS, total.FAIL, total.SKIP)
+    allLog(summary)
+    allLog("ready to test by hand: see each mod's setup lines above")
+    local p = getSpecificPlayer(0)
+    if p and HaloTextHelper then
+        pcall(total.FAIL > 0 and HaloTextHelper.addBadText or HaloTextHelper.addGoodText, p, "Tests " .. summary)
+    end
+    SFDevKit.lastAll = { total = total, lines = all.lines }
+    all = nil
+end
+
+local function allTick()
+    if not all then return end
+    local now = getTimestampMs()
+    if all.phase == "npc" then
+        if nearestNpc(getSpecificPlayer(0), 8) or now >= all.npcDeadline then
+            allLog(nearestNpc(getSpecificPlayer(0), 8) and "an NPC is near" or "no NPC near: the NPC tests will skip")
+            all.phase, all.index = "runs", 0
+        end
+        return
+    end
+    local run = all.runs[all.index]
+    if run and run.started and run.busy() then return end
+    if run and run.started then run.result = run.counts() end
+    all.index = all.index + 1
+    run = all.runs[all.index]
+    if not run then return allFinish() end
+    allLog("starting " .. run.name)
+    local ok, err = pcall(run.start)
+    if ok then run.started = true else allLog(run.name .. " didn't start: " .. tostring(err)) end
+end
+
+function SFDevKit.testAll()
+    if all then return say("testAll: already running") end
+    if isClient() or isServer() then return say("testAll: single player only") end
+    local p = getSpecificPlayer(0)
+    if not p then return say("testAll: load into a game first") end
+    all = { runs = {}, lines = {}, phase = "npc", npcDeadline = getTimestampMs() + SFDevKit.NPC_WAIT_MS }
+    for name, def in pairs(SFDevRuns) do
+        all.runs[#all.runs + 1] = { name = name, order = def.order or 50, start = def.start, busy = def.busy,
+            counts = def.counts, after = def.after }
+    end
+    table.sort(all.runs, function(a, b) return a.order < b.order end)
+    if #all.runs == 0 then all = nil return say("testAll: no mod has joined (SFDevRuns is empty)") end
+    local names = {}
+    for _, run in ipairs(all.runs) do names[#names + 1] = run.name end
+    allLog("runs: " .. table.concat(names, ", "))
+    if nearestNpc(p, 8) then
+        all.npcDeadline = 0
+    else
+        local r, why = SFDevKit.spawnNpc()
+        if not r then allLog("no NPC spawned (" .. tostring(why) .. ")") all.npcDeadline = 0 end
+    end
+end
+
+Events.OnTick.Add(allTick)

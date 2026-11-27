@@ -62,7 +62,7 @@ character window) is written; actions are next.
 ## Commands
 
 - `lua5.1 tests/offline.lua`: offline tests of the core, and a smoke test of the Styles page, with the game
-  stubbed.
+  stubbed. `lua5.1 tests/devkit_testall.lua`: the dev kit's `SFDevKit.testAll` sequencing.
 - `./deploy.sh` installs the mods with the dev kit as client Lua (`--release` without). It builds
   `StyleFrameworkPreview`'s Java first with `tools/build_java_fjl.sh`: against Faded Java Loader's ZombieBuddy API
   (the `zombiebuddy-api.jar` inside FJL's agent jar), so no ZombieBuddy jar is needed. The source still calls only

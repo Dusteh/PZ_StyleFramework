@@ -839,6 +839,7 @@ dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline
 dev/SF_NpcProbe.lua             the NPC probe: logs and test-blocks each way an NPC mod hurts a player (shared Lua)
 dev/SF_NpcProbeTest.lua         NPCProbe.run(): its in-game tests, against real NPCs of each mod loaded
 tests/offline.lua               offline tests of the core and the patch's style, with the game stubbed (lua5.1)
+tests/devkit_testall.lua        offline test of SFDevKit.testAll's sequencing
 modtools.conf                   the mods this repo builds (read by the scripts below)
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
 release.sh                      checks and builds the Workshop copies into releases/ and ~/Zomboid/Workshop/
@@ -856,6 +857,11 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 
 ## Testing
 
+- Everything at once, in game: `SFDevKit.testAll()` runs every powers mod's in-game tests one after another
+  (Awakened's `AWKTest`, then all of Photon Sword's `PSTest`), spawning a neutral A-Life NPC first if none is within
+  8 tiles so the NPC tests run. Then it runs each mod's hand-testing setup (spells and powers learned, tainted
+  water, sickness, a fever, lost health) and prints totals. A mod joins with
+  `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
 - Offline: `lua5.1 tests/offline.lua` (514 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,

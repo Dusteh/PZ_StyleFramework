@@ -1,0 +1,74 @@
+-- Offline test of SFDevKit.testAll's sequencing (dev/SF_DevKit.lua), with the game and Style Framework stubbed.
+--   lua5.1 tests/devkit_testall.lua
+local here = arg[0]:match("^(.*)/tests/[^/]+$") or "."
+local fails, checks = 0, 0
+local function check(ok, msg) checks = checks + 1 if not ok then fails = fails + 1 print("FAIL " .. msg) end end
+local quiet = print
+print = function() end
+
+-- Anything not stubbed is a no-op function that returns a no-op table.
+local function anything()
+    return setmetatable({}, { __index = function() return function() return anything() end end,
+        __call = function() return anything() end })
+end
+local ticks = {}
+Events = setmetatable({ OnTick = { Add = function(fn) ticks[#ticks + 1] = fn end } },
+    { __index = function() return { Add = function() end, Remove = function() end } end })
+local SF = setmetatable({}, { __index = function() return function() return nil end end })
+local npcNear = false
+SF.forEachNpc = function(fn) if npcNear then fn({ DistTo = function() return 3 end, isDead = function() return false end }) end end
+package.preload["StyleFramework/SF_Attacks"] = function() return SF end
+package.preload["StyleFramework/SF_Abilities"] = function() return SF end
+setmetatable(_G, { __index = function(_, k) return anything() end })
+local now = 0
+getTimestampMs = function() return now end
+isClient, isServer = function() return false end, function() return false end
+getSpecificPlayer = function() return {} end
+HaloTextHelper = nil
+ProjectALife = nil
+dofile(here .. "/dev/SF_DevKit.lua")
+local function tick() for _, fn in ipairs(ticks) do fn() end end
+
+local order = {}
+local function run(name, ord, steps)
+    local left = nil
+    return { order = ord,
+        start = function() order[#order + 1] = "start " .. name left = steps end,
+        busy = function() left = left - 1 return left > 0 end,
+        counts = function() return { PASS = 2, FAIL = name == "B" and 1 or 0, SKIP = 1 } end,
+        after = function() order[#order + 1] = "after " .. name end }
+end
+SFDevRuns = { B = run("B", 20, 2), A = run("A", 10, 3) }
+SFDevKit.testAll()
+-- No NPC and no A-Life: it goes straight on.
+for _ = 1, 20 do tick() end
+check(table.concat(order, ",") == "start A,start B,after A,after B",
+    "each run in order, one after the other, then each setup: " .. table.concat(order, ","))
+local t = SFDevKit.lastAll and SFDevKit.lastAll.total
+check(t and t.PASS == 4 and t.FAIL == 1 and t.SKIP == 2, "the totals add up")
+
+-- With an NPC spawner that works, it waits for the NPC (up to NPC_WAIT_MS).
+order = {}
+SFDevRuns = { A = run("A", 10, 1) }
+SFDevKit.spawnNpc = function() return { ok = true } end
+SFDevKit.testAll()
+tick()
+check(#order == 0, "waits for the spawned NPC before starting")
+npcNear = true
+for _ = 1, 5 do tick() end
+check(order[1] == "start A", "starts once an NPC is near")
+for _ = 1, 5 do tick() end
+order = {}
+npcNear = false
+SFDevKit.testAll()
+now = now + SFDevKit.NPC_WAIT_MS + 1
+for _ = 1, 5 do tick() end
+check(order[1] == "start A", "goes on without one once the wait is over")
+for _ = 1, 5 do tick() end
+SFDevRuns = {}
+SFDevKit.testAll()
+check(SFDevKit.lastAll ~= nil, "with no runs it says so and doesn't hang")
+
+print = quiet
+print(string.format("%d checks, %d failed", checks, fails))
+os.exit(fails == 0 and 0 or 1)
