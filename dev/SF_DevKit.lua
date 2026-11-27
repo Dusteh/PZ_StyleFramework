@@ -388,7 +388,7 @@ end
 -- Every mod's tests in one go -------------------------------------------------------------------------------------
 
 SFDevRuns = SFDevRuns or {}
-SFDevKit.NPC_WAIT_MS = 8000
+SFDevKit.NPC_WAIT_MS = 20000 -- A-Life's spawn takes 8 s or more to arrive
 local all = nil
 
 local function allLog(line)
@@ -447,14 +447,27 @@ end
 
 -- Before each run: an NPC of every loaded NPC mod within KIND_RANGE tiles (the last run's may have been pushed off,
 -- frozen away or killed), spawning those missing and waiting up to NPC_WAIT_MS for them. A mod that isn't loaded
--- or refuses is left out (its tests skip); all.wanted is the kinds still awaited.
+-- or refuses is left out (its tests skip); all.wanted is the kinds still awaited. Each kind counts once it has been
+-- seen near: they arrive at their own pace (A-Life's in 8 s or more) and wander, so waiting for all at once can fail.
 local function kindsMissing()
     local missing = {}
     for kind in pairs(all.wanted or {}) do
-        if not SFDevKit.nearestOfKind(kind, SFDevKit.KIND_RANGE) then missing[#missing + 1] = kind end
+        if SFDevKit.nearestOfKind(kind, SFDevKit.KIND_RANGE) then
+            all.wanted[kind] = nil
+            allLog(kind .. " NPC near")
+        else
+            missing[#missing + 1] = kind
+        end
     end
     table.sort(missing)
     return missing
+end
+
+-- Where the nearest NPC of kind is now, for the log: "12.3 tiles" or "none in the cell".
+local function whereIs(kind)
+    local npc = SFDevKit.nearestOfKind(kind, 300)
+    local p = getSpecificPlayer(0)
+    return npc and p and string.format("nearest %.1f tiles", npc:DistTo(p)) or "none found"
 end
 local function wantNpc(now)
     all.phase, all.npcDeadline, all.wanted = "npc", now + SFDevKit.NPC_WAIT_MS, {}
@@ -483,9 +496,9 @@ local function allTick()
     if all.phase == "npc" then
         local missing = kindsMissing()
         if #missing == 0 or now >= all.npcDeadline then
-            if #missing > 0 then
-                allLog("not near after " .. (SFDevKit.NPC_WAIT_MS / 1000) .. " s: " .. table.concat(missing, ", ")
-                    .. " (their NPC tests will skip)")
+            for _, kind in ipairs(missing) do
+                allLog(kind .. " NPC not near after " .. (SFDevKit.NPC_WAIT_MS / 1000) .. " s (" .. whereIs(kind)
+                    .. "): its NPC tests will skip")
             end
             allLog(nearestNpc(getSpecificPlayer(0), 8) and "an NPC is near" or "no NPC near: the NPC tests will skip")
             local run = all.runs[all.index]

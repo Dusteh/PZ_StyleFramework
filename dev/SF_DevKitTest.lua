@@ -520,6 +520,16 @@ function SFTest.bodies()
         lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
         print("[SFTest] " .. lines[#lines])
     end
+    local function finish()
+        local summary = string.format("Style Framework bodies: %d checks, %d failed", checks, fails)
+        lines[#lines + 1] = summary
+        print("[SFTest] " .. summary)
+        local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
+        if okW and writer then
+            for _, l in ipairs(lines) do writer:write(l .. "\n") end
+            writer:close()
+        end
+    end
     local list = addZombiesInOutfit(math.floor(p:getX() + 2), math.floor(p:getY()), p:getZ(), 1, "Generic01", 50)
     local zed = list and list:size() > 0 and list:get(0) or nil
     if not zed then
@@ -527,30 +537,35 @@ function SFTest.bodies()
         return
     end
     zed:setUseless(true)
-    local token = SFP.bodyToken(zed)
-    check(token ~= nil and SFP.sameBody(zed, token), "a body is the same one its token was taken from")
-    SFP.applyStatus(zed, "frozen", 5000)
-    -- -debug reports a Lua error even under pcall: ask whether the method is there first.
-    local ok, err = false, "no IsoZombie.resetForReuse"
-    if zed.resetForReuse then ok, err = pcall(function() zed:resetForReuse() end) end
-    if ok then
-        check(not SFP.sameBody(zed, token), "after the game's resetForReuse it's someone else")
-        SFP._Powers.statusTick()
-        check(not SFP.hasStatus(zed, "frozen"), "the freeze kept on it is dropped")
-    else
-        lines[#lines + 1] = "skip resetForReuse isn't reachable from Lua (" .. tostring(err) .. ")"
+    -- A zombie just spawned may not be in the world until the game's next update: wait for it (1 s at most).
+    local started = getTimestampMs()
+    local function tick()
+        local inWorld = zed:isExistInTheWorld()
+        if not inWorld and getTimestampMs() - started < 1000 then return end
+        Events.OnTick.Remove(tick)
+        local token = SFP.bodyToken(zed)
+        local md = zed:getModData()
+        check(token ~= nil and SFP.sameBody(zed, token), string.format(
+            "a body is the same one its token was taken from (in the world %s after %d ms, token %s, same mod data %s, "
+                .. "stamp kept %s)", tostring(inWorld), getTimestampMs() - started, tostring(token ~= nil),
+            tostring(token and md == token.md), tostring(token and md.SF_body == token.stamp)))
+        SFP.applyStatus(zed, "frozen", 5000)
+        -- -debug reports a Lua error even under pcall: ask whether the method is there first.
+        local ok, err = false, "no IsoZombie.resetForReuse"
+        if zed.resetForReuse then ok, err = pcall(function() zed:resetForReuse() end) end
+        if ok then
+            check(not SFP.sameBody(zed, token), "after the game's resetForReuse it's someone else")
+            SFP._Powers.statusTick()
+            check(not SFP.hasStatus(zed, "frozen"), "the freeze kept on it is dropped")
+        else
+            lines[#lines + 1] = "skip resetForReuse isn't reachable from Lua (" .. tostring(err) .. ")"
+        end
+        SFP.forgetCharacter(zed)
+        local again = SFP.bodyToken(zed)
+        zed:removeFromWorld()
+        zed:removeFromSquare()
+        check(not SFP.sameBody(zed, again), "a body removed from the world isn't the same one")
+        finish()
     end
-    SFP.forgetCharacter(zed)
-    local again = SFP.bodyToken(zed)
-    zed:removeFromWorld()
-    zed:removeFromSquare()
-    check(not SFP.sameBody(zed, again), "a body removed from the world isn't the same one")
-    local summary = string.format("Style Framework bodies: %d checks, %d failed", checks, fails)
-    lines[#lines + 1] = summary
-    print("[SFTest] " .. summary)
-    local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
-    if okW and writer then
-        for _, l in ipairs(lines) do writer:write(l .. "\n") end
-        writer:close()
-    end
+    Events.OnTick.Add(tick)
 end

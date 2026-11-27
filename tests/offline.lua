@@ -2616,6 +2616,14 @@ do
         "combat: an NPC on a player body isn't a real player; a plain zombie isn't an NPC")
     check(SF.npcKind(Body({ isZombie = true, modData = { brain = {} } })) == nil,
         "combat: the Bandits kind is inert without Bandits")
+    -- Knoxbound's bodies come from its Director (they're in neither of the cell's lists).
+    local knoxKind = SF._Combat.kinds.knoxbound
+    check(knoxKind.present() == false, "combat: Knoxbound isn't present without its Director")
+    Knoxbound = { Director = { npcs = { { player = knox }, { player = Body({ isPlayer = true, dead = true }) }, {} } } }
+    local knoxBodies = knoxKind.bodies()
+    check(knoxKind.present() and #knoxBodies == 1 and knoxBodies[1] == knox,
+        "combat: Knoxbound's bodies are its Director's survivors, the living ones")
+    Knoxbound = nil
     local ok = pcall(SF.registerNpcKind, "knoxbound", { is = function() return false end })
     check(not ok, "combat: a kind can't be registered twice")
     local custom = Body({ isZombie = true, modData = { TestNpc = true } })

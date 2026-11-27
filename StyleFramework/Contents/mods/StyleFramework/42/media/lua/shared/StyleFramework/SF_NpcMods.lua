@@ -17,9 +17,28 @@ require "StyleFramework/SF_NpcALife"
 require "StyleFramework/SF_NpcBandits"
 local Npcs = SF._Npcs
 
+-- Knoxbound's survivors are player bodies outside the cell's zombie and survivor lists, so SF.forEachBody needs
+-- them from Knoxbound itself: its Director keeps each survivor (npc.player, the body). Found missing 2026-11-27: the
+-- scans (powers' areas aside, which read squares) never saw a Knoxbound NPC.
+local function knoxboundDirector()
+    local director = rawget(_G, "Knoxbound") and Knoxbound.Director
+    return type(director) == "table" and director or nil
+end
+
 SF.registerNpcKind("knoxbound", {
     is = function(character)
         return instanceof(character, "IsoPlayer") and character:getModData().KnoxboundNpc ~= nil
+    end,
+    present = function()
+        return knoxboundDirector() ~= nil
+    end,
+    bodies = function()
+        local list, director = {}, knoxboundDirector()
+        for _, npc in ipairs(director and type(director.npcs) == "table" and director.npcs or {}) do
+            local body = type(npc) == "table" and npc.player or nil
+            if body and not body:isDead() then list[#list + 1] = body end
+        end
+        return list
     end,
 })
 
