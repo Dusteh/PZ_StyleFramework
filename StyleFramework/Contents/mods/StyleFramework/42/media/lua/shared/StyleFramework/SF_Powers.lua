@@ -32,6 +32,9 @@
 -- Statuses, timed (where the world is kept):
 --   SF.applyStatus(target, name, ms, source)  ok, or false and why ("mindless", "unknown", "refused")
 --   SF.hasStatus(target, name)       SF.clearStatus(target, name)
+--   SF.forgetCharacter(target)       its statuses ended and pushes dropped: call it before removing a body (the
+--                                    game pools zombie bodies; one removed comes back as someone else). A body that
+--                                    leaves the world or comes back as someone else is dropped by itself too
 --   "frozen"  can't move or attack: a zombie body is the game's "useless" zombie, loses its target and is held where
 --             it stands; a survivor or player body is held where it stands and kept from attacking
 --   "calm"    (mind) an NPC stops fighting: its kind's way (Bandits: not hostile); for every kind, its hits do
@@ -172,6 +175,23 @@ end
 
 local pushes = {}
 
+-- The game pools zombie bodies: a removed one is handed out again (to a new zombie, or another mod's NPC). A push or
+-- status kept on a body that has left the world, or come back as someone else (its mod data is a new table), would
+-- move or hold whoever it is now.
+local function sameBody(target, md)
+    if target.isExistInTheWorld and not target:isExistInTheWorld() then
+        return false
+    end
+    return md == nil or target:getModData() == md
+end
+Powers.sameBody = sameBody
+
+local function bodyData(target)
+    local ok, md = pcall(function() return target:getModData() end)
+    return ok and md or nil
+end
+
+
 function SF.push(target, fromX, fromY, tiles, speed, done)
     if not target or target:isDead() or not tiles or tiles <= 0 then
         return false
@@ -182,7 +202,7 @@ function SF.push(target, fromX, fromY, tiles, speed, done)
         return false
     end
     pushes[#pushes + 1] = { target = target, ux = dx / length, uy = dy / length, left = tiles,
-        speed = speed or SF.PUSH_SPEED, last = getTimestampMs(), done = done }
+        speed = speed or SF.PUSH_SPEED, last = getTimestampMs(), done = done, md = bodyData(target) }
     return true
 end
 
@@ -196,7 +216,8 @@ end
 
 local function pushStep(push)
     local t = push.target
-    if t:isDead() then
+    if t:isDead() or not sameBody(t, push.md) then
+        push.gone = true
         return false
     end
     local now = getTimestampMs()
@@ -226,7 +247,7 @@ function Powers.pushTick()
         local ok, more = pcall(pushStep, push)
         if not ok or not more then
             table.remove(pushes, i)
-            if push.done and not push.target:isDead() then pcall(push.done, push.target) end
+            if push.done and not push.gone and not push.target:isDead() then pcall(push.done, push.target) end
         end
     end
 end
@@ -354,7 +375,7 @@ function SF.applyStatus(target, name, ms, source)
         mine = {}
         statuses[target] = mine
     end
-    mine[name] = { untilMs = now + ms, undo = undo, hold = hold, flee = flee }
+    mine[name] = { untilMs = now + ms, undo = undo, hold = hold, flee = flee, md = bodyData(target) }
     statusCount = statusCount + 1
     log("status_applied", { status = name, ms = ms, npc = SF.npcKind(target) or "-" })
     return true
@@ -374,6 +395,19 @@ local function finish(target, mine, name)
     end
 end
 
+-- Before a mod removes a body (a test's zombie, say): its statuses ended (put back) and its pushes dropped, so
+-- nothing acts on the body once the game hands it out again.
+function SF.forgetCharacter(target)
+    local mine = statuses[target]
+    if mine then
+        for name in pairs(mine) do finish(target, mine, name) end
+        statuses[target] = nil
+    end
+    for i = #pushes, 1, -1 do
+        if pushes[i].target == target then table.remove(pushes, i) end
+    end
+end
+
 function SF.clearStatus(target, name)
     local mine = statuses[target]
     if mine and mine[name] then
@@ -390,7 +424,12 @@ function Powers.statusTick()
         local dead = target:isDead()
         local any = false
         for name, entry in pairs(mine) do
-            if dead or now >= entry.untilMs then
+            if not sameBody(target, entry.md) then
+                -- Gone from the world, or someone else now: dropped, nothing put back on whoever it is.
+                mine[name] = nil
+                statusCount = statusCount - 1
+                log("status_dropped", { status = name, why = "body_gone" })
+            elseif dead or now >= entry.untilMs then
                 finish(target, mine, name)
             else
                 any = true

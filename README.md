@@ -858,9 +858,10 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
 ## Testing
 
 - Everything at once, in game: `SFDevKit.testAll()` runs every powers mod's in-game tests one after another
-  (Awakened's `AWKTest`, then all of Photon Sword's `PSTest`), spawning a neutral A-Life NPC first if none is within
-  8 tiles so the NPC tests run. Then it runs each mod's hand-testing setup (spells and powers learned, tainted
-  water, sickness, a fever, lost health) and prints totals. A mod joins with
+  (Awakened's `AWKTest`, then all of Photon Sword's `PSTest`), spawning a friendly A-Life NPC before each if none is
+  within 8 tiles so the NPC tests run. Then it runs each mod's hand-testing setup (spells and powers learned, tainted
+  water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
+  `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
 - Offline: `lua5.1 tests/offline.lua` (514 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,

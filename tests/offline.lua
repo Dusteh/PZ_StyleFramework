@@ -3206,7 +3206,9 @@ do
         function c:setY(v) self.y = v end
         function c:isDead() return self.dead == true end
         function c:getCurrentSquare() return sq(math.floor(self.x), math.floor(self.y)) end
-        function c:getModData() return self.md or {} end
+        c.md = c.md or {}
+        function c:getModData() return self.md end
+        function c:isExistInTheWorld() return self.removed ~= true end
         function c:isUseless() return self.useless end
         function c:setUseless(v) self.useless = v end
         function c:knockDown() self.down = true end
@@ -3287,6 +3289,30 @@ do
     P.statusTick()
     check(not zed.useless and not survivor.banned and kindCalls[#kindCalls] == "calm:false"
         and not SFP.hasStatus(zed, "frozen"), "powers: statuses end on time, put back")
+    -- Pooled bodies: a status or push on a body that left the world, or came back as someone else, is dropped.
+    local pooled = Char("IsoZombie", 13.5, 13.5)
+    SFP.applyStatus(pooled, "frozen", 5000)
+    pooled.removed = true
+    P.statusTick()
+    check(not SFP.hasStatus(pooled, "frozen"), "powers: a removed body's status is dropped")
+    pooled.removed, pooled.useless = false, false
+    SFP.applyStatus(pooled, "frozen", 5000)
+    pooled.md = {} -- handed out again as someone else
+    local px2 = pooled.x
+    pooled.x = px2 + 2
+    P.statusTick()
+    check(not SFP.hasStatus(pooled, "frozen") and pooled.x == px2 + 2,
+        "powers: a body back as someone else is let go, not held")
+    SFP.push(pooled, pooled.x - 1, pooled.y, 2, 4)
+    pooled.md = {}
+    now = now + 50 P.pushTick()
+    check(P.pushing() == 0 and pooled.x == px2 + 2, "powers: ... and isn't pushed")
+    pooled.useless = false
+    SFP.applyStatus(pooled, "frozen", 5000)
+    SFP.push(pooled, pooled.x - 1, pooled.y, 2, 4)
+    SFP.forgetCharacter(pooled)
+    check(not SFP.hasStatus(pooled, "frozen") and P.pushing() == 0 and pooled.useless == false,
+        "powers: forgetCharacter ends its statuses (put back) and drops its pushes")
     -- Disarming: the default takes the main hand's item out of the hands and the inventory.
     local blade = { getFullType = function() return "Base.Katana" end }
     local held = { blade }

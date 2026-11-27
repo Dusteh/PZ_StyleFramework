@@ -15,7 +15,11 @@
 --   SFDevKit.aimWatch(seconds)   for that long (default 15), each half second while you hold the aim: where a
 --                                projectile would go (SF.abilityAimPoint), and how many degrees its way is off the
 --                                game's own aim (getAimVector). A few degrees at most when it matches the reticle.
---   SFDevKit.spawnNpc()          a neutral A-Life NPC 3 tiles east (needs Project A-Life); nil, why otherwise
+--   SFDevKit.spawnNpc()          a friendly A-Life NPC 3 tiles east (needs Project A-Life); nil, why otherwise. Its
+--                                tests hurt it, and a hurt NPC may still turn on you
+--   (death report)               when the player dies, Zomboid/Lua/DeathReport.log (and the console): the last
+--                                damage by type, health and each hurt body part, bleeding, sickness, the attacker,
+--                                and every character within 15 tiles
 --   SFDevKit.testAll()           every powers mod's in-game tests, one after another (Awakened's AWKTest, Photon
 --                                Sword's PSTest): before each, an NPC spawned if none is within 8 tiles, so the NPC
 --                                tests run; then each mod's hand-testing setup (spells and powers learned, tainted
@@ -288,7 +292,7 @@ function SFDevKit.spawnNpc()
     local profile = ok and type(ids) == "table" and ids[1] or nil
     if not profile then return nil, "no A-Life profile to spawn" end
     local r = S.rawSpawn(p, { profileIds = { profile }, count = 1, x = math.floor(p:getX() + 3), y = math.floor(p:getY()),
-        z = math.floor(p:getZ()), mode = "idle", radius = 4, playerStance = "neutral", explicit = true,
+        z = math.floor(p:getZ()), mode = "idle", radius = 4, playerStance = "friendly", explicit = true,
         requestId = "sfdevkit-" .. getTimestampMs() }, true)
     if type(r) ~= "table" or not r.ok then
         return nil, "A-Life refused: " .. tostring(type(r) == "table" and r.reason or r)
@@ -306,6 +310,28 @@ local all = nil
 local function allLog(line)
     print("[SFDevKit] testAll: " .. line)
     if all then all.lines[#all.lines + 1] = line end
+end
+
+local SUMMARY_FILE = "AllTests.log"
+
+-- The summary where it can't be missed: a file, and a dialog that stays until it's closed.
+local function showSummary(lines, failed)
+    local ok, writer = pcall(getFileWriter, SUMMARY_FILE, true, false)
+    if ok and writer then
+        for _, line in ipairs(lines) do writer:write(line .. "\n") end
+        writer:close()
+    end
+    if ISModalDialog and getCore then
+        local text = (failed and "Tests: some failed" or "Tests: all passed") .. "\n\n" .. table.concat(lines, "\n")
+            .. "\n\nLog: Zomboid/Lua/" .. SUMMARY_FILE
+        pcall(function()
+            local w, h = 520, 110 + 20 * #lines
+            local modal = ISModalDialog:new(getCore():getScreenWidth() / 2 - w / 2, getCore():getScreenHeight() / 2 - h / 2,
+                w, h, text, false, nil, nil, nil)
+            modal:initialise()
+            modal:addToUIManager()
+        end)
+    end
 end
 
 local function allFinish()
@@ -327,6 +353,11 @@ local function allFinish()
         pcall(total.FAIL > 0 and HaloTextHelper.addBadText or HaloTextHelper.addGoodText, p, "Tests " .. summary)
     end
     SFDevKit.lastAll = { total = total, lines = all.lines }
+    local brief = {}
+    for _, line in ipairs(all.lines) do
+        if line:find("passed") then brief[#brief + 1] = line end
+    end
+    showSummary(brief, total.FAIL > 0)
     all = nil
 end
 
@@ -385,3 +416,81 @@ function SFDevKit.testAll()
 end
 
 Events.OnTick.Add(allTick)
+
+-- Death report -------------------------------------------------------------------------------------------------------
+
+local DEATH_FILE = "DeathReport.log"
+SFDevKit.DAMAGE_KEEP = 25
+local damages = {} -- the last DAMAGE_KEEP of the local player's damage: { ms, type, amount, health }
+
+local function noteDamage(character, damageType, damage)
+    if not (character and character.isLocalPlayer and character:isLocalPlayer()) then return end
+    local health = 0
+    pcall(function() health = character:getBodyDamage():getOverallBodyHealth() end)
+    damages[#damages + 1] = { ms = getTimestampMs(), type = tostring(damageType), amount = tonumber(damage) or 0,
+        health = health }
+    if #damages > SFDevKit.DAMAGE_KEEP then table.remove(damages, 1) end
+end
+
+local function describe(c)
+    local kind = SF.npcKind and SF.npcKind(c) or nil
+    if instanceof(c, "IsoZombie") and not kind then return "zombie" end
+    if instanceof(c, "IsoPlayer") and not kind then return "player" end
+    return tostring(kind or "character")
+end
+
+function SFDevKit.deathReport(player)
+    local lines, now = {}, getTimestampMs()
+    local function add(s) lines[#lines + 1] = s say("death: " .. s) end
+    local okDate, stamp = pcall(os.date, "%Y-%m-%d %H:%M:%S")
+    add("---- " .. (okDate and stamp or "") .. " " .. tostring(player:getUsername()))
+    add("last damage (newest last):")
+    for _, d in ipairs(damages) do
+        add(string.format("  %.1f s before: %s %.2f (health then %.1f)", (now - d.ms) / 1000, d.type, d.amount, d.health))
+    end
+    local body = player:getBodyDamage()
+    add(string.format("health %.1f, infected %s", body:getOverallBodyHealth(), tostring(body:IsInfected())))
+    local parts = body:getBodyParts()
+    for i = 0, parts:size() - 1 do
+        local part = parts:get(i)
+        if part:getHealth() < 100 or part:bleeding() or part:getBurnTime() > 0 then
+            add(string.format("  %s: health %.0f bleeding %s burn %.1f", tostring(part:getType()), part:getHealth(),
+                tostring(part:bleeding()), part:getBurnTime()))
+        end
+    end
+    local stats = player:getStats()
+    for _, name in ipairs({ "FOOD_SICKNESS", "SICKNESS", "POISON", "TEMPERATURE", "ENDURANCE", "PANIC" }) do
+        local stat = CharacterStat[name]
+        if stat then add(string.format("  %s %.2f", name, stats:get(stat))) end
+    end
+    add("on fire: " .. tostring(player:isOnFire()))
+    local by = player:getAttackedBy()
+    add("attacked by: " .. (by and (describe(by) .. string.format(" %.1f tiles", by:DistTo(player))) or "-"))
+    add("within 15 tiles:")
+    local cell, px, py, pz = getCell(), player:getX(), player:getY(), math.floor(player:getZ())
+    for sx = math.floor(px) - 15, math.floor(px) + 15 do
+        for sy = math.floor(py) - 15, math.floor(py) + 15 do
+            local square = cell:getGridSquare(sx, sy, pz)
+            local list = square and square:getMovingObjects()
+            for i = 0, (list and list:size() or 0) - 1 do
+                local o = list:get(i)
+                if o ~= player and instanceof(o, "IsoGameCharacter") and not o:isDead() then
+                    local held = o:getPrimaryHandItem()
+                    add(string.format("  %s %.1f tiles, holding %s", describe(o), o:DistTo(player),
+                        held and held:getFullType() or "-"))
+                end
+            end
+        end
+    end
+    local ok, writer = pcall(getFileWriter, DEATH_FILE, true, true)
+    if ok and writer then
+        for _, line in ipairs(lines) do writer:write(line .. "\n") end
+        writer:close()
+    end
+    return lines
+end
+
+if Events.OnPlayerGetDamage then Events.OnPlayerGetDamage.Add(noteDamage) end
+Events.OnPlayerDeath.Add(function(player)
+    if player and player:isLocalPlayer() then pcall(SFDevKit.deathReport, player) end
+end)
