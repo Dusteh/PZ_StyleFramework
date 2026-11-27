@@ -25,7 +25,8 @@ Martial Arts Core handles the unarmed styles and Martial Arms handles the weapon
 registry, tab and rules. Each weapon art decides for itself whether it claims the weapon in your hands (its own
 `canUse`). Much of the shared machinery uses closed lists keyed by each art's prefix. Building Photon Sword Forms
 on top of it meant wrapping another art's `canUse` so the katana art would step aside, copying a whole UI page to
-get a tab, and working around eight closed lists one at a time (see `photon_sword/docs/PhotonSwordForms.md`).
+get a tab, and working around eight closed lists one at a time (Photon Sword Forms' docs, at photon_sword's tag `photonswordforms-v0.1.2`). Forms was discontinued on
+2026-11-27: it couldn't run beside the current Photon Sword.
 
 Style Framework keeps the experience and drops the split. It has one selector for everything a character can fight
 with, and that selector is open to any mod.
@@ -787,8 +788,7 @@ Photon Sword's fighting style was a patch mod here (`StyleFrameworkPhotonSword`)
 Sword requires the framework, the style ships in Photon Sword itself: `shared/PhotonSword/PS_Style.lua` (style
 `photonsword`, slot `both`, items `PhotonSword.PhotonSword`, a three-cut chain and a chain of three heavies), its
 AnimSet nodes written by photon_sword's `tools/gen_style_animsets.py`, and the set-aside heavy clips' tool,
-`tools/anim/make_style_heavy.py`. It stays out while Photon Sword Forms is loaded (`known`), so the two no longer
-need to be marked incompatible. The offline tests here still load it from `../photon_sword` as a check of the API
+`tools/anim/make_style_heavy.py`. The offline tests here still load it from `../photon_sword` as a check of the API
 from outside (skipped when that repo isn't there).
 
 ## Plan
