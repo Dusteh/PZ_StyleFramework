@@ -4,7 +4,7 @@ local here = arg[0]:match("^(.*)/tests/[^/]+$") or "."
 local fails, checks = 0, 0
 local function check(ok, msg) checks = checks + 1 if not ok then fails = fails + 1 print("FAIL " .. msg) end end
 local quiet = print
-print = function() end
+print = function(s) if tostring(s):find("FAIL") then quiet(s) end end
 
 -- Anything not stubbed is a no-op function that returns a no-op table.
 local function anything()
@@ -47,11 +47,13 @@ check(table.concat(order, ",") == "start A,start B,after A,after B",
 local t = SFDevKit.lastAll and SFDevKit.lastAll.total
 check(t and t.PASS == 4 and t.FAIL == 1 and t.SKIP == 2, "the totals add up")
 
--- With an NPC spawner that works, it waits for the NPC (up to NPC_WAIT_MS).
+-- With an NPC spawner that works, it waits for the NPC (up to NPC_WAIT_MS) before each run.
 order = {}
 SFDevRuns = { A = run("A", 10, 1) }
-SFDevKit.spawnNpc = function() return { ok = true } end
+local spawned = 0
+SFDevKit.spawnNpc = function() spawned = spawned + 1 return { ok = true } end
 SFDevKit.testAll()
+tick()
 tick()
 check(#order == 0, "waits for the spawned NPC before starting")
 npcNear = true
@@ -61,9 +63,25 @@ for _ = 1, 5 do tick() end
 order = {}
 npcNear = false
 SFDevKit.testAll()
+tick()
 now = now + SFDevKit.NPC_WAIT_MS + 1
 for _ = 1, 5 do tick() end
 check(order[1] == "start A", "goes on without one once the wait is over")
+-- Two runs, the NPC gone after the first: another is spawned before the second.
+for _ = 1, 5 do tick() end
+order, spawned, npcNear = {}, 0, false
+SFDevRuns = { A = run("A", 10, 3), B = run("B", 20, 1) }
+SFDevKit.testAll()
+for _ = 1, 3 do tick() end
+npcNear = true
+tick()
+check(order[1] == "start A" and spawned == 1, "an NPC for the first run")
+npcNear = false
+for _ = 1, 5 do tick() end
+check(spawned == 2 and order[2] == nil, "the NPC gone: another spawned before the second run, which waits")
+npcNear = true
+for _ = 1, 8 do tick() end
+check(order[2] == "start B", "the second run starts once it's near")
 for _ = 1, 5 do tick() end
 SFDevRuns = {}
 SFDevKit.testAll()

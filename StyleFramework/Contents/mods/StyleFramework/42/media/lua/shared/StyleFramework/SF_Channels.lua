@@ -1,8 +1,8 @@
 -- Channels: an ability that goes on after it's used, for as long as the caster keeps it up and pays for it
 -- (Photon Sword's Grip and Meditate). It runs on both sides: where the world is kept (the server, or single player)
 -- its tick works on the world, and on the caster's client its upkeep is spent each moment and it's watched. It ends
--- when the caster uses the ability again, moves off the spot, runs out of endurance, its time is up, or its tick
--- says so.
+-- when the caster uses the ability again, walks, is carried off the spot, runs out of endurance, its time is up, or
+-- its tick says so.
 --
 --   local SF = require "StyleFramework/SF_Channels"
 --
@@ -10,7 +10,11 @@
 --       maxSeconds = 10,                        -- or function(caster, data) -> seconds
 --       endurancePerSecond = 0.03,              -- upkeep (share of full endurance); negative gives it back. Or
 --                                               -- function(caster, data) -> that
---       move = 0.75,                            -- tiles the caster may stray from where it began (default 0.75)
+--       still = true,                           -- walking (the player moving under its own control for WALK_MS)
+--                                               -- ends it (default true; false for a channel you run with)
+--       move = 2,                               -- tiles the caster may be carried from where it began, walking or
+--                                               -- not (a push, a knockback, an animation's drift): default
+--                                               -- DRIFT_TILES; false never
 --       tick = function(caster, target, data, seconds) end, -- the world's side, each tick; false ends it
 --       stop = function(caster, target, data, why) end,     -- the world's side, once, as it ends
 --       clientTick = function(caster, target, data, seconds) end, -- the caster's client, each tick; false ends it
@@ -18,7 +22,7 @@
 --
 -- From the ability: its server calls SF.startChannel(caster, id, target, data); its show, on the caster's client
 -- (caster:isLocalPlayer()), calls SF.followChannel(caster, id, target, data). Using the ability again while it runs
--- ends it (no cost, no cooldown). SF.isChanneling(caster, id) on either side. Why it ended: "released", "moved",
+-- ends it (no cost, no cooldown). SF.isChanneling(caster, id) on either side. Why it ended: "released", "walked", "moved" (carried too far),
 -- "spent", "time", "ended" (a tick's false), "gone" (caster or target dead).
 --
 -- Prepared for multiplayer but untested.
@@ -30,6 +34,8 @@ local Channels = {}
 SF._Channels = Channels
 Channels.STOP_EFFECT = "sf:channel_stop"
 Channels.SLACK_SECONDS = 1 -- the world's side outlasts the client's by this, then ends it itself
+Channels.WALK_MS = 250     -- walking this long ends a still channel
+Channels.DRIFT_TILES = 2   -- how far a channel lets its caster be carried, by default
 
 local defs = {}
 local world = {}  -- caster -> id -> run (where the world is kept)
@@ -59,7 +65,7 @@ local function alive(c)
     return c ~= nil and not c:isDead()
 end
 
-local function finish(runs, caster, id, why, side)
+local function finish(runs, caster, id, why, side, extra)
     local mine = runs[caster]
     local run = mine and mine[id]
     if not run then return end
@@ -71,8 +77,10 @@ local function finish(runs, caster, id, why, side)
         local ok, err = pcall(run.def.stop, caster, run.target, run.data, why)
         if not ok then log("channel_stop_failed", { channel = id, error = err }) end
     end
-    log("channel_ended", { channel = id, why = why, side = side,
-        seconds = string.format("%.1f", (getTimestampMs() - run.fromMs) / 1000) })
+    local fields = { channel = id, why = why, side = side,
+        seconds = string.format("%.1f", (getTimestampMs() - run.fromMs) / 1000) }
+    for k, v in pairs(extra or {}) do fields[k] = v end
+    log("channel_ended", fields)
 end
 
 function SF.startChannel(caster, id, target, data)
@@ -100,9 +108,9 @@ function SF.isChanneling(caster, id)
 end
 
 -- From the caster's client: ends it here and tells the world's side.
-function SF.stopChannel(caster, id, why)
+function SF.stopChannel(caster, id, why, extra)
     if not (here[caster] and here[caster][id]) then return false end
-    finish(here, caster, id, why or "released", "client")
+    finish(here, caster, id, why or "released", "client", extra)
     SF.runEffect(caster, Channels.STOP_EFFECT, nil, { id = id, why = why or "released" })
     return true
 end
@@ -157,12 +165,21 @@ function Channels.clientTick(now)
             local stats = caster:getStats()
             local upkeep = value(run.def.endurancePerSecond, caster, run.data) * seconds
             local dx, dy = caster:getX() - run.x, caster:getY() - run.y
-            local move = run.def.move or 0.75
+            local move = run.def.move
+            if move == nil then move = Channels.DRIFT_TILES end
+            local walking = run.def.still ~= false and caster.isPlayerMoving ~= nil and caster:isPlayerMoving()
+            if walking then
+                run.walkingFrom = run.walkingFrom or now
+            else
+                run.walkingFrom = nil
+            end
             if not alive(caster) or (run.target and run.target ~= caster and not alive(run.target)) then
                 why = "gone"
             elseif (now - run.fromMs) / 1000 >= run.max then
                 why = "time"
-            elseif dx * dx + dy * dy > move * move then
+            elseif run.walkingFrom and now - run.walkingFrom >= Channels.WALK_MS then
+                why = "walked"
+            elseif move and dx * dx + dy * dy > move * move then
                 why = "moved"
             elseif upkeep > 0 and stats:get(CharacterStat.ENDURANCE) < upkeep then
                 why = "spent"
@@ -177,7 +194,10 @@ function Channels.clientTick(now)
                     if not ok or more == false then why = "ended" end
                 end
             end
-            if why then SF.stopChannel(caster, id, why) end
+            if why then
+                SF.stopChannel(caster, id, why, { drift = string.format("%.2f", math.sqrt(dx * dx + dy * dy)),
+                    walking = walking })
+            end
         end
     end
 end

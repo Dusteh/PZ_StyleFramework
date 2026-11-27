@@ -2238,10 +2238,26 @@ do
         and math.abs(p.stats.ENDURANCE - 0.85) < 1e-6, "channels: used again, it ends, free, even on cooldown")
     clock = clock + 6000
     SFC.useAbility(p, "sft_hold")
-    p.x = hx + 2
+    p.x = hx + 1
     clock = clock + 100
     C.clientTick(clock)
-    check(stops[2] == "moved" and not SFC.isChanneling(p, "sft_hold"), "channels: moving off the spot ends it")
+    check(SFC.isChanneling(p, "sft_hold"), "channels: carried a tile (a push, an animation's drift), it goes on")
+    p.moving = true
+    clock = clock + 100
+    C.clientTick(clock)
+    check(SFC.isChanneling(p, "sft_hold"), "channels: a moment's step doesn't end it")
+    clock = clock + 300
+    C.clientTick(clock)
+    check(stops[2] == "walked" and not SFC.isChanneling(p, "sft_hold"), "channels: walking ends it")
+    p.moving = false
+    p.x = hx
+    clock = clock + 6000
+    SFC.useAbility(p, "sft_hold")
+    p.x = hx + 2.5
+    clock = clock + 100
+    C.clientTick(clock)
+    check(stops[3] == "moved" and not SFC.isChanneling(p, "sft_hold"), "channels: carried off the spot, it ends")
+    table.remove(stops, 3)
     p.x = hx
     clock = clock + 6000
     SFC.useAbility(p, "sft_hold")
@@ -3245,6 +3261,15 @@ do
     SFP.knockDown(plainSurvivor)
     check(zed.down and npc.ownDown and not npc.down and plainSurvivor.vars.BumpFall == true,
         "powers: knockDown goes the kind's way, else the body's")
+    -- pushDown: knocked down only once the push has landed.
+    zed.down = false
+    local px = zed.x
+    check(SFP.pushDown(zed, zed.x - 1, zed.y, 1, caster, 4), "powers: a push-down starts")
+    now = now + 50 P.pushTick()
+    check(not zed.down and zed.x > px, "powers: ... still sliding, still standing")
+    for _ = 1, 6 do now = now + 50 P.pushTick() end
+    check(zed.down and P.pushing() == 0 and math.abs(zed.x - (px + 1)) < 1e-6, "powers: ... landed, then knocked down")
+    zed.x, zed.down = px, false
     -- Statuses.
     check(SFP.applyStatus(zed, "frozen", 1000) and zed.useless, "powers: a frozen zombie is useless")
     check(select(2, SFP.applyStatus(zed, "calm", 1000)) == "mindless", "powers: calm never takes on a zombie")
@@ -3253,8 +3278,11 @@ do
     local sx = survivor.x
     check(SFP.applyStatus(survivor, "frozen", 1000) and survivor.banned, "powers: a frozen survivor body can't attack")
     survivor.x = sx + 1
+    local zx = zed.x
+    zed.x, zed.target = zx + 1, caster
     P.statusTick()
     check(survivor.x == sx, "powers: ... and is held where it stood")
+    check(zed.x == zx and zed.target == nil, "powers: a frozen zombie is held where it stood and loses its target")
     now = now + 1500
     P.statusTick()
     check(not zed.useless and not survivor.banned and kindCalls[#kindCalls] == "calm:false"

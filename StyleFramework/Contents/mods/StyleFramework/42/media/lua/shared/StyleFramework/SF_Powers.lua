@@ -18,8 +18,11 @@
 --       max = n                      at most n
 --
 -- Moving them (where the world is kept: the server, or single player):
---   SF.push(target, fromX, fromY, tiles, speed)  slides it away from (fromX, fromY) for `tiles` at `speed` tiles a
---                                    second (default SF.PUSH_SPEED), by time, stopping at anything in the way
+--   SF.push(target, fromX, fromY, tiles, speed, done)  slides it away from (fromX, fromY) for `tiles` at `speed`
+--                                    tiles a second (default SF.PUSH_SPEED), by time, stopping at anything in the way;
+--                                    done(target), if given, once it stops
+--   SF.pushDown(target, fromX, fromY, tiles, attacker, speed)  a push, then a knockDown once it has landed (a body
+--                                    knocked down mid-push is carried by its fall, not the push)
 --   SF.knockDown(target, attacker)   knocks it off its feet: its NPC kind's knockDown, else a zombie body's
 --                                    knockDown, a survivor or player body's fall (the game's BumpFall)
 --   SF.disarm(target, by)            takes what it holds in its main hand out of its hands (and its inventory)
@@ -29,8 +32,8 @@
 -- Statuses, timed (where the world is kept):
 --   SF.applyStatus(target, name, ms, source)  ok, or false and why ("mindless", "unknown", "refused")
 --   SF.hasStatus(target, name)       SF.clearStatus(target, name)
---   "frozen"  can't move or attack: a zombie body is the game's "useless" zombie, a survivor or player body is held
---             where it stands and kept from attacking
+--   "frozen"  can't move or attack: a zombie body is the game's "useless" zombie, loses its target and is held where
+--             it stands; a survivor or player body is held where it stands and kept from attacking
 --   "calm"    (mind) an NPC stops fighting: its kind's way (Bandits: not hostile); for every kind, its hits do
 --             nothing while it lasts (a Style Framework hit guard), and a zombie-bodied NPC drops its target
 --   "fleeing" (mind) an NPC runs from `source`: its kind's way (Bandits: a run away); otherwise as calm, and a
@@ -169,7 +172,7 @@ end
 
 local pushes = {}
 
-function SF.push(target, fromX, fromY, tiles, speed)
+function SF.push(target, fromX, fromY, tiles, speed, done)
     if not target or target:isDead() or not tiles or tiles <= 0 then
         return false
     end
@@ -179,7 +182,15 @@ function SF.push(target, fromX, fromY, tiles, speed)
         return false
     end
     pushes[#pushes + 1] = { target = target, ux = dx / length, uy = dy / length, left = tiles,
-        speed = speed or SF.PUSH_SPEED, last = getTimestampMs() }
+        speed = speed or SF.PUSH_SPEED, last = getTimestampMs(), done = done }
+    return true
+end
+
+function SF.pushDown(target, fromX, fromY, tiles, attacker, speed)
+    local down = function(t) SF.knockDown(t, attacker) end
+    if not SF.push(target, fromX, fromY, tiles, speed, down) then
+        return SF.knockDown(target, attacker)
+    end
     return true
 end
 
@@ -211,9 +222,11 @@ end
 
 function Powers.pushTick()
     for i = #pushes, 1, -1 do
-        local ok, more = pcall(pushStep, pushes[i])
+        local push = pushes[i]
+        local ok, more = pcall(pushStep, push)
         if not ok or not more then
             table.remove(pushes, i)
+            if push.done and not push.target:isDead() then pcall(push.done, push.target) end
         end
     end
 end
@@ -294,9 +307,12 @@ end
 
 local function defaultFreeze(target)
     if instanceof(target, "IsoZombie") then
+        -- Useless only stops it choosing a target, so it also loses the one it has and is held where it stands.
         local was = target:isUseless()
         target:setUseless(true)
-        return function() if not target:isDead() then target:setUseless(was) end end
+        target:setTarget(nil)
+        return function() if not target:isDead() then target:setUseless(was) end end,
+            { x = target:getX(), y = target:getY(), zombie = true }
     end
     local x, y = target:getX(), target:getY()
     local banned = target.isBannedAttacking and target:isBannedAttacking() or false
@@ -381,6 +397,7 @@ function Powers.statusTick()
                 if entry.hold then
                     target:setX(entry.hold.x)
                     target:setY(entry.hold.y)
+                    if entry.hold.zombie then target:setTarget(nil) end
                 end
                 if MIND[name] and instanceof(target, "IsoZombie") then
                     target:setTarget(nil)

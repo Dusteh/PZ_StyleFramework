@@ -17,7 +17,7 @@
 --                                game's own aim (getAimVector). A few degrees at most when it matches the reticle.
 --   SFDevKit.spawnNpc()          a neutral A-Life NPC 3 tiles east (needs Project A-Life); nil, why otherwise
 --   SFDevKit.testAll()           every powers mod's in-game tests, one after another (Awakened's AWKTest, Photon
---                                Sword's PSTest powers): an NPC spawned first if none is within 8 tiles, so the NPC
+--                                Sword's PSTest): before each, an NPC spawned if none is within 8 tiles, so the NPC
 --                                tests run; then each mod's hand-testing setup (spells and powers learned, tainted
 --                                water, a sick and overheated body, lost health). A summary at the end.
 --                                Mods join with SFDevRuns[name] = { order, start(), busy(), counts(), after() }.
@@ -330,13 +330,32 @@ local function allFinish()
     all = nil
 end
 
+-- Before each run: an NPC within 8 tiles (the last run's may have been pushed off, frozen away or killed), spawning
+-- one and waiting up to NPC_WAIT_MS for it.
+local function wantNpc(now)
+    all.phase, all.npcDeadline = "npc", now + SFDevKit.NPC_WAIT_MS
+    if nearestNpc(getSpecificPlayer(0), 8) then
+        all.npcDeadline = 0
+        return
+    end
+    local r, why = SFDevKit.spawnNpc()
+    if not r then
+        allLog("no NPC spawned (" .. tostring(why) .. ")")
+        all.npcDeadline = 0
+    end
+end
+
 local function allTick()
     if not all then return end
     local now = getTimestampMs()
     if all.phase == "npc" then
         if nearestNpc(getSpecificPlayer(0), 8) or now >= all.npcDeadline then
             allLog(nearestNpc(getSpecificPlayer(0), 8) and "an NPC is near" or "no NPC near: the NPC tests will skip")
-            all.phase, all.index = "runs", 0
+            local run = all.runs[all.index]
+            all.phase = "runs"
+            allLog("starting " .. run.name)
+            local ok, err = pcall(run.start)
+            if ok then run.started = true else allLog(run.name .. " didn't start: " .. tostring(err)) end
         end
         return
     end
@@ -344,11 +363,8 @@ local function allTick()
     if run and run.started and run.busy() then return end
     if run and run.started then run.result = run.counts() end
     all.index = all.index + 1
-    run = all.runs[all.index]
-    if not run then return allFinish() end
-    allLog("starting " .. run.name)
-    local ok, err = pcall(run.start)
-    if ok then run.started = true else allLog(run.name .. " didn't start: " .. tostring(err)) end
+    if not all.runs[all.index] then return allFinish() end
+    wantNpc(now)
 end
 
 function SFDevKit.testAll()
@@ -356,7 +372,7 @@ function SFDevKit.testAll()
     if isClient() or isServer() then return say("testAll: single player only") end
     local p = getSpecificPlayer(0)
     if not p then return say("testAll: load into a game first") end
-    all = { runs = {}, lines = {}, phase = "npc", npcDeadline = getTimestampMs() + SFDevKit.NPC_WAIT_MS }
+    all = { runs = {}, lines = {}, phase = "runs", index = 0 }
     for name, def in pairs(SFDevRuns) do
         all.runs[#all.runs + 1] = { name = name, order = def.order or 50, start = def.start, busy = def.busy,
             counts = def.counts, after = def.after }
@@ -366,12 +382,6 @@ function SFDevKit.testAll()
     local names = {}
     for _, run in ipairs(all.runs) do names[#names + 1] = run.name end
     allLog("runs: " .. table.concat(names, ", "))
-    if nearestNpc(p, 8) then
-        all.npcDeadline = 0
-    else
-        local r, why = SFDevKit.spawnNpc()
-        if not r then allLog("no NPC spawned (" .. tostring(why) .. ")") all.npcDeadline = 0 end
-    end
 end
 
 Events.OnTick.Add(allTick)
