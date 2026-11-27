@@ -684,6 +684,12 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   `frozen` (a zombie body is the game's "useless" zombie, a survivor or player body is held in place and kept from
   attacking), `calm` and `fleeing` (powers of the mind, an NPC's own mod's way), and `SF.disarm` (what it holds, taken from its hands; Bandits' brain forgets it too). NPC kinds add `knockDown`, `disarm` and
   `status` hooks to do these their own way. In game: `SFTest.powers()`.
+- **Minds, places and things** (`SF_Powers.lua`, `client/.../SF_Sense.lua`): `calm` and `fleeing` work on every NPC
+  mod's NPCs: its hits are stopped (the `sf_pacified` hit guard) and a zombie-bodied NPC drops its target (fleeing:
+  walked away); Bandits' adapter also turns its hostility off and gives it a run away. `SF.reachPoint` (the
+  farthest spot toward a point a body could stand: Blink, Leap; `hop` passes fences), `SF.floorItemNear`,
+  `SF.floorItemById`, `SF.takeFloorItem`, `SF.damageCharacter` (zombie health or an NPC's share), and `SF.sense`
+  (zombies and NPCs outlined through walls for one local player). In game: `SFTest.minds()`.
 - **Channels** (`SF_Channels.lua`): an ability kept up after it's used, paying endurance each moment
   (`SF.registerChannel(abilityId, { maxSeconds, endurancePerSecond, move, tick, stop, clientTick })`, started by
   the ability's server with `SF.startChannel` and its show with `SF.followChannel`). It ends when the ability is

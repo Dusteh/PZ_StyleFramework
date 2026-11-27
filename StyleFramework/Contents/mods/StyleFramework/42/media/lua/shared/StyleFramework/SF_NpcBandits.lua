@@ -27,6 +27,9 @@
 --   Disarming         (SF.disarm) the weapon is taken from the hands, and the brain forgets it so Bandits doesn't
 --                     make another: a melee weapon becomes bare hands, a gun's slot is emptied of ammo (so Bandits'
 --                     best weapon falls through to melee), on every client too (disarmShown).
+--   Calm, fleeing     (SF.applyStatus) the brain stops being hostile (to bandits and players) until it ends, the
+--                     old hostility put back after; fleeing also clears its tasks and gives it a run away from the
+--                     source (BanditUtils.GetMoveTask). Synced as Bandits syncs a brain's part (BanditUpdatePart).
 --   Reactions         the default (BumpType). A bandit's own next swing waits in Smack.onStart, which Bandits calls
 --                     again each update until it returns true, until the reaction is over.
 local SF = require "StyleFramework/SF_Npcs"
@@ -126,6 +129,50 @@ function Npcs.banditForget(npc, fullType)
     end
 end
 
+-- A part of a bandit's brain changed here, passed on as Bandits passes such a change on.
+local function syncBrain(npc, part)
+    if type(BanditUtils.GetCharacterID) ~= "function" then return end
+    part.id = BanditUtils.GetCharacterID(npc)
+    if isServer() and type(GetBanditClusterData) == "function" and type(TransmitBanditCluster) == "function" then
+        local gmd = GetBanditClusterData(part.id)
+        local brain = gmd and gmd[part.id]
+        if brain then
+            for k, v in pairs(part) do brain[k] = v end
+            TransmitBanditCluster(part.id)
+        end
+    elseif type(Bandit) == "table" and type(Bandit.ForceSyncPart) == "function" and getSpecificPlayer(0) then
+        Bandit.ForceSyncPart(npc, part)
+    end
+end
+
+local calmed = {} -- npc -> { hostile, hostileP } as they were
+
+function Npcs.banditMind(npc, name, on, source)
+    local brain = npc:getModData().brain
+    if type(brain) ~= "table" then return false end
+    if on then
+        if not calmed[npc] then calmed[npc] = { hostile = brain.hostile, hostileP = brain.hostileP } end
+        brain.hostile, brain.hostileP = false, false
+        syncBrain(npc, { hostile = false, hostileP = false })
+        if name == "fleeing" and source and type(Bandit) == "table" and type(Bandit.ClearTasks) == "function"
+                and type(BanditUtils.GetMoveTask) == "function" then
+            local dx, dy = npc:getX() - source:getX(), npc:getY() - source:getY()
+            local l = math.max(0.01, math.sqrt(dx * dx + dy * dy))
+            Bandit.ClearTasks(npc)
+            Bandit.AddTask(npc, BanditUtils.GetMoveTask(0, npc:getX() + dx / l * 12, npc:getY() + dy / l * 12,
+                npc:getZ(), "Run", 12, false))
+        end
+    else
+        local was = calmed[npc]
+        calmed[npc] = nil
+        if was then
+            brain.hostile, brain.hostileP = was.hostile, was.hostileP
+            syncBrain(npc, { hostile = was.hostile, hostileP = was.hostileP })
+        end
+    end
+    return true
+end
+
 SF.registerNpcKind("bandits", {
     is = function(character)
         return bandits() and instanceof(character, "IsoZombie") and character:getModData().brain ~= nil
@@ -178,6 +225,12 @@ SF.registerNpcKind("bandits", {
         if to and to > 0 and not npc:isDead() and npc:getHealth() > to then
             npc:setHealth(to)
         end
+    end,
+    status = function(npc, name, on, ms, source)
+        if name == "calm" or name == "fleeing" then
+            return Npcs.banditMind(npc, name, on, source)
+        end
+        return false
     end,
     disarm = function(npc)
         local item = npc:getPrimaryHandItem()

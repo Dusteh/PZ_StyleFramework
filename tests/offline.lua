@@ -2558,7 +2558,9 @@ do
     local zombie = Body({ isZombie = true })
     local axe, gun, shotgun = weapon(false), weapon(true), weapon(true, 6)
 
-    -- With no guard, nothing is judged.
+    -- With no guard, nothing is judged. (Powers' own guard, if loaded, steps aside for these tests.)
+    local pacifiedGuard = SF._Powers and SF._Powers.pacifiedGuard
+    if pacifiedGuard then SF.removeHitGuard("sf_pacified") end
     clock = 10000
     local stopped, share = SF.judgeHit({ attacker = zombie, target = player, weapon = axe })
     check(stopped == false and share == 0, "combat: with no guard, no hit is stopped")
@@ -2794,6 +2796,7 @@ do
     clock = clock + 1000
     PlayerDamageModel.MeleeHit(bandit, player, axe)
     check(calls[4] == "melee", "combat: with the guard removed, blows land")
+    if pacifiedGuard then SF.addHitGuard("sf_pacified", pacifiedGuard) end
 
     -- NPC layer (SF_Npcs.lua): ids, scans, fighting, weapons, reactions.
     local Npcs = SF._Npcs
@@ -3141,7 +3144,7 @@ do
     isClient, isServer = function() return false end, function() return false end
     local now = 1000
     getTimestampMs = function() return now end
-    local walls, squares, bodies = {}, {}, {}
+    local walls, squares, bodies, hops = {}, {}, {}, {}
     local function sq(x, y)
         local key = x .. "," .. y
         if not squares[key] then
@@ -3151,6 +3154,15 @@ do
             function s:getZ() return 0 end
             function s:isBlockedTo(o) return walls[o.x .. "," .. o.y] == true or walls[self.x .. "," .. self.y] == true end
             function s:isFree() return walls[key] ~= true end
+            function s:isHoppableTo(o) return hops[o.x .. "," .. o.y] == true end
+            s.floor = {}
+            function s:getWorldObjects()
+                local f = self.floor
+                return { size = function() return #f end, get = function(_, i) return f[i + 1] end }
+            end
+            function s:transmitRemoveItemFromSquare(w)
+                for i, o in ipairs(self.floor) do if o == w then table.remove(self.floor, i) end end
+            end
             function s:getDoorOrWindow() return nil end
             function s:getGarageDoor() return nil end
             function s:getThumpableWall() return nil end
@@ -3185,6 +3197,11 @@ do
         function c:setBumpType(v) self.bump = v end
         function c:setVariable(k, v) self.vars[k] = v end
         function c:isBannedAttacking() return self.banned == true end
+        function c:setTarget(v) self.target = v end
+        function c:pathToLocationF(px, py) self.pathTo = { px, py } end
+        function c:getHealth() return self.health or 1 end
+        function c:setHealth(v) self.health = v end
+        function c:Kill(by) self.dead, self.killedBy = true, by end
         function c:setBannedAttacking(v) self.banned = v end
         bodies[#bodies + 1] = c
         return c
@@ -3266,6 +3283,66 @@ do
             and brain.weapons.primary.magCount == 0 and brain.weapons.secondary.bulletsLeft == 2,
             "powers: a disarmed bandit's brain forgets the weapon taken (melee to bare hands, a gun runs dry)")
     end
+    -- Calm and fleeing for any NPC kind without its own way: its hits are stopped, a zombie body drops its target,
+    -- and a fleeing one walks away.
+    SFP.registerNpcKind("plainkind", { is = function(c) return c.plainNpc == true end })
+    local calmNpc = Char("IsoZombie", 11.5, 11.5, { plainNpc = true, target = caster })
+    check(SFP.applyStatus(calmNpc, "calm", 1000) and calmNpc.target == nil, "powers: a calmed NPC drops its target")
+    check(SFP.judgeHit({ attacker = calmNpc, target = caster, source = "test" }) == true,
+        "powers: a calmed NPC's hit is stopped (the pacified guard)")
+    SFP.clearStatus(calmNpc, "calm")
+    check(SFP.judgeHit({ attacker = calmNpc, target = Char("IsoPlayer", 1, 1, { isPlayer = true }), source = "test" }) ~= true,
+        "powers: no longer calm, its hits land")
+    now = now + 2000
+    check(SFP.applyStatus(calmNpc, "fleeing", 3000, caster), "powers: an NPC can be made to flee")
+    P.statusTick()
+    check(calmNpc.pathTo and calmNpc.pathTo[1] > calmNpc.x and calmNpc.pathTo[2] > calmNpc.y,
+        "powers: ... and walks away from the source")
+    SFP.clearStatus(calmNpc, "fleeing")
+    calmNpc.dead = true
+    if SFP._Npcs.banditMind then
+        local brain = { hostile = true, hostileP = true }
+        local b = { getModData = function() return { brain = brain } end }
+        local bu = BanditUtils
+        BanditUtils = BanditUtils or {}
+        SFP._Npcs.banditMind(b, "calm", true)
+        check(brain.hostile == false and brain.hostileP == false, "powers: a calmed bandit stops being hostile")
+        SFP._Npcs.banditMind(b, "calm", false)
+        check(brain.hostile == true and brain.hostileP == true, "powers: ... and is hostile again after")
+        BanditUtils = bu
+    end
+    -- Reaching a point: stops before a wall, hops a fence when asked.
+    walls["15,10"] = true
+    local rx = SFP.reachPoint(10.5, 10.5, 17.5, 10.5, 0)
+    check(rx and rx < 15 and rx > 14, "powers: reaching stops before something in the way (" .. tostring(rx) .. ")")
+    walls["15,10"] = nil
+    local fence = SFP.edgeBlocks
+    SFP.edgeBlocks = function(a, b) return b.x == 13 end
+    hops["13,10"] = true
+    local plain = SFP.reachPoint(10.5, 10.5, 14.5, 10.5, 0)
+    local hop = SFP.reachPoint(10.5, 10.5, 14.5, 10.5, 0, { hop = true })
+    check(plain < 13 and hop > 14, "powers: a fence stops a step, not a hop")
+    SFP.edgeBlocks = fence
+    hops["13,10"] = nil
+    -- Floor items.
+    local held = {}
+    local thing = { getID = function() return 9 end, getFullType = function() return "Base.Hammer" end,
+        getActualWeight = function() return 2 end, setWorldItem = function() end }
+    local w = { getItem = function() return thing end, getWorldPosX = function() return 12.4 end,
+        getWorldPosY = function() return 10.6 end, getSquare = function() return sq(12, 10) end,
+        removeFromWorld = function() end, removeFromSquare = function() end }
+    sq(12, 10).floor = { w }
+    check(SFP.floorItemNear(12.5, 10.5, 0) == w and SFP.floorItemNear(12.5, 10.5, 0, 1) == nil,
+        "powers: the floor item near a point (not one over the weight)")
+    check(SFP.floorItemById(12, 10, 0, 9) == w, "powers: a floor item by its id")
+    caster.getInventory = function() return { AddItem = function(_, i) held[#held + 1] = i end } end
+    check(SFP.takeFloorItem(caster, w) == thing and held[1] == thing and #sq(12, 10).floor == 0,
+        "powers: taking one moves it off the floor into the inventory")
+    -- Damage for a zombie or an NPC.
+    local hurtZed = Char("IsoZombie", 11, 11, { health = 1 })
+    check(SFP.damageCharacter(caster, hurtZed, 0.4) and math.abs(hurtZed.health - 0.6) < 1e-9, "powers: a zombie loses health")
+    SFP.damageCharacter(caster, hurtZed, 1)
+    check(hurtZed.dead and hurtZed.killedBy == caster, "powers: ... and dies the attacker's kill")
     instanceof, getCell, getTimestampMs, isClient, isServer = was.instanceof, was.getCell, was.getTimestampMs,
         was.isClient, was.isServer
 end

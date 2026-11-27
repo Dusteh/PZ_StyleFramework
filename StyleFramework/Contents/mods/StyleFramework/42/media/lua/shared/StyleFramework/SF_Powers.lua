@@ -31,9 +31,22 @@
 --   SF.hasStatus(target, name)       SF.clearStatus(target, name)
 --   "frozen"  can't move or attack: a zombie body is the game's "useless" zombie, a survivor or player body is held
 --             where it stands and kept from attacking
---   "calm"    (mind) an NPC stops fighting: its kind's way only
---   "fleeing" (mind) an NPC runs from `source`: its kind's way only
+--   "calm"    (mind) an NPC stops fighting: its kind's way (Bandits: not hostile); for every kind, its hits do
+--             nothing while it lasts (a Style Framework hit guard), and a zombie-bodied NPC drops its target
+--   "fleeing" (mind) an NPC runs from `source`: its kind's way (Bandits: a run away); otherwise as calm, and a
+--             zombie-bodied NPC is walked away from the source
 --   A status of the mind never takes on the mindless.
+--
+-- Places and things:
+--   SF.reachPoint(x0, y0, x1, y1, z, opts)  the farthest point toward (x1, y1) a body could stand, stopping before
+--                                    anything in the way (opts.hop: fences and low walls don't stop it); x, y, or
+--                                    nil when not even a step is clear
+--   SF.floorItemNear(x, y, z, maxWeight)   the floor item (its world object) nearest a point within a tile
+--   SF.floorItemById(x, y, z, id)    the floor item with this item id near a point
+--   SF.takeFloorItem(character, w)   moves a floor item into the character's inventory (synced); the item
+--   SF.damageCharacter(attacker, c, zombieDamage, npcShare)  a zombie loses health (the kill is the attacker's), an
+--                                    NPC a share of its own (SF.damageNpc); ok, and for an NPC the result to pass to
+--                                    SF.showNpcDamage on every client
 --
 -- An NPC kind (SF.registerNpcKind) may add, for its NPCs:
 --   knockDown(npc, attacker)          true when it knocked it down its own way
@@ -55,6 +68,8 @@ Powers.MAX_STEP = 0.4 -- tiles a push moves in one tick at most, so a hitch neve
 Powers.LINE_STEP = 0.25
 
 local MIND = { calm = true, fleeing = true }
+Powers.FLEE_EVERY_MS = 1000
+Powers.FLEE_TILES = 8
 local KNOWN = { frozen = true, calm = true, fleeing = true }
 
 local function log(event, fields)
@@ -264,6 +279,19 @@ end
 local statuses = {} -- target -> name -> { untilMs, undo }
 local statusCount = 0
 
+-- calm and fleeing for any NPC: its hits do nothing (the guard below), a zombie body forgets its target, and a
+-- fleeing zombie body is walked away from the source.
+local function defaultMind(target, name, source)
+    if instanceof(target, "IsoZombie") then
+        target:setTarget(nil)
+    end
+    local flee = nil
+    if name == "fleeing" and source and instanceof(target, "IsoZombie") then
+        flee = { fromX = source:getX(), fromY = source:getY(), nextMs = 0 }
+    end
+    return function() end, nil, flee
+end
+
 local function defaultFreeze(target)
     if instanceof(target, "IsoZombie") then
         local was = target:isUseless()
@@ -295,12 +323,14 @@ function SF.applyStatus(target, name, ms, source)
         entry.untilMs = math.max(entry.untilMs, now + ms)
         return true
     end
-    local undo, hold
+    local undo, hold, flee
     local ok, done = Npcs.callKind(target, "status", target, name, true, ms, source)
     if ok and done then
         undo = function() Npcs.callKind(target, "status", target, name, false, 0, source) end
     elseif name == "frozen" then
         undo, hold = defaultFreeze(target)
+    elseif MIND[name] and SF.isNpc(target) then
+        undo, hold, flee = defaultMind(target, name, source)
     else
         return false, "refused"
     end
@@ -308,7 +338,7 @@ function SF.applyStatus(target, name, ms, source)
         mine = {}
         statuses[target] = mine
     end
-    mine[name] = { untilMs = now + ms, undo = undo, hold = hold }
+    mine[name] = { untilMs = now + ms, undo = undo, hold = hold, flee = flee }
     statusCount = statusCount + 1
     log("status_applied", { status = name, ms = ms, npc = SF.npcKind(target) or "-" })
     return true
@@ -352,12 +382,148 @@ function Powers.statusTick()
                     target:setX(entry.hold.x)
                     target:setY(entry.hold.y)
                 end
+                if MIND[name] and instanceof(target, "IsoZombie") then
+                    target:setTarget(nil)
+                end
+                local f = entry.flee
+                if f and now >= f.nextMs then
+                    f.nextMs = now + Powers.FLEE_EVERY_MS
+                    local dx, dy = target:getX() - f.fromX, target:getY() - f.fromY
+                    local l = math.sqrt(dx * dx + dy * dy)
+                    if l > 0.01 then
+                        target:pathToLocationF(target:getX() + dx / l * Powers.FLEE_TILES,
+                            target:getY() + dy / l * Powers.FLEE_TILES, target:getZ())
+                    end
+                end
             end
         end
         if not any then
             statuses[target] = nil
         end
     end
+end
+
+-- A calm or fleeing NPC's hits do nothing, whatever mod lands them.
+function Powers.pacified(character)
+    return character ~= nil and (SF.hasStatus(character, "calm") or SF.hasStatus(character, "fleeing"))
+end
+
+function Powers.pacifiedGuard(hit)
+    if hit.attacker and Powers.pacified(hit.attacker) then
+        return true
+    end
+end
+
+if SF.addHitGuard then
+    SF.addHitGuard("sf_pacified", Powers.pacifiedGuard)
+end
+
+-- Places and things ----------------------------------------------------------------------------------------------------
+
+function SF.reachPoint(x0, y0, x1, y1, z, opts)
+    opts = opts or {}
+    local cell = getCell()
+    local dx, dy = x1 - x0, y1 - y0
+    local length = math.sqrt(dx * dx + dy * dy)
+    local square = cell:getGridSquare(math.floor(x0), math.floor(y0), z)
+    if not square or length < 0.01 then
+        return nil
+    end
+    local ux, uy = dx / length, dy / length
+    local bestX, bestY = nil, nil
+    local travelled = 0
+    while travelled < length do
+        travelled = math.min(travelled + Powers.LINE_STEP, length)
+        local nx, ny = x0 + ux * travelled, y0 + uy * travelled
+        local next = cell:getGridSquare(math.floor(nx), math.floor(ny), z)
+        if not next or not next:isFree(false) then
+            break
+        end
+        if next ~= square then
+            local mx, my = math.floor(nx) - square:getX(), math.floor(ny) - square:getY()
+            local stepX = mx ~= 0 and cell:getGridSquare(square:getX() + mx, square:getY(), z) or nil
+            local function blocked(a, b, ex, ey)
+                if opts.hop and a:isHoppableTo(b) then return false end
+                return SF.edgeBlocks(a, b, ex, ey)
+            end
+            if mx ~= 0 and (not stepX or blocked(square, stepX, mx, 0)) then
+                break
+            end
+            if my ~= 0 and blocked(stepX or square, next, 0, my) then
+                break
+            end
+            square = next
+        end
+        bestX, bestY = nx, ny
+    end
+    return bestX, bestY
+end
+
+local function floorItems(x, y, z, fn)
+    local cell = getCell()
+    for sx = math.floor(x) - 1, math.floor(x) + 1 do
+        for sy = math.floor(y) - 1, math.floor(y) + 1 do
+            local square = cell:getGridSquare(sx, sy, z)
+            local list = square and square:getWorldObjects()
+            for i = 0, (list and list:size() or 0) - 1 do
+                local w = list:get(i)
+                if w and w:getItem() then fn(w) end
+            end
+        end
+    end
+end
+
+function SF.floorItemNear(x, y, z, maxWeight)
+    local best, bestD = nil, 1.01
+    floorItems(x, y, z, function(w)
+        if not maxWeight or w:getItem():getActualWeight() <= maxWeight then
+            local d = math.sqrt((w:getWorldPosX() - x) ^ 2 + (w:getWorldPosY() - y) ^ 2)
+            if d < bestD then best, bestD = w, d end
+        end
+    end)
+    return best
+end
+
+function SF.floorItemById(x, y, z, id)
+    local found = nil
+    floorItems(x, y, z, function(w)
+        if not found and w:getItem():getID() == id then found = w end
+    end)
+    return found
+end
+
+function SF.takeFloorItem(character, w)
+    local item = w:getItem()
+    w:getSquare():transmitRemoveItemFromSquare(w)
+    w:removeFromWorld()
+    w:removeFromSquare()
+    item:setWorldItem(nil)
+    character:getInventory():AddItem(item)
+    if isServer() then
+        sendAddItemToContainer(character:getInventory(), item)
+    end
+    log("floor_item_taken", { item = item:getFullType() })
+    return item
+end
+
+function SF.damageCharacter(attacker, c, zombieDamage, npcShare)
+    if not c or c:isDead() then
+        return false
+    end
+    if SF.isNpc(c) then
+        local ok, result = SF.damageNpc(c, attacker, npcShare or 0)
+        return ok, ok and result or nil
+    end
+    if not instanceof(c, "IsoZombie") or (zombieDamage or 0) <= 0 then
+        return false
+    end
+    local health = c:getHealth() - zombieDamage
+    if health <= 0 then
+        c:Kill(attacker)
+    else
+        c:setHealth(health)
+    end
+    return true
 end
 
 if Events and Events.OnTick then

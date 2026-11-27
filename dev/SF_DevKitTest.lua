@@ -15,6 +15,10 @@
 --                    the mind neither); a disarm takes a knife from the west one's hand; a push moves the east one at least a tile; the west one frozen is useless
 --                    and thaws on time; a knockdown floors the east one; then any NPC within 8 tiles: frozen and
 --                    thawed, its mod's way or the default. Results added to the same log.
+--   SFTest.minds()   Calm, fleeing, Sense and reaching, over about 3 s: a docile zombie 3 tiles east is outlined by
+--                    SF.sense through anything; SF.reachPoint toward it stops short of it or anything in between;
+--                    then the nearest NPC within 8 tiles (if any) is calmed (and its hits stopped), then made to
+--                    flee from you and checked further away. Results added to the same log.
 --   SFTest.channel() Channels (SF_Channels.lua), over about 2 s, standing still: a dev-only channelled ability
 --                    (sfdev_hold, 0.1 endurance a second) runs, ticks on both sides and costs its upkeep, then
 --                    using it again ends it. Results added to the same log.
@@ -380,6 +384,65 @@ function SFTest.channel()
             "using it again ends it (" .. tostring(SFTest.holdStopped) .. ")")
         SFTest.holdKnown = false
         local summary = string.format("Style Framework channel: %d checks, %d failed", checks, fails)
+        lines[#lines + 1] = summary
+        print("[SFTest] " .. summary)
+        local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
+        if okW and writer then
+            for _, line in ipairs(lines) do writer:write(line .. "\n") end
+            writer:close()
+        end
+    end
+    Events.OnTick.Add(tick)
+end
+
+-- Minds, Sense, reaching --------------------------------------------------------------------------------------------
+
+function SFTest.minds()
+    local SFP = require "StyleFramework/SF_Powers"
+    require "StyleFramework/SF_Sense"
+    local p = getSpecificPlayer(0)
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local list = addZombiesInOutfit(math.floor(p:getX() + 3), math.floor(p:getY()), p:getZ(), 1, "Generic01", 50)
+    local zed = list and list:size() > 0 and list:get(0) or nil
+    if zed then
+        zed:setUseless(true)
+        check(SFP.sense(p, 6, 1500, { 0.6, 0.9, 1 }) >= 1, "Sense outlines the zombie 3 tiles east")
+        local rx = SFP.reachPoint(p:getX(), p:getY(), p:getX() + 6, p:getY(), math.floor(p:getZ()))
+        check(rx == nil or rx < p:getX() + 6, "reaching east stops short of 6 tiles or nothing is clear ("
+            .. tostring(rx) .. ")")
+    else
+        lines[#lines + 1] = "skip Sense: couldn't spawn a zombie"
+    end
+    local npc
+    SFP.forEachNpc(function(o) if not npc and o:DistTo(p) <= 8 then npc = o end end)
+    local before = npc and npc:DistTo(p)
+    if npc then
+        check(SFP.applyStatus(npc, "calm", 1500, p) and SFP.hasStatus(npc, "calm"), "an NPC (" .. tostring(SFP.npcKind(npc))
+            .. ") is calmed")
+        check(SFP.judgeHit({ attacker = npc, target = p, source = "sftest" }) == true, "a calm NPC's hit is stopped")
+        SFP.clearStatus(npc, "calm")
+        check(SFP.applyStatus(npc, "fleeing", 3000, p), "the NPC is made to flee")
+    else
+        lines[#lines + 1] = "skip calm and flee: no NPC within 8 tiles"
+    end
+    local started = getTimestampMs()
+    local function tick()
+        if getTimestampMs() - started < 2500 then return end
+        Events.OnTick.Remove(tick)
+        if npc then
+            check(npc:isDead() or npc:DistTo(p) > before + 1 or SFP.npcKind(npc) ~= "bandits" and not instanceof(npc, "IsoZombie"),
+                string.format("the NPC moved away (%.1f -> %.1f tiles; only zombie-bodied NPCs are walked by default)",
+                    before, npc:DistTo(p)))
+            SFP.clearStatus(npc, "fleeing")
+        end
+        if zed then zed:removeFromWorld() zed:removeFromSquare() end
+        local summary = string.format("Style Framework minds: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
         local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
