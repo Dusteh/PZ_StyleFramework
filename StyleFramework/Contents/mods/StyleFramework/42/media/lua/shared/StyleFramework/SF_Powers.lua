@@ -32,6 +32,8 @@
 -- Statuses, timed (where the world is kept):
 --   SF.applyStatus(target, name, ms, source)  ok, or false and why ("mindless", "unknown", "refused")
 --   SF.hasStatus(target, name)       SF.clearStatus(target, name)
+--   SF.bodyToken(target), SF.sameBody(target, token)  who a body is now, and whether it still is: false once it has
+--                                    left the world or the game has handed the body to someone else (pooled zombies)
 --   SF.forgetCharacter(target)       its statuses ended and pushes dropped: call it before removing a body (the
 --                                    game pools zombie bodies; one removed comes back as someone else). A body that
 --                                    leaves the world or comes back as someone else is dropped by itself too
@@ -176,20 +178,37 @@ end
 local pushes = {}
 
 -- The game pools zombie bodies: a removed one is handed out again (to a new zombie, or another mod's NPC). A push or
--- status kept on a body that has left the world, or come back as someone else (its mod data is a new table), would
--- move or hold whoever it is now.
-local function sameBody(target, md)
+-- status kept on a body that has left the world, or come back as someone else, would move or hold whoever it is now.
+-- Reuse keeps the body's mod data table but wipes it (IsoZombie.resetForReuse, 42.21), so the table alone can't tell:
+-- a stamp written into it can, as the wipe takes the stamp too.
+local STAMP = "SF_body"
+local stamps = 0
+
+-- A token for who target is now (nil when it has no mod data): give it to SF.sameBody later.
+function SF.bodyToken(target)
+    local ok, md = pcall(function() return target:getModData() end)
+    if not ok or not md then return nil end
+    if md[STAMP] == nil then
+        stamps = stamps + 1
+        md[STAMP] = tostring(getTimestampMs()) .. ":" .. stamps
+    end
+    return { md = md, stamp = md[STAMP] }
+end
+
+-- Whether target is still the character token was taken from: in the world, and not a reused body.
+function SF.sameBody(target, token)
+    if not target then return false end
     if target.isExistInTheWorld and not target:isExistInTheWorld() then
         return false
     end
-    return md == nil or target:getModData() == md
-end
-Powers.sameBody = sameBody
-
-local function bodyData(target)
+    if token == nil then return true end
     local ok, md = pcall(function() return target:getModData() end)
-    return ok and md or nil
+    return ok and md == token.md and md[STAMP] == token.stamp
 end
+
+local sameBody = SF.sameBody
+Powers.sameBody = sameBody
+local bodyData = SF.bodyToken
 
 
 function SF.push(target, fromX, fromY, tiles, speed, done)

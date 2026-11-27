@@ -22,6 +22,9 @@
 --   SFTest.channel() Channels (SF_Channels.lua), over about 2 s, standing still: a dev-only channelled ability
 --                    (sfdev_hold, 0.1 endurance a second) runs, ticks on both sides and costs its upkeep, then
 --                    using it again ends it. Results added to the same log.
+--   SFTest.bodies()  Pooled bodies (SF.bodyToken, SF.sameBody), at once: a docile zombie spawned 2 tiles east is the
+--                    same body as its token; after the game's own IsoZombie:resetForReuse() it isn't, and a freeze
+--                    kept on it is dropped; removed from the world it isn't either. Results added to the same log.
 --   SFTest.spawns()  The dev kit's NPC spawners (SFDevKit.spawnKind), over up to 12 s: one NPC of each NPC mod
 --                    (A-Life, Bandits, Echoes of Humanity, Knoxbound) spawned, and each found within 7 tiles as its
 --                    kind; a mod that isn't loaded is skipped. Results added to the same log. They stay in the world.
@@ -505,4 +508,49 @@ function SFTest.spawns()
         end
     end
     Events.OnTick.Add(tick)
+end
+
+function SFTest.bodies()
+    local SFP = require "StyleFramework/SF_Powers"
+    local p = getSpecificPlayer(0)
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local list = addZombiesInOutfit(math.floor(p:getX() + 2), math.floor(p:getY()), p:getZ(), 1, "Generic01", 50)
+    local zed = list and list:size() > 0 and list:get(0) or nil
+    if not zed then
+        print("[SFTest] bodies: couldn't spawn a zombie")
+        return
+    end
+    zed:setUseless(true)
+    local token = SFP.bodyToken(zed)
+    check(token ~= nil and SFP.sameBody(zed, token), "a body is the same one its token was taken from")
+    SFP.applyStatus(zed, "frozen", 5000)
+    -- -debug reports a Lua error even under pcall: ask whether the method is there first.
+    local ok, err = false, "no IsoZombie.resetForReuse"
+    if zed.resetForReuse then ok, err = pcall(function() zed:resetForReuse() end) end
+    if ok then
+        check(not SFP.sameBody(zed, token), "after the game's resetForReuse it's someone else")
+        SFP._Powers.statusTick()
+        check(not SFP.hasStatus(zed, "frozen"), "the freeze kept on it is dropped")
+    else
+        lines[#lines + 1] = "skip resetForReuse isn't reachable from Lua (" .. tostring(err) .. ")"
+    end
+    SFP.forgetCharacter(zed)
+    local again = SFP.bodyToken(zed)
+    zed:removeFromWorld()
+    zed:removeFromSquare()
+    check(not SFP.sameBody(zed, again), "a body removed from the world isn't the same one")
+    local summary = string.format("Style Framework bodies: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
+    if okW and writer then
+        for _, l in ipairs(lines) do writer:write(l .. "\n") end
+        writer:close()
+    end
 end

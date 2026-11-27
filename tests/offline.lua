@@ -3307,6 +3307,17 @@ do
     pooled.md = {}
     now = now + 50 P.pushTick()
     check(P.pushing() == 0 and pooled.x == px2 + 2, "powers: ... and isn't pushed")
+    -- The game's own reuse keeps the table and wipes it (IsoZombie.resetForReuse): the stamp goes with the wipe.
+    pooled.useless = false
+    SFP.applyStatus(pooled, "frozen", 5000)
+    local token = SFP.bodyToken(pooled)
+    check(SFP.sameBody(pooled, token), "powers: a body is the same one its token was taken from")
+    for k in pairs(pooled.md) do pooled.md[k] = nil end
+    check(not SFP.sameBody(pooled, token), "powers: a body whose mod data was wiped in place is someone else")
+    local px3 = pooled.x
+    pooled.x = px3 + 2
+    P.statusTick()
+    check(not SFP.hasStatus(pooled, "frozen") and pooled.x == px3 + 2, "powers: ... and its status is dropped, not held")
     pooled.useless = false
     SFP.applyStatus(pooled, "frozen", 5000)
     SFP.push(pooled, pooled.x - 1, pooled.y, 2, 4)
