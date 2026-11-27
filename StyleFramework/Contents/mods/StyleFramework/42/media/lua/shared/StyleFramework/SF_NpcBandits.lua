@@ -22,6 +22,8 @@
 --                     its spawn). Bandits' own health sync (Sync Health, then UpdateHealth on each client) only ever
 --                     lowers it, so a heal is set on every client that has the bandit (healShown), as well as where
 --                     the world is kept. Its wounds are only its own bandage animation's look, so a heal is health.
+--                     Damage (SF.damageNpc) is the same the other way: a share of the brain's full health off the
+--                     body's, set on every client too (damageShown), killed (Kill) at none left.
 --   Reactions         the default (BumpType). A bandit's own next swing waits in Smack.onStart, which Bandits calls
 --                     again each update until it returns true, until the reaction is over.
 local SF = require "StyleFramework/SF_Npcs"
@@ -130,6 +132,29 @@ SF.registerNpcKind("bandits", {
     healShown = function(npc, result)
         local to = tonumber(result.h)
         if to and npc:getHealth() < to then
+            npc:setHealth(to)
+        end
+    end,
+    damage = function(npc, attacker, share)
+        local brain = brainOf(npc)
+        local full = brain and tonumber(brain.health) or nil
+        if not full or full <= 0 then
+            return nil
+        end
+        local to = npc:getHealth() - full * share
+        if attacker then
+            npc:setAttackedBy(attacker)
+        end
+        if to <= 0 then
+            npc:Kill(attacker)
+            return { h = 0 }
+        end
+        npc:setHealth(to)
+        return { h = to }
+    end,
+    damageShown = function(npc, result)
+        local to = tonumber(result.h)
+        if to and to > 0 and not npc:isDead() and npc:getHealth() > to then
             npc:setHealth(to)
         end
     end,

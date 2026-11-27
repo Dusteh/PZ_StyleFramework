@@ -2,3 +2,6 @@ VERSION = 1,
 
 option StyleFramework.MaxChainLength
 {type = integer, min = 2, max = 100, default = 4, page = StyleFramework, translation = StyleFramework_MaxChainLength,}
+
+option StyleFramework.NpcDamageFromPlayers
+{type = integer, min = 0, max = 500, default = 100, page = StyleFramework, translation = StyleFramework_NpcDamageFromPlayers,}

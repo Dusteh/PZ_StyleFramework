@@ -7,6 +7,8 @@
 -- Abilities (with the dev kit's Dev: Spark, SF_DevKit.lua): slotting, the slot's use, its costs (endurance and the
 -- dev charge) and cooldown, the projectile aim with the aim held (the mouse cursor) and not (straight ahead), the
 -- character window's Abilities tab, and NPCs within 10 tiles as effect targets (their NPC id there and back).
+-- Cursor targeting (SF.characterUnderCursor): the mouse reading pointed at the feet, then the chest, of the nearest
+-- zombie or NPC within 10 tiles (from its screen position, ISCoordConversion.ToScreen at the zoom) finds it.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local Match = require "StyleFramework/SF_Match"
@@ -200,6 +202,47 @@ function SFTest.run()
     end
     if npcs == 0 then
         lines[#lines + 1] = "skip NPC effect targets: no NPC within 10 tiles"
+    end
+
+    -- NPC Damage from Players: the sandbox option as a multiplier, for real players only.
+    local percent = tonumber(SandboxVars and SandboxVars.StyleFramework
+        and SandboxVars.StyleFramework.NpcDamageFromPlayers) or 100
+    check(math.abs(SF.npcDamageScale(player) - percent / 100) < 1e-9 and SF.npcDamageScale(nil) == 1,
+        "NPC Damage from Players is " .. percent .. "%: players' hits on NPCs x" .. SF.npcDamageScale(player))
+
+    -- Cursor targeting: the nearest zombie or NPC, with the mouse reading set to its feet and its chest.
+    local nearest, nearestD = nil, 10
+    local function consider(o)
+        if o and o ~= player and not o:isDead() and math.floor(o:getZ()) == math.floor(player:getZ()) then
+            local d = o:DistTo(player)
+            if d < nearestD then nearest, nearestD = o, d end
+        end
+    end
+    local zombies = getCell():getZombieList()
+    for i = 0, zombies:size() - 1 do consider(zombies:get(i)) end
+    if SF.forEachNpc then SF.forEachNpc(function(npc) consider(npc) end) end
+    if not nearest then
+        lines[#lines + 1] = "skip cursor targeting: no zombie or NPC within 10 tiles"
+    else
+        local zoom = getCore():getZoom(0)
+        local mx, my = getMouseXScaled, getMouseYScaled
+        local function pointAt(height)
+            local sx, sy = ISCoordConversion.ToScreen(nearest:getX(), nearest:getY(), nearest:getZ() + height)
+            getMouseXScaled = function() return sx / zoom end
+            getMouseYScaled = function() return sy / zoom end
+            local found = SF.characterUnderCursor(player)
+            local wx, wy = ISCoordConversion.ToWorld(sx / zoom, sy / zoom, nearest:getZ() + height)
+            return found, wx, wy
+        end
+        local okFeet, feet, fx, fy = pcall(pointAt, 0)
+        local okChest, chest, cx, cy = pcall(pointAt, 0.35)
+        getMouseXScaled, getMouseYScaled = mx, my
+        local what = (SF.npcKind(nearest) or "zombie") .. string.format(" at %.1f, %.1f (zoom %.2f)", nearest:getX(),
+            nearest:getY(), zoom)
+        check(okFeet and feet == nearest, "the cursor on the feet of the " .. what .. " finds it (reads back "
+            .. string.format("%.1f, %.1f", tonumber(fx) or -1, tonumber(fy) or -1) .. ")")
+        check(okChest and chest == nearest, "the cursor on the chest of the " .. what .. " finds it (reads back "
+            .. string.format("%.1f, %.1f", tonumber(cx) or -1, tonumber(cy) or -1) .. ")")
     end
 
     lines[#lines + 1] = string.format("%d checks, %d failed", checks, fails)

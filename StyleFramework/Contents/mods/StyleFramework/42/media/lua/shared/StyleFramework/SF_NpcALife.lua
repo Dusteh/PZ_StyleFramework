@@ -20,7 +20,11 @@
 --                     (ProjectALife.Health.injuriesOf; the worst open, bleeding one bandaged as its own kits do,
 --                     Wounds' injury.b, then applyInjuries and persistInjuries as its splinting does), its bleed-out
 --                     ended when nothing bleeds, and its health raised through ShellSimulation.setHealth, which syncs
---                     it A-Life's way. Read from A-Life 42.20 on 2026-11-26; untested in game.
+--                     it A-Life's way. Read from A-Life 42.20 on 2026-11-26; Mend tested in game 2026-11-27.
+--   Damage            (SF.damageNpc) A-Life weighs every hit as a share of its full health (AIFence's weighBlow:
+--                     before - maximum * hitShare); a spell's share goes the same way, through
+--                     ShellSimulation.setHealth, and is recorded as a wound (Health.onEngineHit: its injuries, blood,
+--                     barks, and what the NPC does about being hit). Killed (Kill) at none left. Server Lua.
 --   Reactions         it runs its NPCs' animations itself (ProjectALife.Animations, synced to clients), so each
 --                     reaction is one of its presets (sf_<id>), and while one plays its hit reactions (the preset
 --                     reactions, HurtAnim.react) are left out, so a stagger doesn't cut it off.
@@ -126,6 +130,28 @@ SF.registerNpcKind("alife", {
             return "not_needed"
         end
         return { closed = worst and tostring(worst.k) or "" }
+    end,
+    damage = function(npc, attacker, share)
+        local A = ProjectALife
+        local Sim, Health = A and A.ShellSimulation, A and A.Health
+        if type(Sim) ~= "table" or type(Sim.setHealth) ~= "function" then
+            return nil
+        end
+        local full = tonumber(Sim.maximumFor(npc)) or 0
+        local before = tonumber(Sim.trueHealth(npc)) or 0
+        if full <= 0 or before <= 0 then
+            return nil
+        end
+        local to = before - full * share
+        if to <= 0 then
+            npc:Kill(attacker)
+            return { dead = true }
+        end
+        Sim.setHealth(npc, to)
+        if type(Health) == "table" and type(Health.onEngineHit) == "function" then
+            pcall(Health.onEngineHit, npc, attacker, "Torso_Upper", nil, to, false, nil, false)
+        end
+        return {}
     end,
     fighting = function(npc)
         local phase = npc:getVariableString("ALifeCombatPhase")

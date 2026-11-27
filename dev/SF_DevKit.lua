@@ -12,6 +12,9 @@
 --   SFDevKit.spark()             the dev ability, Dev: Spark (Abilities tab, "Dev kit" group): a projectile that
 --                                says where it landed, costing 1% endurance and 1 dev charge (5, refilled here),
 --                                2 s cooldown. Put it in a slot and press the slot's key, with the aim held and not.
+--   SFDevKit.aimWatch(seconds)   for that long (default 15), each half second while you hold the aim: where a
+--                                projectile would go (SF.abilityAimPoint), and how many degrees its way is off the
+--                                game's own aim (getAimVector). A few degrees at most when it matches the reticle.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 
@@ -227,4 +230,33 @@ function SFDevKit.spark(slot)
         local key = SF.abilitySlotKeyName and SF.abilitySlotKeyName(slot or 1) or ""
         say("Dev: Spark in slot " .. (slot or 1) .. (key ~= "" and (" [" .. key .. "]") or "") .. ", charge " .. SFDevKit.charge)
     end
+end
+
+-- Watches the aim: projectile point against the game's aim vector, twice a second.
+function SFDevKit.aimWatch(seconds)
+    local p = getSpecificPlayer(0)
+    local untilMs = getTimestampMs() + (tonumber(seconds) or 15) * 1000
+    local nextMs = 0
+    local function tick()
+        local now = getTimestampMs()
+        if now > untilMs then
+            Events.OnTick.Remove(tick)
+            return say("aimWatch done")
+        end
+        if now < nextMs or not p:isAiming() then return end
+        nextMs = now + 500
+        local at = SF.abilityAimPoint(p, 12)
+        local ox, oy = p:getX(), p:getY()
+        if p.getAimOriginPosX then ox, oy = p:getAimOriginPosX(), p:getAimOriginPosY() end
+        local dx, dy = at.x - ox, at.y - oy
+        local v = p:getAimVector(Vector2.new())
+        local mine = math.atan2(dy, dx)
+        local game = math.atan2(v:getY(), v:getX())
+        local off = math.abs(math.deg((mine - game + math.pi) % (2 * math.pi) - math.pi))
+        say(string.format("aim point %.2f, %.2f (%.1f tiles, height %.2f)%s: %.1f degrees off the game's aim",
+            at.x, at.y, math.sqrt(dx * dx + dy * dy), SF.aimHeight(p),
+            at.target and (" on " .. tostring(SF.npcKind and SF.npcKind(at.target) or "a character")) or "", off))
+    end
+    Events.OnTick.Add(tick)
+    say("aimWatch: hold the aim and move the cursor")
 end

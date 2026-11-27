@@ -2655,6 +2655,79 @@ do
     local fullOk, fullWhy = SF.healNpc(bandit, 0.25)
     check(not fullOk and fullWhy == "not_needed", "npcs: a bandit at full health needs nothing")
     check(select(2, SF.healNpc(knox, 0.25)) == "no_heal", "npcs: a kind without a heal heals like a player")
+    -- Damaging: a bandit by a share of its full health, every client lowering it, killed at none left.
+    bandit.health = 2
+    function bandit:Kill(by) self.dead, self.killedBy = true, by end
+    local hitOk, hitResult = SF.damageNpc(bandit, player, 0.25)
+    check(hitOk and math.abs(bandit.health - 1.5) < 1e-9 and hitResult.h == 1.5 and bandit.attackedBy == player,
+        "npcs: a bandit loses a share of its full health, and knows who hit it")
+    bandit.health = 2
+    SF.showNpcDamage(bandit, hitResult)
+    check(math.abs(bandit.health - 1.5) < 1e-9, "npcs: ... every client lowers it")
+    bandit.health = 0.3
+    SF.damageNpc(bandit, player, 0.25)
+    check(bandit.dead and bandit.killedBy == player, "npcs: ... and none left kills it, the attacker's kill")
+    bandit.dead, bandit.killedBy = nil, nil
+    -- NPC Damage from Players scales a real player's share (and only theirs).
+    SandboxVars = SandboxVars or {}
+    local pageWas = SandboxVars.StyleFramework
+    SandboxVars.StyleFramework = { NpcDamageFromPlayers = 50 }
+    check(SF.npcDamageScale(player) == 0.5 and SF.npcDamageScale(bandit) == 1 and SF.npcDamageScale(nil) == 1,
+        "npcs: NPC Damage from Players scales real players' damage only")
+    bandit.health = 2
+    SF.damageNpc(bandit, player, 0.25)
+    check(math.abs(bandit.health - 1.75) < 1e-9, "npcs: ... at 50% a quarter share takes an eighth")
+    SandboxVars.StyleFramework = { NpcDamageFromPlayers = 0 }
+    bandit.health = 2
+    SF.damageNpc(bandit, player, 0.25)
+    check(bandit.health == 2, "npcs: ... and at 0 players leave NPCs unhurt")
+    SandboxVars.StyleFramework = pageWas
+    -- A kind without a damage hook is hurt through its body damage, as a player is.
+    local general = 100
+    function knox:getBodyDamage()
+        return { ReduceGeneralHealth = function(_, v) general = general - v end,
+            getOverallBodyHealth = function() return general end }
+    end
+    function knox:Kill(by) self.dead = by end
+    local bodyOk = SF.damageNpc(knox, player, 0.2)
+    check(bodyOk and math.abs(general - 80) < 1e-9 and not knox.dead, "npcs: a body-damage NPC loses 20 general health")
+    general = 10
+    SF.damageNpc(knox, player, 0.2)
+    check(knox.dead == player, "npcs: ... and dies at none left")
+    knox.dead, knox.getBodyDamage = nil, nil
+    check(select(2, SF.damageNpc(zombie, player, 0.2)) == "not_npc", "npcs: a plain zombie isn't an NPC to damage")
+    -- The character under the cursor: found by its feet at any height the cursor is read at, not just the floor.
+    local cursorWas, mxWas, myWas, atWas = ISCoordConversion, getMouseXScaled, getMouseYScaled, SF.characterAt
+    getMouseXScaled, getMouseYScaled = function() return 0 end, function() return 0 end
+    ISCoordConversion = { ToWorld = function(_, _, z) return 20 - z * 5, 20 - z * 5 end } -- higher: further up-screen
+    local chest = Body({ isZombie = true })
+    function chest:getX() return 18.5 end
+    function chest:getY() return 18.5 end
+    SF.characterAt = function(x, y, z, radius, wants)
+        local d = math.sqrt((x - 18.5) ^ 2 + (y - 18.5) ^ 2)
+        if d <= radius and wants(chest) then return chest end
+    end
+    local playerZ = player.getZ
+    function player:getZ() return 0 end
+    check(SF.characterUnderCursor(player) == chest, "npcs: a character whose chest is under the cursor is found")
+    check(SF.characterUnderCursor(player, function() return false end) == nil, "npcs: ... unless wants says no")
+    -- With nobody under it, the aim point is the cursor read at the aim height (the reticle's ground circle).
+    local readAt
+    ISCoordConversion.ToWorld = function(_, _, z) readAt = z return 3, 4 end
+    local aimingWas, joyWas, originWas = player.isAiming, player.getJoypadBind, player.getAimOriginPosZ
+    function player:isAiming() return true end
+    function player:getJoypadBind() return -1 end
+    function player:getAimOriginPosZ() return 0.45 end
+    local SFA = require "StyleFramework/SF_Abilities"
+    local aimUnder = SFA.characterUnderCursor
+    SFA.characterUnderCursor = function() return nil end
+    local at = SFA.abilityAimPoint(player, 10)
+    check(at.aimed and at.x == 3 and at.y == 4 and readAt == 0.45, "abilities: the cursor is read at the aim height ("
+        .. tostring(readAt) .. ")")
+    SFA.characterUnderCursor = aimUnder
+    player.isAiming, player.getJoypadBind, player.getAimOriginPosZ = aimingWas, joyWas, originWas
+    ISCoordConversion, getMouseXScaled, getMouseYScaled, SF.characterAt = cursorWas, mxWas, myWas, atWas
+    player.getZ = playerZ
     -- Effects carry an NPC by its stable id.
     local Effects = SF._Effects
     check(Effects.clean({ effect = "sft:burn", kind = "npc", target = -1, npc = "abc", x = 1, y = 1, z = 0, data = {} })
@@ -2949,6 +3022,64 @@ do
 
     isClient, isServer, instanceof = wasClient, wasServer, oldInstanceof
     BanditUtils, BanditCompatibility, PlayerDamageModel, BodyDamage, __classmetatables = nil, nil, nil, nil, nil
+end
+
+-- Objects with health (SF_Environment): mending and hurting doors, barricades and windows a little at a time.
+do
+    local was = { instanceof = instanceof, isClient = isClient, isServer = isServer, SafeHouse = SafeHouse }
+    instanceof = function(o, class)
+        return type(o) == "table" and o.class == class or was.instanceof(o, class)
+    end
+    isClient, isServer = function() return false end, function() return false end
+    SafeHouse = { isSafeHouse = function() return nil end }
+    local SFE = require "StyleFramework/SF_Environment"
+    local function Thing(class, health, max)
+        local o = { class = class, health = health, max = max, index = 1, synced = 0 }
+        function o:getObjectIndex() return self.index end
+        function o:getHealth() return self.health end
+        function o:setHealth(h) self.health = h end
+        function o:getMaxHealth() return self.max end
+        function o:isDestroyed() return false end
+        function o:isThumpable() return true end
+        function o:getSquare() return { getX = function() return 0 end, getY = function() return 0 end } end
+        function o:getSprite() return { getName = function() return class end } end
+        function o:getObjectName() return class end
+        function o:sync() self.synced = self.synced + 1 end
+        return o
+    end
+    local door = Thing("IsoDoor", 100, 400)
+    local ok, r = SFE.repairObject(nil, door, 0.25)
+    check(ok and door.health == 200 and r.before == 100 and r.after == 200, "objects: Mend's share repairs a door")
+    door.health = 390
+    SFE.repairObject(nil, door, 0.25)
+    check(door.health == 400, "objects: ... never past its full health")
+    check(select(2, SFE.repairObject(nil, door, 0.25)) == "not_needed", "objects: ... and a whole one needs nothing")
+    local plank = Thing("IsoBarricade", 500, 1000)
+    function door:getBarricadeForCharacter() return plank end
+    SFE.repairObject({}, door, 0.1)
+    check(plank.health == 600 and door.health == 400, "objects: a barricade on the caster's side is mended first")
+    door.getBarricadeForCharacter = nil
+    ok, r = SFE.damageObject(nil, door, 50)
+    check(ok and door.health == 350 and not r.broke, "objects: a bolt takes health off a door")
+    local window = Thing("IsoWindow", 30, nil)
+    function window:isSmashed() return self.smashed == true end
+    function window:smashWindow() self.smashed = true end
+    check(select(2, SFE.repairObject(nil, window, 0.5)) == "no_health", "objects: a window has no full health to mend to")
+    ok, r = SFE.damageObject(nil, window, 50)
+    check(ok and window.smashed and r.broke, "objects: ... and smashes at none left")
+    check(select(2, SFE.damageObject(nil, window, 50)) == "destroyed", "objects: ... after which it can't be hurt")
+    check(select(2, SFE.repairObject(nil, Thing("IsoObject", 0, 0), 0.5)) == "no_health",
+        "objects: a map wall has no health")
+    -- A full restore: a door to its full health, a smashed window its glass back (the game's setSmashed(false)).
+    door.health = 10
+    ok, r = SFE.restoreObject(nil, door)
+    check(ok and door.health == 400 and r.after == 400, "objects: a restore puts a door back to full health")
+    function window:setSmashed(v) self.smashed = v if not v then self.health = 50 end end
+    ok, r = SFE.restoreObject(nil, window)
+    check(ok and not window.smashed and window.health == 50 and r.unsmashed, "objects: ... and a smashed window whole")
+    isClient = function() return true end
+    check(select(2, SFE.repairObject(nil, door, 0.5)) == "client", "objects: only where the world is kept")
+    instanceof, isClient, isServer, SafeHouse = was.instanceof, was.isClient, was.isServer, was.SafeHouse
 end
 
 print = realPrint

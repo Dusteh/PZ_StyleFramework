@@ -371,14 +371,35 @@ function Abilities.serverCooldownReady(caster, ability)
     return true
 end
 
--- abilityAimPoint(character, range): where a local player's projectile goes, as { x, y, z, aimed }. While they
--- hold the aim, the floor under the mouse cursor (a mouse player) or `range` tiles the way they face (a controller:
--- its aim turns the character); otherwise `range` tiles straight ahead. aimed says whether the aim was held.
+-- abilityAimPoint(character, range): where a local player's projectile goes, as { x, y, z, aimed, target }. While
+-- they hold the aim: a mouse player's cursor, on the character whose body is under it if any (target: zombie, NPC
+-- or player; SF.characterUnderCursor, so the cursor on a chest aims at that character, not at the floor behind
+-- it), else the floor point under the aim reticle; a controller's `range` tiles the way they face (its aim turns
+-- the character). Otherwise `range` tiles straight ahead. aimed says whether the aim was held.
+--
+-- The reticle is read the game's way (IsoPlayer's aim vector): the cursor at the character's aim height
+-- (getAimOriginPosZ: their chest), so the point is the floor straight down-screen of the cursor, where the game
+-- draws the reticle's ground circle. Read at the floor instead, the point would be the floor the cursor itself
+-- covers: about a tile further up-screen.
+function SF.aimHeight(character)
+    if character.getAimOriginPosZ then
+        local h = tonumber(character:getAimOriginPosZ())
+        if h then
+            return h
+        end
+    end
+    return character:getZ()
+end
+
 function SF.abilityAimPoint(character, range)
     local z = character:getZ()
     local aiming = character:isAiming() == true
     if aiming and character:getJoypadBind() == -1 then
-        local ok, wx, wy = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), z)
+        local target = SF.characterUnderCursor and SF.characterUnderCursor(character)
+        if target then
+            return { x = target:getX(), y = target:getY(), z = math.floor(z), aimed = true, target = target }
+        end
+        local ok, wx, wy = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), SF.aimHeight(character))
         if ok and wx and wy then
             return { x = wx, y = wy, z = math.floor(z), aimed = true }
         end

@@ -40,7 +40,10 @@
 --   SF.npcKind(character)     the kind's id, or nil (a player, a zombie, anything else)
 --   SF.isNpc(character)       whether any kind claims it
 --   SF.isRealPlayer(character) a player, not an NPC built on a player body
---   SF.hitNpc(npc, attacker, weapon, damage)  deals a weapon hit to an NPC (or a zombie) its own mod's way
+--   SF.hitNpc(npc, attacker, weapon, damage)  deals a weapon hit to an NPC (or a zombie) its own mod's way; an NPC
+--                                            hit by a real player takes SF.npcDamageScale(attacker) of the damage
+--   SF.npcDamageScale(attacker)  the NPC Damage from Players sandbox option (StyleFramework.NpcDamageFromPlayers,
+--                                percent, default 100) as a multiplier when attacker is a real player, else 1
 --
 -- For NPC adapters (SF_NpcMods.lua, or another mod's for an NPC mod it supports):
 --   SF.judgeHit(hit)                       runs the guards on a hit an adapter caught: stopped, share
@@ -148,11 +151,25 @@ function SF.isRealPlayer(character)
     return character ~= nil and instanceof(character, "IsoPlayer") and not SF.isNpc(character)
 end
 
+SF.DEFAULT_NPC_DAMAGE_FROM_PLAYERS = 100
+
+function SF.npcDamageScale(attacker)
+    if not SF.isRealPlayer(attacker) then
+        return 1
+    end
+    local page = SandboxVars and SandboxVars.StyleFramework
+    local percent = tonumber(page and page.NpcDamageFromPlayers) or SF.DEFAULT_NPC_DAMAGE_FROM_PLAYERS
+    return math.max(0, percent) / 100
+end
+
 function SF.hitNpc(npc, attacker, weapon, damage)
     if not npc or not weapon or npc:isDead() then
         return false
     end
     local id = SF.npcKind(npc)
+    if id then
+        damage = (damage or 1) * SF.npcDamageScale(attacker)
+    end
     local kind = id and kinds[id]
     if kind and kind.hit then
         local ok, done = pcall(kind.hit, npc, attacker, weapon, damage)

@@ -518,6 +518,10 @@ SF.runEffect(character, "mymod:fire_hit", target, data) -- from the caster's cli
 spell, called from an effect's `server` part:
 
 ```lua
+-- objects with health, a little at a time (doors, windows, barricades, player-built objects; map walls have none):
+-- SF.edgeObject(square, dx, dy), SF.objectWithHealth(obj, character) (a barricade on their side first),
+-- SF.objectNear(x, y, z, radius), SF.repairObject(character, obj, share), SF.damageObject(character, obj, amount)
+-- (breaks it at none left). See SF_Environment.lua's header.
 SF.strikeEnvironment(character, square, dx, dy, {
     doorsAndWindows = true, walls = false, worldObjects = true, playerBuilt = false, vegetation = true,
     fire = false, -- true: set a fire beyond the edge instead of destroying
@@ -668,6 +672,14 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   the world is kept: `share` of its full health and its worst open wound. A kind gives `heal(npc, share)` (and
   `healShown(npc, result)` on every client, for a mod whose health sync can't carry a heal); one without heals like
   a player, through the game's body damage, which the caller does. `SF.showNpcHeal(npc, result)` runs `healShown`.
+- **Damaging NPCs** (a spell's hit): `SF.damageNpc(npc, attacker, share)` takes `share` of its full health its
+  mod's way (`damage` and `damageShown` hooks), killing it, the attacker's kill, at none left: A-Life through its
+  simulated health, recorded as a wound (`Health.onEngineHit`), as A-Life weighs every hit as a share; Bandits off
+  the body's health on every client; anything else through its body damage (`ReduceGeneralHealth`), as a player.
+  `SF.showNpcDamage(npc, result)` runs `damageShown`.
+- **NPC Damage from Players** (sandbox, `StyleFramework.NpcDamageFromPlayers`, percent, default 100) scales what
+  NPCs take from real players through Style Framework: `SF.damageNpc`'s share and `SF.hitNpc`'s damage
+  (`SF.npcDamageScale(attacker)`; 0 leaves them unhurt). Zombies and NPC-on-NPC hits are untouched.
   - **A-Life**: its own wound list (the worst bleeding injury bandaged, as its kits do), its bleed-out ended, and
     its simulated health raised through `ShellSimulation.setHealth`, which syncs it. Server Lua only.
   - **Bandits**: the body's health, up to the brain's full health. Bandits' health sync only ever lowers it, so
@@ -705,8 +717,12 @@ has the full call in its header.
   inVehicle, projectile, aim, server, show }`. `learn` names a recipe an item teaches (`LearnedRecipes`: the game saves and syncs
   it); `known` is any other test.
 - **Projectiles aim like weapons.** An ability with `projectile = true` follows the aim cursor while the player
-  holds the aim (right mouse; on a controller its aim turns the character, and the shot goes the way they face),
-  and otherwise flies straight ahead, its range. `SF.abilityAimPoint(character, range)` works it out and is passed
+  holds the aim (right mouse; on a controller its aim turns the character, and the shot goes the way they face).
+  With the cursor over a character's body (zombie, NPC or player: `SF.characterUnderCursor` reads the cursor at
+  several heights, so a chest counts, not just the floor at its feet) it aims at that character (`point.target`);
+  otherwise at the floor under the aim reticle, read as the game reads it, at the character's chest height
+  (`SF.aimHeight`: `getAimOriginPosZ`): the reticle's ground circle, not a tile further up-screen;
+  without the aim held it flies straight ahead, its range. `SF.abilityAimPoint(character, range)` works it out and is passed
   to `aim` as its third argument (`{ x, y, z, aimed }`).
 - **Costs are resources.** `cost = { endurance = 0.05, mymod_mana = 10 }`, or a function of the character and heavy
   mode. `SF.registerResource(id, { name, get, spend, serverSpend, format })` adds one; `endurance` is built in. A

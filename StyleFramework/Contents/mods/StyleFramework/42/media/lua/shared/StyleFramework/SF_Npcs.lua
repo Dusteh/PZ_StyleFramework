@@ -50,6 +50,10 @@
 --                  worst open wound. Returns a flat table for healShown (healed), a reason string ("not_needed"),
 --                  or nil when its NPCs heal like players (the game's body damage: the caller's own way)
 --   healShown(npc, result)  on every client, after heal: for a mod whose health doesn't sync a heal by itself
+--   damage(npc, attacker, share)  hurts it its mod's way, where the world is kept: share of its full health (0-1),
+--                  killing it at none left. Returns a flat table for damageShown, or nil when its NPCs are hurt
+--                  like players (the game's body damage: the default)
+--   damageShown(npc, result)  on every client, after damage
 --
 -- Healing and finding (for abilities that touch NPCs, SF_Abilities.lua):
 --   SF.characterAt(x, y, z, radius, wants)  the living character (NPC, player or zombie) nearest a point, within
@@ -57,6 +61,13 @@
 --   SF.healNpc(npc, share)           its kind's heal: ok, result. ok is false with "not_needed" or "no_heal" (its
 --                                    kind heals like a player: use its body damage)
 --   SF.showNpcHeal(npc, result)      its kind's healShown, on a client
+--   SF.damageNpc(npc, attacker, share)  hurts an NPC by share of its full health, its kind's way, else through its
+--                                    body damage (as a player's): ok, result (flat, for showNpcDamage). A real
+--                                    player's share is scaled by SF.npcDamageScale (NPC Damage from Players)
+--   SF.showNpcDamage(npc, result)    its kind's damageShown, on a client
+--   SF.characterUnderCursor(character, wants)  for a local mouse player: the living character whose body is under
+--                                    the mouse cursor (its feet, or any part of it up to head height), nearest
+--                                    first; wants(character), when given, must say yes
 local SF = require "StyleFramework/SF_Combat"
 local Combat = SF._Combat
 
@@ -611,6 +622,83 @@ function SF.showNpcHeal(npc, result)
     if kind then
         call(kind, "healShown", npc, result or {})
     end
+end
+
+-- The default: an NPC with the game's body damage (survivors, player bodies) is hurt like a player.
+local function bodyDamage(npc, attacker, share)
+    local damage = npc.getBodyDamage and npc:getBodyDamage()
+    if not damage then
+        return nil
+    end
+    damage:ReduceGeneralHealth(share * 100)
+    if attacker then
+        pcall(npc.setAttackedBy, npc, attacker)
+    end
+    if damage:getOverallBodyHealth() <= 0 and not npc:isDead() then
+        npc:Kill(attacker)
+    end
+    return {}
+end
+
+function SF.damageNpc(npc, attacker, share)
+    if not npc or npc:isDead() then
+        return false, "dead"
+    end
+    share = math.max(0, math.min((tonumber(share) or 0) * SF.npcDamageScale(attacker), 1))
+    local kindId = SF.npcKind(npc)
+    local kind = kindId and Combat.kinds[kindId]
+    if not kind then
+        return false, "not_npc"
+    end
+    local ok, result = call(kind, "damage", npc, attacker, share)
+    if ok and type(result) == "table" then
+        print("[StyleFramework] npc_damaged mod=" .. kindId .. " share=" .. string.format("%.2f", share))
+        return true, result
+    end
+    local okBody, body = pcall(bodyDamage, npc, attacker, share)
+    if okBody and body then
+        print("[StyleFramework] npc_damaged mod=" .. kindId .. " share=" .. string.format("%.2f", share) .. " via=body")
+        return true, body
+    end
+    return false, okBody and "no_damage" or "failed"
+end
+
+function SF.showNpcDamage(npc, result)
+    local kindId = npc and SF.npcKind(npc)
+    local kind = kindId and Combat.kinds[kindId]
+    if kind then
+        call(kind, "damageShown", npc, result or {})
+    end
+end
+
+-- A character's body stands up from its feet: the mouse over its chest is over a floor point up-screen of its feet.
+-- So the cursor is read at several heights above the floor (ToWorld takes a height), and a character whose feet are
+-- near the point at any of them is under the cursor. Heights in floors (a character is about 0.6 of one tall).
+SF.CURSOR_HEIGHTS = { 0, 0.15, 0.3, 0.45, 0.6 }
+SF.CURSOR_REACH = 0.55 -- tiles from that point to a character's feet
+
+function SF.characterUnderCursor(character, wants)
+    if not character or not ISCoordConversion or not getMouseXScaled then
+        return nil
+    end
+    local z = character:getZ()
+    local mx, my = getMouseXScaled(), getMouseYScaled()
+    local best, bestD = nil, nil
+    for _, height in ipairs(SF.CURSOR_HEIGHTS) do
+        local ok, wx, wy = pcall(ISCoordConversion.ToWorld, mx, my, z + height)
+        if ok and wx and wy then
+            local found = SF.characterAt(wx, wy, z, SF.CURSOR_REACH, function(o)
+                return o ~= character and (not wants or wants(o))
+            end)
+            if found then
+                local d = (found:getX() - wx) ^ 2 + (found:getY() - wy) ^ 2
+                if not bestD or d < bestD then
+                    best, bestD = found, d
+                end
+            end
+        end
+    end
+    return best
 end
 
 return SF

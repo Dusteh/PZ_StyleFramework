@@ -1,5 +1,7 @@
 {
     "Sandbox_StyleFramework": "Style Framework",
     "Sandbox_StyleFramework_MaxChainLength": "Moves per Chain",
-    "Sandbox_StyleFramework_MaxChainLength_tooltip": "The most moves a player's attack chain can have (at least 2). Players add and remove swings in the chain editor up to it. Lowering it keeps longer chains, but they only swing their first moves until shortened."
+    "Sandbox_StyleFramework_MaxChainLength_tooltip": "The most moves a player's attack chain can have (at least 2). Players add and remove swings in the chain editor up to it. Lowering it keeps longer chains, but they only swing their first moves until shortened.",
+    "Sandbox_StyleFramework_NpcDamageFromPlayers": "NPC Damage from Players (%)",
+    "Sandbox_StyleFramework_NpcDamageFromPlayers_tooltip": "Scales the damage NPCs (A-Life, Bandits, Echoes of Humanity, Knoxbound, and any mod's NPCs registered with Style Framework) take from players' actions through Style Framework: style hits and abilities such as Awakened's spells. 100 is unchanged, 50 is half, 200 is double, 0 leaves NPCs unhurt by them."
 }
