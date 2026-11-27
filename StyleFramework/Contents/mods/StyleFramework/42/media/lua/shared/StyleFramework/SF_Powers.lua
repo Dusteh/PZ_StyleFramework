@@ -22,6 +22,9 @@
 --                                    second (default SF.PUSH_SPEED), by time, stopping at anything in the way
 --   SF.knockDown(target, attacker)   knocks it off its feet: its NPC kind's knockDown, else a zombie body's
 --                                    knockDown, a survivor or player body's fall (the game's BumpFall)
+--   SF.disarm(target, by)            takes what it holds in its main hand out of its hands (and its inventory)
+--                                    and returns that item (nil: nothing held, or its mod refused). Then, on every
+--                                    client, SF.showDisarm(target, by, item) for a mod that keeps its own copy
 --
 -- Statuses, timed (where the world is kept):
 --   SF.applyStatus(target, name, ms, source)  ok, or false and why ("mindless", "unknown", "refused")
@@ -36,6 +39,8 @@
 --   knockDown(npc, attacker)          true when it knocked it down its own way
 --   status(npc, name, on, ms, source) true when it applied (on) or ended (not on) a status its own way; a kind
 --                                     without it gets the defaults above (none for calm and fleeing)
+--   disarm(npc, by)                   the item it took from the NPC its own way, false to refuse, nil for the default
+--   disarmShown(npc, by, fullType)    on every client after a disarm (fullType: what was taken)
 --
 -- Prepared for multiplayer but untested.
 local SF = require "StyleFramework/SF_Npcs"
@@ -220,6 +225,38 @@ function SF.knockDown(target, attacker)
     target:setVariable("BumpFall", true)
     target:setVariable("BumpFallType", "pushedFront")
     return true
+end
+
+function SF.disarm(target, by)
+    if not target or target:isDead() then
+        return nil
+    end
+    local ok, item = Npcs.callKind(target, "disarm", target, by)
+    if ok and item == false then
+        return nil
+    end
+    if not (ok and item) then
+        item = target:getPrimaryHandItem()
+        if not item then
+            return nil
+        end
+        if target:getSecondaryHandItem() == item then
+            target:setSecondaryHandItem(nil)
+        end
+        target:setPrimaryHandItem(nil)
+    end
+    local inventory = target.getInventory and target:getInventory()
+    if inventory and inventory:contains(item) then
+        inventory:Remove(item)
+    end
+    log("disarmed", { item = item:getFullType(), npc = SF.npcKind(target) or "-" })
+    return item
+end
+
+function SF.showDisarm(target, by, fullType)
+    if target then
+        Npcs.callKind(target, "disarmShown", target, by, fullType)
+    end
 end
 
 -- Statuses -----------------------------------------------------------------------------------------------------------

@@ -3197,6 +3197,30 @@ do
     P.statusTick()
     check(not zed.useless and not survivor.banned and kindCalls[#kindCalls] == "calm:false"
         and not SFP.hasStatus(zed, "frozen"), "powers: statuses end on time, put back")
+    -- Disarming: the default takes the main hand's item out of the hands and the inventory.
+    local blade = { getFullType = function() return "Base.Katana" end }
+    local held = { blade }
+    function zed:getPrimaryHandItem() return self.primary end
+    function zed:setPrimaryHandItem(v) self.primary = v end
+    function zed:getSecondaryHandItem() return self.secondary end
+    function zed:setSecondaryHandItem(v) self.secondary = v end
+    function zed:getInventory()
+        return { contains = function(_, i) return held[1] == i end, Remove = function(_, i) held[1] = nil end }
+    end
+    zed.primary, zed.secondary, zed.dead = blade, blade, false
+    check(SFP.disarm(zed) == blade and zed.primary == nil and zed.secondary == nil and held[1] == nil,
+        "powers: disarm takes the held item out of both hands and the inventory")
+    check(SFP.disarm(zed) == nil, "powers: nothing held, nothing taken")
+    if SFP._Npcs.banditForget then
+        local brain = { weapons = { melee = "Base.Katana", primary = { name = "Base.Pistol", bulletsLeft = 5, magCount = 2,
+            ammoCount = 1 }, secondary = { name = "Base.Shotgun", bulletsLeft = 2, magCount = 0, ammoCount = 0 } } }
+        local bandit = { getModData = function() return { brain = brain } end }
+        SFP._Npcs.banditForget(bandit, "Base.Katana")
+        SFP._Npcs.banditForget(bandit, "Base.Pistol")
+        check(brain.weapons.melee == "Base.BareHands" and brain.weapons.primary.bulletsLeft == 0
+            and brain.weapons.primary.magCount == 0 and brain.weapons.secondary.bulletsLeft == 2,
+            "powers: a disarmed bandit's brain forgets the weapon taken (melee to bare hands, a gun runs dry)")
+    end
     instanceof, getCell, getTimestampMs, isClient, isServer = was.instanceof, was.getCell, was.getTimestampMs,
         was.isClient, was.isServer
 end

@@ -682,7 +682,7 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   mindless: zombies, whose minds are gone, never answer a power of the mind), `SF.clearLine`, `SF.push` (a timed
   slide that stops at walls), `SF.knockDown`, and timed statuses `SF.applyStatus(target, name, ms, source)`:
   `frozen` (a zombie body is the game's "useless" zombie, a survivor or player body is held in place and kept from
-  attacking), `calm` and `fleeing` (powers of the mind, an NPC's own mod's way). NPC kinds add `knockDown` and
+  attacking), `calm` and `fleeing` (powers of the mind, an NPC's own mod's way), and `SF.disarm` (what it holds, taken from its hands; Bandits' brain forgets it too). NPC kinds add `knockDown`, `disarm` and
   `status` hooks to do these their own way. In game: `SFTest.powers()`.
 - **NPC Damage from Players** (sandbox, `StyleFramework.NpcDamageFromPlayers`, percent, default 100) scales what
   NPCs take from real players through Style Framework: `SF.damageNpc`'s share and `SF.hitNpc`'s damage

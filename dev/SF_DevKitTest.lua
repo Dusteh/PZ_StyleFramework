@@ -12,7 +12,7 @@
 --
 --   SFTest.powers()  Powers (SF_Powers.lua), over about 3 s, standing in the open: two docile zombies spawned 2
 --                    tiles east and west; the area around you holds both (a cone east only the east one, a power of
---                    the mind neither); a push moves the east one at least a tile; the west one frozen is useless
+--                    the mind neither); a disarm takes a knife from the west one's hand; a push moves the east one at least a tile; the west one frozen is useless
 --                    and thaws on time; a knockdown floors the east one; then any NPC within 8 tiles: frozen and
 --                    thawed, its mod's way or the default. Results added to the same log.
 local SF = require "StyleFramework/SF_Attacks"
@@ -295,6 +295,9 @@ function SFTest.powers()
     check(has(cone, east) and not has(cone, west), "a cone east holds only the east zombie")
     check(not has(SFP.charactersInArea(x, y, z, 3, { except = p, mindful = true }), east),
         "a power of the mind skips zombies")
+    local knife = instanceItem("Base.KitchenKnife")
+    west:setPrimaryHandItem(knife)
+    check(SFP.disarm(west, p) == knife and west:getPrimaryHandItem() == nil, "a disarm takes the west zombie's knife")
     local startX = east:getX()
     SFP.push(east, x, y, 2)
     check(SFP.applyStatus(west, "frozen", 1500) and west:isUseless(), "a frozen zombie is useless")

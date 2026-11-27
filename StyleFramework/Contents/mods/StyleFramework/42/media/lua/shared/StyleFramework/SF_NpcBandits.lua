@@ -24,6 +24,9 @@
 --                     the world is kept. Its wounds are only its own bandage animation's look, so a heal is health.
 --                     Damage (SF.damageNpc) is the same the other way: a share of the brain's full health off the
 --                     body's, set on every client too (damageShown), killed (Kill) at none left.
+--   Disarming         (SF.disarm) the weapon is taken from the hands, and the brain forgets it so Bandits doesn't
+--                     make another: a melee weapon becomes bare hands, a gun's slot is emptied of ammo (so Bandits'
+--                     best weapon falls through to melee), on every client too (disarmShown).
 --   Reactions         the default (BumpType). A bandit's own next swing waits in Smack.onStart, which Bandits calls
 --                     again each update until it returns true, until the reaction is over.
 local SF = require "StyleFramework/SF_Npcs"
@@ -105,6 +108,24 @@ local function fighting(zombie)
     return false
 end
 
+-- The brain forgets a weapon taken from a bandit (SF.disarm): melee becomes bare hands, a gun's slot runs dry.
+function Npcs.banditForget(npc, fullType)
+    local brain = npc:getModData().brain
+    local weapons = type(brain) == "table" and brain.weapons or nil
+    if type(weapons) ~= "table" then
+        return
+    end
+    if weapons.melee == fullType then
+        weapons.melee = "Base.BareHands"
+    end
+    for _, slot in ipairs({ "primary", "secondary" }) do
+        local gun = weapons[slot]
+        if type(gun) == "table" and gun.name == fullType then
+            gun.bulletsLeft, gun.magCount, gun.ammoCount = 0, 0, 0
+        end
+    end
+end
+
 SF.registerNpcKind("bandits", {
     is = function(character)
         return bandits() and instanceof(character, "IsoZombie") and character:getModData().brain ~= nil
@@ -156,6 +177,21 @@ SF.registerNpcKind("bandits", {
         local to = tonumber(result.h)
         if to and to > 0 and not npc:isDead() and npc:getHealth() > to then
             npc:setHealth(to)
+        end
+    end,
+    disarm = function(npc)
+        local item = npc:getPrimaryHandItem()
+        if not item then
+            return nil
+        end
+        Npcs.banditForget(npc, item:getFullType())
+        npc:setPrimaryHandItem(nil)
+        npc:setVariable("BanditPrimary", "Base.BareHands")
+        return item
+    end,
+    disarmShown = function(npc, by, fullType)
+        if fullType then
+            Npcs.banditForget(npc, fullType)
         end
     end,
     hit = function(npc, attacker, weapon, damage)
