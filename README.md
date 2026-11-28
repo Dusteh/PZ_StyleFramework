@@ -659,7 +659,9 @@ The pick is on the Styles page: the Guard section's ability button opens a block
 default) leaps away: `A` left, `D` right, `S` or nothing back (`SF.dodgeDir`). Three of our own clips
 (`common/media/anims_X/SF/SF_Dodge*.x`, authored by `tools/anim`, moved here from the discontinued Photon Sword Forms)
 play through AnimSet nodes keyed on `SFDodge` (the direction) and `SFDodging`; the clip's root motion carries the
-player and its end events put the variables back. The game registers a clip under the `AnimationSet` name inside
+player and its end events put the variables back. The nodes sit in `player/aim`, `player/aim-strafe` and
+`player/strafe` (as Photon Sword's guard nodes do): while the aim is held, holding `A`/`D`/`S` dodges in that
+direction instead of the walk node winning; walking resumes when the clip ends. The game registers a clip under the `AnimationSet` name inside
 the .x, so a clip file's inside must keep matching its file name and the node's `m_AnimName` (the offline suite
 checks it); a mismatch sets the variables but plays nothing. `SF.dodge(character, dir)` starts it (alive, aiming, off a 1 s
 cooldown, not already dodging) and tells every client (the `sf:dodge` effect); a tick clears the variables once the
@@ -974,7 +976,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (710 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (716 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   the Styles page's pickers (school, ability, block), the dodge and techniques,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,

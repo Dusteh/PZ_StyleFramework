@@ -2486,11 +2486,16 @@ do
         names[internal] = true
     end
     pipe:close()
+    -- The nodes sit in every folder the aim can be in while moving, or the walk node wins there and only a
+    -- standing dodge plays.
     for _, dir in ipairs({ "left", "right", "back" }) do
-        local file = io.open(root .. "42/media/AnimSets/player/aim/SF_dodge_" .. dir .. ".xml", "r")
-        local anim = file and file:read("*a"):match("<m_AnimName>([^<]+)</m_AnimName>")
-        if file then file:close() end
-        check(anim ~= nil and names[anim] == true, "dodge: the " .. dir .. " node's clip resolves by name")
+        for _, folder in ipairs({ "aim", "aim-strafe", "strafe" }) do
+            local file = io.open(root .. "42/media/AnimSets/player/" .. folder .. "/SF_dodge_" .. dir .. ".xml", "r")
+            local anim = file and file:read("*a"):match("<m_AnimName>([^<]+)</m_AnimName>")
+            if file then file:close() end
+            check(anim ~= nil and names[anim] == true,
+                "dodge: the " .. dir .. " node in " .. folder .. " resolves its clip by name")
+        end
     end
 end
 
