@@ -8,9 +8,11 @@
 --                              and not already dodging. Sets the variables, tells every client (the "sf:dodge"
 --                              effect), and returns true; else false.
 --   SF.isDodging(character)    whether a dodge is playing on them now.
---   SF.dodgeDir(character)     the direction from the movement keys held (left/right/front, else back), on the client.
+--   SF.dodgeDir(character)     the direction from the movement keys held (left/right, W/S along the screen's
+--                              up/down, else back), on the client.
 --
--- The direction is relative to the screen's movement keys (A left, D right, W front, S or nothing back). Every client sets the
+-- A and D are the character's left and right; W and S follow the screen's up and down, swapping front/back when the
+-- aim faces the other way, and nothing held leaps back. Every client sets the
 -- variables from the effect and a tick clears them once the clip's length is past, so a client that never plays the
 -- node (the player not aiming there) doesn't keep them set.
 --
@@ -80,16 +82,36 @@ function SF.dodge(character, dir)
     return true
 end
 
--- The direction from the movement keys held (the client's keyboard), else back.
+-- The facing as world vectors, to tell the screen's up from the aim's forward: NW is the screen's up (-1,-1).
+local DIR_VEC = IsoDirections and {
+    [IsoDirections.N] = { 0, -1 }, [IsoDirections.NE] = { 1, -1 }, [IsoDirections.E] = { 1, 0 },
+    [IsoDirections.SE] = { 1, 1 }, [IsoDirections.S] = { 0, 1 }, [IsoDirections.SW] = { -1, 1 },
+    [IsoDirections.W] = { -1, 0 }, [IsoDirections.NW] = { -1, -1 },
+} or nil
+
+-- The direction from the movement keys held (the client's keyboard), else back. W and S mean the screen's up and
+-- down, but the clips leap relative to the facing: when the aim faces away from the key's walk direction, the leap
+-- that goes where the key walks is the other clip, so the two swap.
 function SF.dodgeDir(character)
     if isKeyDown and isKeyDown(Keyboard.KEY_A) then
         return "left"
     elseif isKeyDown and isKeyDown(Keyboard.KEY_D) then
         return "right"
-    elseif isKeyDown and isKeyDown(Keyboard.KEY_W) then
-        return "front"
     end
-    return "back"
+    local w = isKeyDown and isKeyDown(Keyboard.KEY_W)
+    local s = isKeyDown and isKeyDown(Keyboard.KEY_S)
+    if not w and not s then
+        return "back"
+    end
+    local leap = "front"
+    local vec = DIR_VEC and character and character.getDir and DIR_VEC[character:getDir()]
+    if vec and vec[1] + vec[2] > 0 then   -- facing points down-screen: the screen's up is the character's back
+        leap = "back"
+    end
+    if w then
+        return leap
+    end
+    return leap == "front" and "back" or "front"
 end
 
 SF.registerEffect(Dodge.EFFECT, {

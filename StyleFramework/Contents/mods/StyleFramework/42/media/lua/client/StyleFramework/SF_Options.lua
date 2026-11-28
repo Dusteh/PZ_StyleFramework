@@ -33,7 +33,8 @@ if not SFO.openKey then
     SFO.abilitiesKey = options:addKeyBind("abilitiesKey", getText("UI_SF_Options_AbilitiesKey"), Keyboard.KEY_NONE,
         "UI_SF_Options_AbilitiesKey_tooltip")
     -- Dodge (SF_Dodge.lua): a leap while aiming. Z: the game leaves it free while the aim is held; the movement
-    -- keys pick the direction (A left, D right, W front, S or nothing back).
+    -- keys pick the direction (A left, D right, W/S the screen's up/down, swapped when the aim faces the other
+    -- way, nothing held back).
     SFO.dodgeKey = options:addKeyBind("dodgeKey", getText("UI_SF_Options_DodgeKey"), Keyboard.KEY_Z,
         "UI_SF_Options_DodgeKey_tooltip")
 end

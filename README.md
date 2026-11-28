@@ -656,7 +656,9 @@ The pick is on the Styles page: the Guard section's ability button opens a block
 ### Dodge
 
 `require "StyleFramework/SF_Dodge"`. While the aim is held, the **Dodge** key (Options > Mods > Style Framework; Z by
-default) leaps: `A` left, `D` right, `W` front, `S` or nothing back (`SF.dodgeDir`). Four of our own clips
+default) leaps: `A` left, `D` right (the character's own sides); `W`/`S` follow the screen's up/down, swapping
+front/back when the aim faces the other way so the leap goes where the key walks; nothing held leaps back
+(`SF.dodgeDir`). Four of our own clips
 (`common/media/anims_X/SF/SF_Dodge*.x`, authored by `tools/make_dodge.py`; left/right/back moved here from the
 discontinued Photon Sword Forms, front added for the W leap)
 play through AnimSet nodes keyed on `SFDodge` (the direction) and `SFDodging`; the clip's root motion carries the
@@ -977,7 +979,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (722 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (727 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   the Styles page's pickers (school, ability, block), the dodge and techniques,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,

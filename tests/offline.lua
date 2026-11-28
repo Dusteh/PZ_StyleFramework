@@ -2416,12 +2416,14 @@ end
 -- cooldown holds, and the tick clears the variables once the clip's length is past.
 do
     local SF = require "StyleFramework/SF_API"
+    IsoDirections = IsoDirections or { N = 0, NE = 1, E = 2, SE = 3, S = 4, SW = 5, W = 6, NW = 7 }
     require "StyleFramework/SF_Dodge"
     local D = SF._Dodge
     local p = Player(0)
     function p:isDead() return false end
     function p:isLocalPlayer() return true end
     function p:isAiming() return self.aiming == true end
+    function p:getDir() return self.dir end
     function p:getX() return 10 end
     function p:getY() return 10 end
     function p:getZ() return 0 end
@@ -2432,7 +2434,7 @@ do
     local held = {}
     local keyWas, kbWas = isKeyDown, Keyboard
     isKeyDown = function(k) return held[k] == true end
-    Keyboard = Keyboard or { KEY_A = 30, KEY_D = 32, KEY_W = 17, KEY_Z = 44 }
+    Keyboard = Keyboard or { KEY_A = 30, KEY_D = 32, KEY_W = 17, KEY_S = 31, KEY_Z = 44 }
     getSpecificPlayer = function() return p end
 
     check(SF.dodge(p, "back") == true, "dodge: a leap while aiming starts")
@@ -2449,6 +2451,23 @@ do
     check(SF.dodgeDir(p) == "front", "dodge: W held dodges front")
     held[Keyboard.KEY_W] = nil
     check(SF.dodgeDir(p) == "back", "dodge: nothing held dodges back")
+    p.dir = IsoDirections.S
+    held[Keyboard.KEY_W] = true
+    check(SF.dodgeDir(p) == "back", "dodge: W swaps to back when the aim faces down-screen")
+    held[Keyboard.KEY_W] = nil
+    held[Keyboard.KEY_S] = true
+    check(SF.dodgeDir(p) == "front", "dodge: S swaps to front when the aim faces down-screen")
+    held[Keyboard.KEY_S] = nil
+    check(SF.dodgeDir(p) == "back", "dodge: nothing held still leaps back")
+    p.dir = IsoDirections.SW
+    held[Keyboard.KEY_W] = true
+    check(SF.dodgeDir(p) == "front", "dodge: a side-on aim keeps W front")
+    held[Keyboard.KEY_W] = nil
+    p.dir = IsoDirections.NW
+    held[Keyboard.KEY_W] = true
+    check(SF.dodgeDir(p) == "front", "dodge: W front when the aim faces up-screen")
+    held[Keyboard.KEY_W] = nil
+    p.dir = nil
 
     -- The effect shows it on another client, and the tick clears both once the length is past.
     local other = Player(1)
