@@ -20,10 +20,13 @@ For each move in MOVES it writes:
     swing the weapon moves to that grip (SF_Grip.lua).
 It also writes the guard pose library (POSES): what the character holds up while the Guard key is down
 (SF.registerGuardPose, in SF_GuardLibrary.lua), each one of the game's own held aim loops named by our own nodes:
-  - media/AnimSets/player/idle/SFGuard<Name>.xml, standing still only: on the move SF_Grip.guardPoseTick clears
-    SFGuardPose (the guard state stays up), because a held pose out-prioritizes the walk node and roots the player.
-It needs SFGuard true and SFGuardPose (the pose's id). m_ConditionPriority 120 puts them above the game's idles
-and walks, and above Photon Sword's held rest (80), while the guard is up and standing.
+  - media/AnimSets/player/idle/SFGuard<Name>.xml standing (SFWalking false), and SFGuard<Name>Walk.xml in each
+    walk-speed folder (movement, strafe, aim-strafe) playing SF_GuardWalk<Name>: the pose baked over the game's
+    walk by tools/make_guard_walk.py (pz_modtools' Blender pipeline), so the guard shows while walking without
+    rooting the player (a standing pose over the walk roots them). Running and sprinting keep the game's run.
+They need SFGuard true and SFGuardPose (the pose's id), plus SFWalking and SFDodging false (standing) or SFWalking
+true, SFDodging and sneaking false (walking). m_ConditionPriority 120 standing, 130 walking, above the game's
+idles and walks and Photon Sword's held rest (80).
 And the rest pose library (REST_POSES): what the character holds standing or walking with a melee weapon, not
 aiming or guarding (SF.registerRestPose, in the same file), the game's own weapon idles, in idle/SFRest<Name>.xml
 only (standing still: walking is driven by the walk clip's own motion, so an idle there would stop the character),
@@ -47,6 +50,9 @@ NODES = os.path.join(MEDIA, "AnimSets", "player", "melee", "library")
 LUA = os.path.join(MEDIA, "lua", "shared", "StyleFramework", "SF_MoveLibrary.lua")
 POSE_LUA = os.path.join(MEDIA, "lua", "shared", "StyleFramework", "SF_GuardLibrary.lua")
 IDLE_DIR = os.path.join(MEDIA, "AnimSets", "player", "idle")
+# Where a walking character looks for its clip: the guard-walk nodes go in each walk-speed state. Running and
+# sprinting keep the game's run (the baked clips are walks).
+GUARD_WALK_FOLDERS = ("movement", "strafe", "aim-strafe")
 
 ONE_HANDED_GROUPS = {"OneHanded", "Knife"}
 
@@ -74,7 +80,7 @@ SNEAK_POSES = [
 ]
 
 POSE_NODE = """<?xml version="1.0" encoding="utf-8"?>
-<!-- Style Framework's {kind} pose "{id}" ({where}): our own node naming one of the game's clips ({clip}). It needs
+<!-- Style Framework's {kind} pose "{id}" ({where}): our own node naming the clip ({clip}). It needs
      {needs}. Written by tools/gen_move_library.py. -->
 <animNode>
 \t<m_Name>SF{Kind}{node}{suffix}</m_Name>
@@ -88,9 +94,22 @@ POSE_NODE = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 POSE_KINDS = {
-    "guard": dict(Kind="Guard", priority=120, needs='SFGuard true and SFGuardPose "{id}"', conditions=(
+    "guard": dict(Kind="Guard", priority=120, needs='SFGuard true, SFGuardPose "{id}", SFWalking false and SFDodging false',
+                  conditions=(
         "\t<m_Conditions><m_Name>SFGuard</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n"
-        "\t<m_Conditions><m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n")),
+        "\t<m_Conditions><m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>SFWalking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
+    # The guard while walking: the pose baked over the game's walk (tools/make_guard_walk.py, Blender pipeline),
+    # so the walk's root and legs move the player while the spine up holds the guard. Above the standing node.
+    "guardwalk": dict(Kind="Guard", priority=130,
+                      needs='SFGuard true, SFGuardPose "{id}", SFWalking true, SFDodging false and sneaking false',
+                      conditions=(
+        "\t<m_Conditions><m_Name>SFGuard</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>SFWalking</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
     "rest": dict(Kind="Rest", priority=100, needs='SFRestPose "{id}" and sneaking false', conditions=(
         "\t<m_Conditions><m_Name>SFRestPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
         "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
@@ -101,8 +120,8 @@ POSE_KINDS = {
 
 
 POSE_LUA_HEADER = """-- Style Framework's pose libraries (SF_Moves.lua): the game's own held aim loops as guard poses, and its weapon
--- idles as rest poses, and its sneaking idles as sneak poses. Each has an AnimSet node in media/AnimSets/player/idle,
--- shown standing still (on the move the pose variable clears so the game's walk plays). Written by tools/gen_move_library.py: change POSES
+-- idles as rest poses, and its sneaking idles as sneak poses. Each has an AnimSet node in media/AnimSets/player/idle;
+-- the guard also has walk nodes (its pose baked over the game's walk) in the walk-speed folders. Written by tools/gen_move_library.py: change POSES
 -- there and re-run, never this file.
 local SF = require "StyleFramework/SF_Moves"
 
@@ -214,6 +233,16 @@ def main():
                                          where="standing", needs=k["needs"].format(id=pose_id),
                                          priority=k["priority"], conditions=k["conditions"].format(id=pose_id),
                                          bones=""))
+            if kind == "guard":
+                kw = POSE_KINDS["guardwalk"]
+                for folder in GUARD_WALK_FOLDERS:
+                    directory = os.path.join(MEDIA, "AnimSets", "player", folder)
+                    os.makedirs(directory, exist_ok=True)
+                    with open(os.path.join(directory, "SFGuard" + name + "Walk.xml"), "w", encoding="utf-8") as f:
+                        f.write(POSE_NODE.format(kind="guardwalk", Kind="Guard", id=pose_id, node=name,
+                                                 suffix="Walk", clip="SF_GuardWalk" + name, where="walking",
+                                                 needs=kw["needs"].format(id=pose_id), priority=kw["priority"],
+                                                 conditions=kw["conditions"].format(id=pose_id), bones=""))
             pose_lines.append(f'SF.register{k["Kind"]}Pose{{ id = "{pose_id}", name = "UI_SF_{k["Kind"]}_{name}", '
                               f'group = "UI_SF_{k["Kind"]}Group_Game", clip = "{clip}", grip = "{grip}" }}\n')
     with open(POSE_LUA, "w", encoding="utf-8") as f:

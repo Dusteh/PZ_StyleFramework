@@ -1127,11 +1127,12 @@ do
         "guarding: SFGuardPose is the pose, and the weapon takes its grip")
     p.moving = true
     SF.guardPoseTick(p)
-    check(p.vars.SFGuardPose == "" and p.vars.SFGuard == true,
-        "walking with the guard up: no pose (the game's walk moves the character), the guard stays up")
+    check(p.vars.SFGuardPose == "sf.guard_spear" and p.vars.SFWalking == true and p.vars.SFGuard == true,
+        "walking with the guard up: the pose stays and SFWalking picks the guard-walk clip")
     p.moving = false
     SF.guardPoseTick(p)
-    check(p.vars.SFGuardPose == "sf.guard_spear", "standing again: the guard pose returns")
+    check(p.vars.SFGuardPose == "sf.guard_spear" and p.vars.SFWalking == false,
+        "standing again: SFWalking false picks the standing pose")
     SF.setGuardPose(p, pipe, "sf.guard_1h")
     clock = clock + 300
     SF.guardPoseTick(p)
@@ -2546,6 +2547,40 @@ do
                 "dodge: the " .. dir .. " node in " .. folder .. " resolves its clip by name")
         end
     end
+end
+
+-- The guard while walking: each standing pose needs its pose baked over the game's walk (a clip of its own, named
+-- inside as the file is), a walk node in each walk-speed folder playing it above the standing node, and a standing
+-- node that yields while walking (a held pose over the walk roots the player).
+do
+    local root = here .. "/StyleFramework/Contents/mods/StyleFramework/"
+    local anims = root .. "common/media/anims_X/SF/"
+    local nodes = root .. "42/media/AnimSets/player/"
+    local pipe = io.popen('find "' .. nodes .. 'idle" -name "SFGuard*.xml" 2>/dev/null')
+    for path in pipe:lines() do
+        local base = path:match("([^/]+)%.xml$")
+        local suffix = base:match("^SFGuard(.+)$")
+        local file = io.open(path, "r")
+        local text = file:read("*a")
+        file:close()
+        local clip = "SF_GuardWalk" .. suffix
+        local c = io.open(anims .. clip .. ".x", "r")
+        local internal = c and c:read("*a"):match("AnimationSet ([%w_]+) {")
+        if c then c:close() end
+        check(internal == clip, "guard walk: " .. clip .. ".x names itself inside")
+        check(text:find("<m_Name>SFWalking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value>", 1, true) ~= nil,
+            "guard walk: the standing " .. base .. " node yields while walking")
+        for _, folder in ipairs({ "movement", "strafe", "aim-strafe" }) do
+            local w = io.open(nodes .. folder .. "/" .. base .. "Walk.xml", "r")
+            local wt = w and w:read("*a")
+            if w then w:close() end
+            check(wt ~= nil and wt:find("<m_AnimName>" .. clip .. "</m_AnimName>", 1, true) ~= nil and
+                wt:find("<m_ConditionPriority>130</m_ConditionPriority>", 1, true) ~= nil and
+                wt:find("<m_Name>SFWalking</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value>", 1, true) ~= nil,
+                "guard walk: " .. base .. " walks in " .. folder .. " on the baked clip")
+        end
+    end
+    pipe:close()
 end
 
 -- Techniques: an ability with moves plays its chain as the swings (getCombo prefers it), a press is one cycle, each

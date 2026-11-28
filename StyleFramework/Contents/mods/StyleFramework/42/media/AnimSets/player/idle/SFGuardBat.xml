@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Style Framework's guard pose "sf.guard_bat" (standing): our own node naming one of the game's clips (Bob_IdleAimBat). It needs
-     SFGuard true and SFGuardPose "sf.guard_bat". Written by tools/gen_move_library.py. -->
+<!-- Style Framework's guard pose "sf.guard_bat" (standing): our own node naming the clip (Bob_IdleAimBat). It needs
+     SFGuard true, SFGuardPose "sf.guard_bat", SFWalking false and SFDodging false. Written by tools/gen_move_library.py. -->
 <animNode>
 	<m_Name>SFGuardBat</m_Name>
 	<m_AnimName>Bob_IdleAimBat</m_AnimName>
@@ -11,4 +11,6 @@
 	<m_BlendOutTime>0.2</m_BlendOutTime>
 	<m_Conditions><m_Name>SFGuard</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>
 	<m_Conditions><m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>sf.guard_bat</m_Value></m_Conditions>
+	<m_Conditions><m_Name>SFWalking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>
+	<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>
 </animNode>

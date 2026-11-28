@@ -575,10 +575,14 @@ block with any melee weapon, Photon Sword's deflect and parry, Awakened's Ward. 
 move library's. Style Framework registers four of the game's own held stances (low guard, ready over the shoulder,
 heavy ready, one-handed ready; `SF_GuardLibrary.lua` and `AnimSets/player/idle`, written by
 `tools/gen_move_library.py`), and styles register their own (Photon Sword's center block, `PSF_Block`). A pose's
-node needs `SFGuard` true and `SFGuardPose` (its id), at `m_ConditionPriority` 120, in the idle state, standing
-still only: a held pose out-prioritizes the walk node and roots the player, so on the move `SF_Grip.guardPoseTick`
-clears `SFGuardPose` and the game's walk plays — the guard itself (`SFGuard`, and what mods do with it: blocks,
-deflects) stays up while walking, running and strafing. Sneaking keeps the game's sneak walk.
+node needs `SFGuard` true and `SFGuardPose` (its id), plus `SFWalking` false and `SFDodging` false, at
+`m_ConditionPriority` 120 in the idle state: a held pose over the walk roots the player, so the standing node
+yields while walking. Each pose also has walk nodes (`SFGuard<Name>Walk.xml`, at 130, `SFWalking` true) in
+`movement`, `strafe` and `aim-strafe`, playing `SF_GuardWalk<Name>` — the pose baked over the game's walk by
+`tools/make_guard_walk.py` through pz_modtools' Blender pipeline (`blender/pzblend.sh`: import the walk, hold the
+pose's upper body over it in Blender, export), so the guard shows while walking and the walk's root and legs still
+move the player. `SF_Grip.guardPoseTick` keeps `SFGuardPose` and sets `SFWalking` (relayed); running and sprinting
+keep the game's run, sneaking the sneak walk.
 The pose is picked **per item** on the Styles page; without a pick, the item's style's `guard` (a pose
 id in its registration). A pose has a grip like a move, and the weapon takes it while the guard is up. The relay
 sends `SFGuardPose` with the guard.
@@ -982,7 +986,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (734 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (758 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   the Styles page's pickers (school, ability, block), the dodge and techniques,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,

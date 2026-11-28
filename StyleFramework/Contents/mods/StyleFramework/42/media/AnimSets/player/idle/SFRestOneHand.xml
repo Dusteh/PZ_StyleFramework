@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Style Framework's rest pose "sf.rest_1h" (standing): our own node naming one of the game's clips (Bob_Idle). It needs
+<!-- Style Framework's rest pose "sf.rest_1h" (standing): our own node naming the clip (Bob_Idle). It needs
      SFRestPose "sf.rest_1h" and sneaking false. Written by tools/gen_move_library.py. -->
 <animNode>
 	<m_Name>SFRestOneHand</m_Name>

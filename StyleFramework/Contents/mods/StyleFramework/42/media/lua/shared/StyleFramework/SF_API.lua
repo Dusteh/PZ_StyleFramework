@@ -108,7 +108,8 @@ SF.trace = SF.trace or false
 SF.SLOTS = { "primary", "secondary", "both" }
 SF.VARIABLES = {
     active = "SFActive", primary = "SFPrimaryStyle", secondary = "SFSecondaryStyle", both = "SFBothStyle",
-    move = "SFMove", heavy = "SFHeavy", guard = "SFGuard", guardPose = "SFGuardPose", restPose = "SFRestPose", sneakPose = "SFSneakPose",
+    move = "SFMove", heavy = "SFHeavy", guard = "SFGuard", guardPose = "SFGuardPose", guardWalking = "SFWalking",
+    restPose = "SFRestPose", sneakPose = "SFSneakPose",
     primaryLayer = "SFPrimaryLayer", secondaryLayer = "SFSecondaryLayer", bothLayer = "SFBothLayer",
 }
 

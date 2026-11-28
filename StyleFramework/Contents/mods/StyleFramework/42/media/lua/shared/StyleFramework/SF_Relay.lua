@@ -5,7 +5,7 @@
 --   a client joining sends "hello", and the server answers with every state it holds.
 --
 -- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy), guard (SFGuard),
--- guardPose (SFGuardPose), restPose (SFRestPose), sneakPose (SFSneakPose), guardAbility (the block ability the
+-- guardPose (SFGuardPose), guardWalking (SFWalking), restPose (SFRestPose), sneakPose (SFSneakPose), guardAbility (the block ability the
 -- guard uses, SF_Block.lua: not a variable, kept for the hits judged on that player), primaryLayer,
 -- secondaryLayer, bothLayer (layer ids, "" for none) }; the server adds the sender's online id. Untested in real
 -- multiplayer so far.
@@ -25,6 +25,7 @@ function Relay.snapshot(character)
         heavy = SF.isHeavyMode and SF.isHeavyMode(character) or false,
         guard = SF.isGuarding and SF.isGuarding(character) or false,
         guardPose = SF.getShownGuardPose and SF.getShownGuardPose(character) or "",
+        guardWalking = SF.getShownGuardWalking and SF.getShownGuardWalking(character) or false,
         restPose = SF.getShownRestPose and SF.getShownRestPose(character) or "",
         sneakPose = SF.getShownSneakPose and SF.getShownSneakPose(character) or "",
         guardAbility = SF.getActiveGuardAbilityId and SF.getActiveGuardAbilityId(character) or "" }
@@ -56,6 +57,7 @@ function Relay.clean(args)
     end
     state.heavy = args.heavy == true
     state.guard = args.guard == true
+    state.guardWalking = args.guardWalking == true
     if args.id ~= nil then
         if type(args.id) ~= "number" then
             return nil
@@ -74,7 +76,7 @@ function Relay.same(a, b)
             return false
         end
     end
-    return a.heavy == b.heavy and a.guard == b.guard
+    return a.heavy == b.heavy and a.guard == b.guard and a.guardWalking == b.guardWalking
 end
 
 -- apply(character, state): sets a remote player's variables from a state.
@@ -89,6 +91,7 @@ function Relay.apply(character, state)
     character:setVariable(SF.VARIABLES.heavy, state.heavy)
     character:setVariable(SF.VARIABLES.guard, state.guard == true)
     character:setVariable(SF.VARIABLES.guardPose, state.guardPose or "")
+    character:setVariable(SF.VARIABLES.guardWalking, state.guardWalking == true)
     character:setVariable(SF.VARIABLES.restPose, state.restPose or "")
     character:setVariable(SF.VARIABLES.sneakPose, state.sneakPose or "")
     for _, slot in ipairs(SF.SLOTS) do

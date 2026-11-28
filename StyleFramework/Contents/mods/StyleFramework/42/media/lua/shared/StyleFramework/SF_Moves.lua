@@ -40,7 +40,8 @@
 --                                           -- game's swings for its kind (SF.DEFAULT_CHAINS, by SF.weaponKind)
 --
 -- Guard poses: what the character holds while the Guard key is down (SF_Guard.lua), picked per item. A pose's
--- AnimSet nodes (in the idle state only: walking keeps the game's walk) need SFGuard true and SFGuardPose (the pose's id).
+-- AnimSet nodes (idle standing, and the pose baked over the walk in the walk-speed folders) need SFGuard true and
+-- SFGuardPose (the pose's id), plus SFWalking picking between them.
 --
 --   SF.registerGuardPose{ id = "mymod.high", name, group, description, clip, grip = "two" }
 --   SF.setGuardPose(character, item, id)    -- the pose for an item (an item, a full type); nil for the default

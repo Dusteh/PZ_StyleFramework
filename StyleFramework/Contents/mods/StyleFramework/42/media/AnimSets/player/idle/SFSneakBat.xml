@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Style Framework's sneak pose "sf.sneak_bat" (standing): our own node naming one of the game's clips (Bob_IdleSneak_Bat). It needs
+<!-- Style Framework's sneak pose "sf.sneak_bat" (standing): our own node naming the clip (Bob_IdleSneak_Bat). It needs
      SFSneakPose "sf.sneak_bat" and sneaking true. Written by tools/gen_move_library.py. -->
 <animNode>
 	<m_Name>SFSneakBat</m_Name>
