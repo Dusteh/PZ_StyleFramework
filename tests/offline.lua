@@ -2371,18 +2371,25 @@ do
     check(zapRow ~= nil, "picker: the known ability is listed")
     ap.list.selected = zapRow
     ap:onSelect(ap.list.items[zapRow].item)
-    check(ap.slotButtons[3].enabled and not ap.slotButtons[1].visible and not ap.slotButtons[2].visible,
-        "picker: only the target slot's button shows")
-    ap:onSlot(ap.slotButtons[3])
-    check(SF.getAbilitySlotId(p, 3) == "sft_zap", "picker: Set puts it in slot 3")
+    check(ap.saveButton.visible and ap.cancelButton.visible and ap.saveButton.enabled and
+        not ap.slotButtons[3].visible and not ap.useButton.visible,
+        "picker: with a known hotkey, Save/Cancel replace the slot row")
+    ap:onCancel()
+    check(SF.getAbilitySlotId(p, 3) == nil and page.view == "main", "picker: Cancel changes nothing, goes back")
+    page:openAbilities(3)
+    ap.list.selected = zapRow
+    ap:onSelect(ap.list.items[zapRow].item)
+    ap:onSave()
+    check(SF.getAbilitySlotId(p, 3) == "sft_zap", "picker: Save puts it in slot 3")
+    check(page.view == "main", "picker: Save goes back to the sections")
     page:refresh(true)
     check(page.mainButtons.hk3.ability.title:find("UI_SFT_Zap", 1, true) ~= nil or
         page.mainButtons.hk3.ability.title:find("sft_zap", 1, true) ~= nil,
         "page: the HK row shows the slotted ability (" .. page.mainButtons.hk3.ability.title .. ")")
-    ap:onBack()
-    check(page.view == "main", "picker: Back returns to the sections")
     local drew, derr = pcall(function()
         page:openAbilities(nil, "UI_SFT_G1")
+        check(page.abilityPicker.slotButtons[1].visible and not page.abilityPicker.saveButton.visible,
+            "picker: with no target hotkey, the slot row shows")
         for _, row in ipairs(page.abilityPicker.list.items) do
             page.abilityPicker.drawRow(page.abilityPicker.list, 0, row, false)
         end

@@ -211,5 +211,8 @@
     "UI_SF_SchoolPick_tooltip": "Choose the school that adds to any focus you hold, across your whole chain. Only while you hold a focus.",
     "UI_SF_Placeholder_tooltip": "Nothing here yet; a later feature will use this.",
     "UI_SF_AbilityPick_tooltip": "Put an ability you know in this slot; the slot's key uses it.",
-    "UI_SF_Back": "Back"
+    "UI_SF_Back": "Back",
+    "UI_SF_Save": "Save",
+    "UI_SF_Cancel": "Cancel",
+    "UI_SF_PickerSave_tooltip": "Put the selected ability in SF HK %1 (or take it out if it's already there), and go back."
 }

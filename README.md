@@ -770,7 +770,9 @@ has the full call in its header.
   with the Abilities key); they put it in a slot in the **Styles tab's ability picker** (the Abilities key once bound,
   "Abilities" on the right-click menu once one is known, or a SF HK row's ability button). The picker lists every known
   ability under its mod's group, with its cost and cooldown, a button per slot and a Use button (for controller
-  players), and scrolls with the mouse wheel. A mod can open it on its own group (`SF.toggleAbilities(character, group)`).
+  players), and scrolls with the mouse wheel. Opened from a SF HK row the target hotkey is known, so **Save / Cancel**
+  replace the slot row (Save puts the selected ability in that slot, or takes it out if already there). A mod can open
+  it on its own group (`SF.toggleAbilities(character, group)`).
 - **The Styles tab is the one page.** `client/StyleFramework/SF_StylePage.lua` shows a section per input — Attack,
   Guard, Sneak, Rest and SF HK 1..3 — each with the ability it fires and the animation chain it plays. Attack's ability
   is the school (on a focus only); its chain is the player's attack chain. Guard, sneak and rest chains are the item's

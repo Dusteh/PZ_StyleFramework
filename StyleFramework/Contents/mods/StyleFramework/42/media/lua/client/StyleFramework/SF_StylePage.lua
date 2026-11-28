@@ -200,6 +200,15 @@ function SFAbilityPicker:createChildren()
         getText("UI_SF_Abilities_Use"), self, SFAbilityPicker.onUse)
     self.useButton:initialise()
     self:addChild(self.useButton)
+    -- When the target hotkey is known (opened from a SF HK row), Save/Cancel replace the slot row.
+    local half = math.floor((self.width - PAD) / 2)
+    self.saveButton = ISButton:new(0, row1, half, BUTTON_HGT, getText("UI_SF_Save"), self, SFAbilityPicker.onSave)
+    self.saveButton:initialise()
+    self:addChild(self.saveButton)
+    self.cancelButton = ISButton:new(half + PAD, row1, half, BUTTON_HGT, getText("UI_SF_Cancel"), self,
+        SFAbilityPicker.onCancel)
+    self.cancelButton:initialise()
+    self:addChild(self.cancelButton)
     self.fullHeight = row1 + BUTTON_HGT + PAD
     self:setHeight(self.fullHeight)
 end
@@ -277,13 +286,21 @@ end
 function SFAbilityPicker:updateButtons()
     local player = self:player()
     local ability = self:selectedAbility()
+    local targeted = self.slot ~= nil
     for slot, b in ipairs(self.slotButtons) do
         local here = player and ability and SF.getAbilitySlotId(player, slot) == ability.id
         b:setTitle(getText(here and "UI_SF_Abilities_ClearSlot" or "UI_SF_Abilities_SetSlot", slot))
         b:setEnable(ability ~= nil)
-        b:setVisible(self.slot == nil or self.slot == slot)
+        b:setVisible(not targeted)
     end
     self.useButton:setEnable(ability ~= nil and player ~= nil and SF.abilityCooldownLeft(player, ability.id) <= 0)
+    self.useButton:setVisible(not targeted)
+    self.saveButton:setVisible(targeted)
+    self.saveButton:setEnable(ability ~= nil)
+    if targeted then
+        self.saveButton:setTooltip(getText("UI_SF_PickerSave_tooltip", self.slot))
+    end
+    self.cancelButton:setVisible(targeted)
 end
 
 function SFAbilityPicker:onSelect(row)
@@ -312,6 +329,24 @@ function SFAbilityPicker:onUse()
     if player and ability then
         SF.useAbilityWithFeedback(player, ability.id)
     end
+end
+
+-- Save puts the selected ability in the known target slot (clearing it if it's already there), then goes back.
+function SFAbilityPicker:onSave()
+    local player, ability = self:player(), self:selectedAbility()
+    if player and ability and self.slot then
+        if SF.getAbilitySlotId(player, self.slot) == ability.id then
+            SF.setAbilitySlot(player, self.slot, nil)
+        else
+            SF.setAbilitySlot(player, self.slot, ability.id)
+        end
+        self.page:refresh(true)
+    end
+    self.page:setView("main")
+end
+
+function SFAbilityPicker:onCancel()
+    self.page:setView("main")
 end
 
 function SFAbilityPicker:onBack()
