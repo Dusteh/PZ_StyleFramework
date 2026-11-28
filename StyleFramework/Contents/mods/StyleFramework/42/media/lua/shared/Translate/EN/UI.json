@@ -218,5 +218,7 @@
     "UI_SF_PickerSave_tooltip": "Put the selected ability in SF HK %1 (or take it out if it's already there), and go back.",
     "UI_SF_BlockPick_tooltip": "Choose what your raised guard does: a block ability you know, or the best fit for what you hold.",
     "UI_SF_Detail_BlockOn": "Your pick for the guard: used while it's up, when it fits what you hold.",
-    "UI_SF_Detail_BlockOff": "No pick: the guard uses the block ability you know that best fits what you hold."
+    "UI_SF_Detail_BlockOff": "No pick: the guard uses the block ability you know that best fits what you hold.",
+    "UI_SF_Options_DodgeKey": "Dodge (while aiming)",
+    "UI_SF_Options_DodgeKey_tooltip": "While the aim is held, a press leaps away: A dodges left, D right, S or nothing back. Z by default; the game leaves it free while aiming."
 }

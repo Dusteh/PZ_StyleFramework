@@ -219,6 +219,21 @@ function SFTest.run()
         md.SFAbilities.slots = savedSlots
     end
 
+    -- Dodge: while aiming, the variables play the clip and a second dodge at once is refused.
+    if SF.dodge then
+        local aimingWas = player:isAiming()
+        local canAim = type(player.setIsAiming) == "function"
+        if canAim then pcall(player.setIsAiming, player, true) end
+        if SF.dodge(player, "back") then
+            check(player:getVariableBoolean("SFDodging") == true and player:getVariableString("SFDodge") == "back",
+                "dodge: the variables play the back clip")
+            check(SF.dodge(player, "left") == false, "dodge: not again while dodging / on cooldown")
+        else
+            lines[#lines + 1] = "skip dodge: refused (cooldown?)"
+        end
+        if canAim then pcall(player.setIsAiming, player, aimingWas) end
+    end
+
     -- NPCs nearby as effect targets: an NPC that isn't a zombie body travels by its NPC id, and is found again.
     local Effects = SF._Effects
     local npcs = 0

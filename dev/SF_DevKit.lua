@@ -293,6 +293,16 @@ function SFDevKit.abilities(slot)
     end
 end
 
+-- Dodges (SF_Dodge.lua) while aiming: left, right or back (default back).
+function SFDevKit.dodge(dir)
+    local p = player()
+    if SF.dodge and SF.dodge(p, dir or "back") then
+        say("dodge " .. (dir or "back"))
+    else
+        say("dodge refused (aim held? cooldown?)")
+    end
+end
+
 -- Watches the aim: projectile point against the game's aim vector, twice a second.
 function SFDevKit.aimWatch(seconds)
     local p = getSpecificPlayer(0)

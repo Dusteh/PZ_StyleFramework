@@ -6,6 +6,7 @@ local SFStylePage = require "StyleFramework/SF_StylePage"
 local SF = require "StyleFramework/SF_Abilities"
 local SFO = require "StyleFramework/SF_Options"
 require "StyleFramework/SF_AbilityInput"
+require "StyleFramework/SF_DodgeInput"
 
 local function tabName()
     return getText("UI_SF_Tab")

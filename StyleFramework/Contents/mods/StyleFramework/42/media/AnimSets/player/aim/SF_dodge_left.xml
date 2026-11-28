@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Style Framework's dodge left: our own clip (SF_DodgeLeft), root motion on Bip01 carries the player. It needs
+     SFDodging true and SFDodge "left"; the clip's end events put both back. The clip is authored by tools/anim
+     (moved here from the discontinued Photon Sword Forms). -->
+<animNode>
+	<m_Name>SF_dodge_left</m_Name>
+	<m_AnimName>SF_DodgeLeft</m_AnimName>
+	<m_Looped>false</m_Looped>
+	<m_Priority>170</m_Priority>
+	<m_ConditionPriority>95</m_ConditionPriority>
+	<m_BlendTime>0.05</m_BlendTime>
+	<m_BlendOutTime>0.10</m_BlendOutTime>
+	<m_StopAnimOnExit>true</m_StopAnimOnExit>
+	<m_SyncTrackingEnabled>false</m_SyncTrackingEnabled>
+	<m_DeferredBoneName>Bip01</m_DeferredBoneName>
+	<m_deferredBoneAxis>Z</m_deferredBoneAxis>
+	<m_useDeferredMovement>true</m_useDeferredMovement>
+	<m_Conditions><m_Name>SFDodge</m_Name><m_Type>STRING</m_Type><m_Value>left</m_Value></m_Conditions>
+	<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>
+	<m_SubStateBoneWeights><boneName>Bip01</boneName><weight>1</weight></m_SubStateBoneWeights>
+	<m_Events><m_EventName>SetVariable</m_EventName><m_TimePc>0.985</m_TimePc><m_ParameterValue>SFDodge=done</m_ParameterValue></m_Events>
+	<m_Events><m_EventName>SetVariable</m_EventName><m_TimePc>0.985</m_TimePc><m_ParameterValue>SFDodging=false</m_ParameterValue></m_Events>
+</animNode>

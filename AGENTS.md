@@ -75,6 +75,6 @@ character window) is written; actions are next.
   `common/java/`) and calls `FjlEntry`, an `FJLPlugin`. Both make the same `Exposer.exposeClass(Preview.class)`.
   Keep the manifest's `version` equal to mod.info's `modversion`.
 - In game: `SFTest.run()` (results in `~/Zomboid/Lua/StyleFrameworkTests.log`); `SFDevKit.give()`,
-  `SFDevKit.status()`, `SFDevKit.choose(id)`, `SFDevKit.toggle(id)`, `SFDevKit.trace()`.
+  `SFDevKit.status()`, `SFDevKit.choose(id)`, `SFDevKit.toggle(id)`, `SFDevKit.trace()`; the guard's block abilities: `SFTest.guard()`, `SFDevKit.guardAbilities()`, `SFDevKit.guardAbility(id)`.
 - `./release.sh` checks and builds the Workshop copies.
 - `python3 -I tools/gen_art.py` paints the framework's and `StyleFrameworkPreview`'s art.

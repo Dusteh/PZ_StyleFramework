@@ -109,6 +109,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `client/StyleFramework/SF_SandboxSections.lua` | [Sandbox sections](#sandbox-sections): titled sections on a mod's sandbox page. |
 | `shared/StyleFramework/SF_Guard.lua` | [Guard](#guard): the player's raised guard, held with the Guard key. |
 | `shared/StyleFramework/SF_Block.lua` | [Block abilities](#block-abilities): what a raised guard does, the player's pick, and the framework's own block. |
+| `shared/StyleFramework/SF_Dodge.lua`, `client/StyleFramework/SF_DodgeInput.lua` | [Dodge](#dodge): the leap away on the Dodge key while aiming, its clips' variables, and the relay. |
 | `shared/StyleFramework/SF_Moves.lua` | [Chains of your own](#chains-of-your-own) and [Guard](#guard): the move library, the player's chain, and guard poses. |
 | `shared/StyleFramework/SF_Grip.lua` | The chain drives the grip: the weapon moves to the next move's hands between swings, and the guard pose (`SFGuardPose`). |
 | `shared/StyleFramework/SF_GuardLibrary.lua` | The game's four held stances as guard poses and three weapon idles as rest poses, three sneaking idles as sneak poses (written by `tools/gen_move_library.py`). |
@@ -353,7 +354,7 @@ attacks = {
   another client), `SF.isHeavyMode` reads the `SFHeavy` the relay set from that player's state.
 - Beyond swings: abilities on keys ([Abilities](#abilities): spells and instant techniques) and the guard's
   [block abilities](#block-abilities) are in. Still to come: techniques that play a chain of moves (an ability whose
-  effect lands on its moves' hit), and a dodge on its own key. No stances as a mode (they'd fight the player's
+  effect lands on its moves' hit), and a dodge on Z while aiming or with the guard up. No stances as a mode (they'd fight the player's
   chain).
 
 ### Chains of your own
@@ -614,8 +615,8 @@ guard does while it's up. It's used only through the Guard key: it never shows i
 `SF.useAbility` refuses it ("Used with the guard only"). Its header has the full call.
 
 - **One per player.** The player picks one for the guard (`SF.setGuardAbility(character, id)`, kept in their modData
-  under `SFAbilities.guard`; a known block ability only). The Styles page's Guard ability button is a placeholder for
-  now (the pick is deferred); `SFDevKit.guardAbility(id)` sets it and `SFDevKit.guardAbilities()` lists them.
+  under `SFAbilities.guard`; a known block ability only). The Styles page's Guard ability button opens the block
+  picker (Choose / Clear); `SFDevKit.guardAbility(id)` sets it and `SFDevKit.guardAbilities()` lists them.
 - **What it works with.** An ability may say which held items it fits (`fits(character, item)`, the main hand's item,
   else the off hand's). The guard uses the pick when it's known and fits; otherwise the known block ability with the
   highest `auto` that fits the item (the earliest registered on a tie); otherwise none, and the guard only poses.
@@ -647,6 +648,24 @@ guard does while it's up. It's used only through the Guard key: it never shows i
 | `SF.useGuardAbility(character, id)` | from `raise`: use its effect (cost, cooldown, the server's word) |
 | `SF.guardFaces(defender, attacker, arc)` | whether attacker is within arc (a cosine; `SF.BLOCK_ARC` is 0.25) of where defender faces |
 | `SF.guardItem(character)` | the item the guard is raised with: the main hand's, else the off hand's |
+
+The pick is on the Styles page: the Guard section's ability button opens a block picker (Choose / Clear over
+`SF.knownBlockAbilities`), showing the guard's current block.
+
+### Dodge
+
+`require "StyleFramework/SF_Dodge"`. While the aim is held, the **Dodge** key (Options > Mods > Style Framework; Z by
+default) leaps away: `A` left, `D` right, `S` or nothing back (`SF.dodgeDir`). Three of our own clips
+(`common/media/anims_X/SF/SF_Dodge*.x`, authored by `tools/anim`, moved here from the discontinued Photon Sword Forms)
+play through AnimSet nodes keyed on `SFDodge` (the direction) and `SFDodging`; the clip's root motion carries the
+player and its end events put the variables back. `SF.dodge(character, dir)` starts it (alive, aiming, off a 1 s
+cooldown, not already dodging) and tells every client (the `sf:dodge` effect); a tick clears the variables once the
+clip's length is past. `SFDevKit.dodge(dir)` tries it by hand. Prepared for multiplayer but untested.
+
+| Function | |
+|---|---|
+| `SF.dodge(character, dir)`, `SF.isDodging(character)` | start a dodge / whether one is playing |
+| `SF.dodgeDir(character)` | the direction from the movement keys held (client) |
 
 ## Combat
 
@@ -879,10 +898,12 @@ from outside (skipped when that repo isn't there).
      picked per player, the framework's own block for any melee weapon, Photon Sword's deflect and parry and
      Awakened's Ward on it. Written and tested offline (2026-11-27); to test in game. The pick goes on the Styles
      page in its redesign.
+   - ~~A dodge moved here from the discontinued Photon Sword Forms (our own three clips, left, right and back), on Z
+     while aiming~~ (2026-11-27): written and tested offline, to test in game. Photon Sword's Z (its ignite toggle)
+     steps aside while aiming so the dodge has the key.
    - Then: techniques as abilities that play a chain of moves from the move library (their effect on the moves'
-     hit), and a dodge moved here from the discontinued Photon Sword Forms (our own three clips, left, right and
-     back), on its own key (which one is still to decide). Stances as actions are dropped: they'd clash with the
-     player's own chain.
+     hit): a press plays one step, holding (a channel) plays steps while held. Stances as actions are dropped:
+     they'd clash with the player's own chain. Multi-step guard/rest/sneak chains stay a later update.
 5. Progression (learning, mastery) as opt-in features.
 6. Prove the API with Awakened's first school, and fix anything in the framework it shows to be missing.
 7. Photon Sword's style (now in Photon Sword): ~~the style with its attack chain~~ (written, tested offline; to
@@ -931,7 +952,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (676 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (693 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
   a smoke test of the Styles page (its per-input sections, the school and ability pickers), the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks

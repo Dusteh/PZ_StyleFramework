@@ -2412,6 +2412,61 @@ do
     SF.setAbilitySlot(p, 3, nil)
 end
 
+-- Dodge: the key while aiming leaps away (variables + the relay effect), the movement keys pick the direction, a
+-- cooldown holds, and the tick clears the variables once the clip's length is past.
+do
+    local SF = require "StyleFramework/SF_API"
+    require "StyleFramework/SF_Dodge"
+    local D = SF._Dodge
+    local p = Player(0)
+    function p:isDead() return false end
+    function p:isLocalPlayer() return true end
+    function p:isAiming() return self.aiming == true end
+    function p:getX() return 10 end
+    function p:getY() return 10 end
+    function p:getZ() return 0 end
+    function p:getVariableString(n) return self.vars[n] end
+    p.aiming = true
+    local instanceWas = instanceof
+    instanceof = function(o, t) return t == "IsoPlayer" and o == p end
+    local held = {}
+    local keyWas, kbWas = isKeyDown, Keyboard
+    isKeyDown = function(k) return held[k] == true end
+    Keyboard = Keyboard or { KEY_A = 30, KEY_D = 32, KEY_Z = 44 }
+    getSpecificPlayer = function() return p end
+
+    check(SF.dodge(p, "back") == true, "dodge: a leap while aiming starts")
+    check(p:getVariableString(D.VAR_DIR) == "back" and p:getVariableBoolean(D.VAR_ON) == true and SF.isDodging(p),
+        "dodge: the variables play the back clip")
+    check(SF.dodge(p, "left") == false, "dodge: not again while dodging / on cooldown")
+    held[Keyboard.KEY_A] = true
+    check(SF.dodgeDir(p) == "left", "dodge: A held dodges left")
+    held[Keyboard.KEY_A] = nil
+    held[Keyboard.KEY_D] = true
+    check(SF.dodgeDir(p) == "right", "dodge: D held dodges right")
+    held[Keyboard.KEY_D] = nil
+    check(SF.dodgeDir(p) == "back", "dodge: nothing held dodges back")
+
+    -- The effect shows it on another client, and the tick clears both once the length is past.
+    local other = Player(1)
+    function other:getVariableString(n) return self.vars[n] end
+    SF.getEffect(D.EFFECT).show(other, nil, {}, { dir = "left" })
+    check(other:getVariableString(D.VAR_DIR) == "left" and other:getVariableBoolean(D.VAR_ON) == true,
+        "dodge: the effect sets the variables on another client")
+    D.tick(getTimestampMs() + D.MS + 1)
+    check(p:getVariableBoolean(D.VAR_ON) == false and other:getVariableBoolean(D.VAR_ON) == false and
+        not SF.isDodging(p), "dodge: the tick clears the variables once the clip is past")
+
+    p.aiming = false
+    check(SF.dodge(p, "back") == false, "dodge: not without the aim")
+    p.aiming = true
+    check(SF.dodge(p, "back") == false, "dodge: the cooldown still holds")
+    clock = clock + 2000
+    check(SF.dodge(p, "left") == true, "dodge: after the cooldown it goes again")
+    instanceof = instanceWas
+    isKeyDown, Keyboard = keyWas, kbWas
+end
+
 -- Kahlua differences the stubs can't reproduce ---------------------------------------------------------------
 
 -- next() misbehaved in the game's Kahlua (it returned nil for a table with fields), so the mod's Lua must not use it.
