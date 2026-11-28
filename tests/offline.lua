@@ -2432,7 +2432,7 @@ do
     local held = {}
     local keyWas, kbWas = isKeyDown, Keyboard
     isKeyDown = function(k) return held[k] == true end
-    Keyboard = Keyboard or { KEY_A = 30, KEY_D = 32, KEY_Z = 44 }
+    Keyboard = Keyboard or { KEY_A = 30, KEY_D = 32, KEY_W = 17, KEY_Z = 44 }
     getSpecificPlayer = function() return p end
 
     check(SF.dodge(p, "back") == true, "dodge: a leap while aiming starts")
@@ -2445,6 +2445,9 @@ do
     held[Keyboard.KEY_D] = true
     check(SF.dodgeDir(p) == "right", "dodge: D held dodges right")
     held[Keyboard.KEY_D] = nil
+    held[Keyboard.KEY_W] = true
+    check(SF.dodgeDir(p) == "front", "dodge: W held dodges front")
+    held[Keyboard.KEY_W] = nil
     check(SF.dodgeDir(p) == "back", "dodge: nothing held dodges back")
 
     -- The effect shows it on another client, and the tick clears both once the length is past.
@@ -2463,6 +2466,9 @@ do
     check(SF.dodge(p, "back") == false, "dodge: the cooldown still holds")
     clock = clock + 2000
     check(SF.dodge(p, "left") == true, "dodge: after the cooldown it goes again")
+    clock = clock + 2000
+    check(SF.dodge(p, "front") == true and p:getVariableString(D.VAR_DIR) == "front",
+        "dodge: the front leap starts and sets its direction")
     instanceof = instanceWas
     isKeyDown, Keyboard = keyWas, kbWas
 end
@@ -2488,7 +2494,7 @@ do
     pipe:close()
     -- The nodes sit in every folder the aim can be in while moving, or the walk node wins there and only a
     -- standing dodge plays.
-    for _, dir in ipairs({ "left", "right", "back" }) do
+    for _, dir in ipairs({ "left", "right", "back", "front" }) do
         for _, folder in ipairs({ "aim", "aim-strafe", "strafe" }) do
             local file = io.open(root .. "42/media/AnimSets/player/" .. folder .. "/SF_dodge_" .. dir .. ".xml", "r")
             local anim = file and file:read("*a"):match("<m_AnimName>([^<]+)</m_AnimName>")

@@ -316,7 +316,7 @@ function SFDevKit.abilities(slot)
     end
 end
 
--- Dodges (SF_Dodge.lua) while aiming: left, right or back (default back).
+-- Dodges (SF_Dodge.lua) while aiming: left, right, front or back (default back).
 function SFDevKit.dodge(dir)
     local p = player()
     if SF.dodge and SF.dodge(p, dir or "back") then

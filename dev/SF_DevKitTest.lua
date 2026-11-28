@@ -228,6 +228,7 @@ function SFTest.run()
             check(player:getVariableBoolean("SFDodging") == true and player:getVariableString("SFDodge") == "back",
                 "dodge: the variables play the back clip")
             check(SF.dodge(player, "left") == false, "dodge: not again while dodging / on cooldown")
+            check(SF._Dodge.DIRS.front == true, "dodge: W's front is a leap direction (try SFDevKit.dodge(\"front\"))")
         else
             lines[#lines + 1] = "skip dodge: refused (cooldown?)"
         end
