@@ -234,6 +234,16 @@ function SFTest.run()
         if canAim then pcall(player.setIsAiming, player, aimingWas) end
     end
 
+    -- Techniques: a run takes the swings (getCombo) and ends when stopped.
+    if SF._Techniques and SF.getAbility("sf_dev_slash") then
+        check(SF.isTechnique("sf_dev_slash"), "technique: Dev: Slash is one")
+        check(SF._Techniques.start(player, "sf_dev_slash"), "technique: a run starts")
+        local _, src = SF.getCombo(player)
+        check(src == "technique:sf_dev_slash", "technique: the swings play its chain")
+        SF._Techniques.stop(player)
+        check(SF.activeTechnique(player) == nil, "technique: stopped, the normal chain is back")
+    end
+
     -- NPCs nearby as effect targets: an NPC that isn't a zombie body travels by its NPC id, and is found again.
     local Effects = SF._Effects
     local npcs = 0

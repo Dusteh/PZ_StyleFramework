@@ -2467,6 +2467,63 @@ do
     isKeyDown, Keyboard = keyWas, kbWas
 end
 
+-- Techniques: an ability with moves plays its chain as the swings (getCombo prefers it), a press is one cycle, each
+-- hit lands onHit, and the chain is the player's own per technique (edited in the editor's technique mode).
+do
+    local SF = require "StyleFramework/SF_API"
+    require "StyleFramework/SF_Techniques"
+    local T = SF._Techniques
+    local hits = {}
+    SF.registerAbility{ id = "sft_tech", group = "UI_SFT_G1", name = "UI_SFT_Tech",
+        known = function() return true end, moves = { "sf.1h_side", "sf.2h_overhead" },
+        onHit = function(c, t, point, data) hits[#hits + 1] = data.damage end, cost = {}, cooldown = 0 }
+    check(SF.isTechnique("sft_tech") and not SF.isTechnique("sft_zap"), "technique: moves make it one, others not")
+    local p = Player(0)
+    function p:isDead() return false end
+    function p:isLocalPlayer() return true end
+    function p:getX() return 10 end
+    function p:getY() return 10 end
+    function p:getZ() return 0 end
+    function p:isFemale() return false end
+    local instanceWas = instanceof
+    instanceof = function(o, t) return t == "IsoPlayer" and o == p end
+    getSpecificPlayer = function() return p end
+
+    check(table.concat(SF.getTechniqueChain(p, "sft_tech"), ",") == "sf.1h_side,sf.2h_overhead",
+        "technique: without a pick, its registered moves")
+    check(SF.setTechniqueChain(p, "sft_tech", { "sf.2h_side" }) and
+        SF.getTechniqueChain(p, "sft_tech")[1] == "sf.2h_side", "technique: the player's own chain")
+    check(not SF.setTechniqueChain(p, "sft_tech", { "gone.move" }), "technique: an unknown move is refused")
+
+    check(T.start(p, "sft_tech") == true, "technique: a run starts")
+    local steps, source = SF.getCombo(p)
+    check(source == "technique:sft_tech" and #steps == 1, "technique: getCombo prefers the running chain")
+    T.onSwing(p)
+    check(SF.activeTechnique(p) == nil, "technique: a press is one cycle; the last swing ends it")
+
+    T.start(p, "sft_tech")
+    T.onHit(p, p, nil, 0.5)
+    check(#hits == 1 and hits[1] == 0.5, "technique: a hit of the run lands onHit on the world's side")
+    T.stop(p)
+
+    -- The editor's technique mode: loads the pick, Save keeps it, Default resets to the ability's moves.
+    local SFChainEditor = require "StyleFramework/SF_ChainEditor"
+    local ed = SFChainEditor:new(0, 0, 0, { mode = "technique", ability = "sft_tech" }, function() end)
+    ed:initialise()
+    ed:createChildren()
+    check(ed.technique == "sft_tech" and ed.chain[1] == "sf.2h_side", "editor: technique mode loads the pick")
+    ed.chain = { "sf.1h_side", "sf.1h_side" }
+    ed.saveButton:click()
+    check(SF.getTechniqueChain(p, "sft_tech")[2] == "sf.1h_side", "editor: Save keeps the technique chain")
+    ed = SFChainEditor:new(0, 0, 0, { mode = "technique", ability = "sft_tech" }, function() end)
+    ed:initialise()
+    ed:createChildren()
+    ed.ownButton:click()
+    check(SF.getTechniqueChain(p, "sft_tech")[1] == "sf.1h_side" and #SF.getTechniqueChain(p, "sft_tech") == 2,
+        "editor: Default resets to the ability's own moves")
+    instanceof = instanceWas
+end
+
 -- Kahlua differences the stubs can't reproduce ---------------------------------------------------------------
 
 -- next() misbehaved in the game's Kahlua (it returned nil for a table with fields), so the mod's Lua must not use it.

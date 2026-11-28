@@ -443,6 +443,13 @@ end
 -- chain, on a melee weapon in the main hand), or the attacking style's id (its combo). nil with neither: the game's
 -- own swing.
 function SF.getCombo(character)
+    -- A running technique (SF_Techniques.lua) takes the swings while it lasts.
+    if SF._Techniques then
+        local steps, source = SF._Techniques.combo(character)
+        if steps then
+            return steps, source
+        end
+    end
     local style = SF.getAttackStyle and SF.getAttackStyle(character)
     if style and style.attacks.customChain == false then
         return styleSteps(style), style.id

@@ -797,7 +797,7 @@ function SFStylePage:createChildren()
     section("rest", getText("UI_SF_Sec_Rest"), SFStylePage.onRestAbility, SFStylePage.onRestChain)
     for slot = 1, SF.ABILITY_SLOTS do
         section("hk" .. slot, getText("UI_SF_Sec_HK", slot),
-            function(self) self:openAbilities(slot) end, SFStylePage.onHkChain)
+            function(self) self:openAbilities(slot) end, function(self) self:openTechnique(slot) end)
     end
     self.mainHeight = y
     self.abilityPicker = SFAbilityPicker:new(PAD, self.headerH, self)
@@ -930,10 +930,29 @@ function SFStylePage:updateMain()
         b["hk" .. slot].ability:setTitle(what)
         b["hk" .. slot].ability:setEnable(true)
         b["hk" .. slot].ability:setTooltip(getText("UI_SF_AbilityPick_tooltip"))
-        b["hk" .. slot].chain:setTitle(getText("UI_SF_None"))
-        b["hk" .. slot].chain:setEnable(false)
-        b["hk" .. slot].chain:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+        if ability and ability.technique then
+            local chain = SF.getTechniqueChain(player, ability.id)
+            b["hk" .. slot].chain:setTitle(getText("UI_SF_TechniqueChain", chain and #chain or 0))
+            b["hk" .. slot].chain:setEnable(true)
+            b["hk" .. slot].chain:setTooltip(getText("UI_SF_TechniqueChain_tooltip"))
+        else
+            b["hk" .. slot].chain:setTitle(getText("UI_SF_None"))
+            b["hk" .. slot].chain:setEnable(false)
+            b["hk" .. slot].chain:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+        end
     end
+end
+
+-- openTechnique(slot): the chain editor on the slotted technique's chain (SF_Techniques.lua).
+function SFStylePage:openTechnique(slot)
+    local player = self:player()
+    local ability = player and SF.getAbilitySlot(player, slot)
+    if not ability or not ability.technique then
+        return
+    end
+    self.mainSelected = { kind = "technique", slot = slot }
+    SFChainEditor.open(self.playerNum, { mode = "technique", ability = ability.id },
+        function() self:refresh(true) end)
 end
 
 -- Main-view clicks: open the matching picker or editor, and remember the selection for the detail lines.
@@ -953,7 +972,6 @@ function SFStylePage:onGuardAbility()
 end
 function SFStylePage:onSneakAbility() end
 function SFStylePage:onRestAbility() end
-function SFStylePage:onHkChain() end
 
 function SFStylePage:onGuardChain()
     self.mainSelected = { kind = "guard" }
@@ -1035,6 +1053,11 @@ function SFStylePage:detailLines()
     elseif sel.kind == "block" then
         description = view.guardActive and tr(view.guardActive.description) or ""
         state = getText(view.blockPick and "UI_SF_Detail_BlockOn" or "UI_SF_Detail_BlockOff")
+    elseif sel.kind == "technique" then
+        local player = self:player()
+        local ability = player and SF.getAbilitySlot(player, sel.slot)
+        description = ability and tr(ability.description) or ""
+        state = getText("UI_SF_Detail_Technique")
     end
     local lines = description ~= "" and wrapInto(description, COLOR.dim, {}, WIDTH - PAD * 2) or {}
     local stateLines = wrapInto(state, COLOR.text, {}, WIDTH - PAD * 2)

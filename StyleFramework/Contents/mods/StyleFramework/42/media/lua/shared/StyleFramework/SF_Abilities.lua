@@ -156,8 +156,13 @@ function SF.registerAbility(def)
         error("StyleFramework.registerAbility(" .. def.id .. "): class must be nil or \"block\"", 2)
     end
     local isBlock = def.class == "block"
-    if (not isBlock or def.aim ~= nil) and (type(def.aim) ~= "function" or type(def.range) ~= "number") then
+    local isTech = type(def.moves) == "table"
+    if (not isBlock or def.aim ~= nil) and not isTech and
+            (type(def.aim) ~= "function" or type(def.range) ~= "number") then
         error("StyleFramework.registerAbility(" .. def.id .. "): expected aim = function and range = tiles", 2)
+    end
+    if isTech and #def.moves < 1 then
+        error("StyleFramework.registerAbility(" .. def.id .. "): moves (a technique's combo) must not be empty", 2)
     end
     if def.learn == nil and def.known == nil then
         error("StyleFramework.registerAbility(" .. def.id .. "): expected learn = recipe name or known = function", 2)
@@ -172,9 +177,11 @@ function SF.registerAbility(def)
     end
     local ability = { id = def.id, group = def.group or "UI_SF_Abilities_Other", name = def.name or def.id,
         description = def.description, colour = def.colour or { 0.8, 0.8, 0.85 }, learn = def.learn,
-        known = def.known, range = def.range, cost = def.cost or {}, cooldown = def.cooldown or 0,
-        inVehicle = def.inVehicle == true, projectile = def.projectile == true, aim = def.aim, server = def.server, show = def.show,
-        effect = Abilities.EFFECT_PREFIX .. def.id, class = isBlock and "block" or "slot" }
+        known = def.known, range = def.range or (isTech and 2 or nil), cost = def.cost or {}, cooldown = def.cooldown or 0,
+        inVehicle = def.inVehicle == true, projectile = def.projectile == true,
+        aim = def.aim or (isTech and function(c) return c end or nil), server = def.server, show = def.show,
+        effect = Abilities.EFFECT_PREFIX .. def.id, class = isBlock and "block" or "slot",
+        technique = isTech or nil, moves = def.moves, onHit = def.onHit }
     -- Fields the framework doesn't use (a mod's own) are kept on the ability untouched.
     for k, v in pairs(def) do
         if ability[k] == nil then
@@ -185,6 +192,19 @@ function SF.registerAbility(def)
     order[#order + 1] = def.id
     if isBlock and not ability.aim then
         return ability
+    end
+    if isTech then
+        -- Using it starts the run on the caster's client; each hit of a run lands onHit (sf:tech:<id>).
+        local inner = ability.show
+        ability.show = function(caster, target, point, data)
+            if SF._Techniques then
+                SF._Techniques.start(caster, def.id)
+            end
+            if inner then
+                inner(caster, target, point, data)
+            end
+        end
+        SF.registerEffect("sf:tech:" .. def.id, { range = ability.range, server = def.onHit, show = def.show })
     end
     SF.registerEffect(ability.effect, {
         range = ability.range,

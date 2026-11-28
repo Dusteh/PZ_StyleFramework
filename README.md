@@ -110,6 +110,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Guard.lua` | [Guard](#guard): the player's raised guard, held with the Guard key. |
 | `shared/StyleFramework/SF_Block.lua` | [Block abilities](#block-abilities): what a raised guard does, the player's pick, and the framework's own block. |
 | `shared/StyleFramework/SF_Dodge.lua`, `client/StyleFramework/SF_DodgeInput.lua` | [Dodge](#dodge): the leap away on the Dodge key while aiming, its clips' variables, and the relay. |
+| `shared/StyleFramework/SF_Techniques.lua` | [Techniques](#techniques): abilities that play a move chain, their effect on the moves' hits, and the player's chain per technique. |
 | `shared/StyleFramework/SF_Moves.lua` | [Chains of your own](#chains-of-your-own) and [Guard](#guard): the move library, the player's chain, and guard poses. |
 | `shared/StyleFramework/SF_Grip.lua` | The chain drives the grip: the weapon moves to the next move's hands between swings, and the guard pose (`SFGuardPose`). |
 | `shared/StyleFramework/SF_GuardLibrary.lua` | The game's four held stances as guard poses and three weapon idles as rest poses, three sneaking idles as sneak poses (written by `tools/gen_move_library.py`). |
@@ -667,6 +668,24 @@ clip's length is past. `SFDevKit.dodge(dir)` tries it by hand. Prepared for mult
 | `SF.dodge(character, dir)`, `SF.isDodging(character)` | start a dodge / whether one is playing |
 | `SF.dodgeDir(character)` | the direction from the movement keys held (client) |
 
+### Techniques
+
+`require "StyleFramework/SF_Techniques"`. A **technique** is a slot ability registered with `moves` (its default
+combo from the move library) and optional `onHit`. Using it starts a run: while it lasts the player's swings go
+through the technique's chain (`SF.getCombo` prefers it), each counted swing spends one step, and each hit runs
+`onHit` on the world's side (the `sf:tech:<id>` effect). A press plays one cycle; a channelled technique
+(`SF.registerChannel`) keeps the run up while the key is held, until the channel ends (stamina, time, walking,
+release). `aim`/`range` are optional (default: the caster, 2 tiles).
+
+The chain is the player's own per technique (modData `SFAbilities.techniques[id]`), edited from the Styles page's
+SF HK chain button (the chain editor's `technique` mode); without a pick it is the ability's registered `moves`.
+`SFDevKit.tech()` slots the sample Dev: Slash to try by hand. Prepared for multiplayer but untested.
+
+| Function | |
+|---|---|
+| `SF.getTechniqueChain(character, id)`, `SF.setTechniqueChain(character, id, chain)` | the player's chain for a technique (nil resets to its moves) |
+| `SF.isTechnique(idOrAbility)`, `SF.activeTechnique(character)` | whether an ability is a technique / the running one |
+
 ## Combat
 
 `require "StyleFramework/SF_Combat"`. One place to stop or soften a hit on anyone, whichever mod lands it: a shield
@@ -901,9 +920,10 @@ from outside (skipped when that repo isn't there).
    - ~~A dodge moved here from the discontinued Photon Sword Forms (our own three clips, left, right and back), on Z
      while aiming~~ (2026-11-27): written and tested offline, to test in game. Photon Sword's Z (its ignite toggle)
      steps aside while aiming so the dodge has the key.
-   - Then: techniques as abilities that play a chain of moves from the move library (their effect on the moves'
-     hit): a press plays one step, holding (a channel) plays steps while held. Stances as actions are dropped:
-     they'd clash with the player's own chain. Multi-step guard/rest/sneak chains stay a later update.
+   - ~~Techniques as abilities that play a chain of moves from the move library (their effect on the moves' hit): a
+     press plays one cycle, holding (a channel) keeps the run up~~ (2026-11-27): written and tested offline, to test
+     in game. Stances as actions are dropped: they'd clash with the player's own chain.
+   - Later: multi-step guard/rest/sneak chains (the poses grow from one step into sequences).
 5. Progression (learning, mastery) as opt-in features.
 6. Prove the API with Awakened's first school, and fix anything in the framework it shows to be missing.
 7. Photon Sword's style (now in Photon Sword): ~~the style with its attack chain~~ (written, tested offline; to
@@ -952,8 +972,9 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (693 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (704 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
+  the Styles page's pickers (school, ability, block), the dodge and techniques,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
   a smoke test of the Styles page (its per-input sections, the school and ability pickers), the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks
   right, combat (hit guards, NPC kinds, the catchers and the Bandits adapter), the NPC layer (ids, scans, weapons through

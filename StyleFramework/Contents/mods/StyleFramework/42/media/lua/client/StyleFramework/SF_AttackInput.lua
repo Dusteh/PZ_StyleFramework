@@ -8,6 +8,7 @@ local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Guard"
 require "StyleFramework/SF_Grip"
+require "StyleFramework/SF_Techniques"
 local SFO = require "StyleFramework/SF_Options"
 
 -- Why the Guard key is the game's just now, or nil: a placement cursor (furniture, 3D items, building) takes Tab to
@@ -73,11 +74,17 @@ end)
 -- A hit with an item that carries a layer runs the layer's onHit.
 Events.OnWeaponHitCharacter.Add(function(character, target, weapon, damage)
     SF.layerHit(character, target, weapon, damage)
+    if SF._Techniques then
+        SF._Techniques.onHit(character, target, weapon, damage)
+    end
 end)
 
 Events.OnWeaponSwing.Add(function(character, weapon)
     if isLocal(character) then
         SF.attackSwing(character, weapon)
+        if SF._Techniques then
+            SF._Techniques.onSwing(character)
+        end
     end
 end)
 

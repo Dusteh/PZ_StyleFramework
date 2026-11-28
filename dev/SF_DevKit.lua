@@ -263,6 +263,29 @@ SF.registerAbility{
     end,
 }
 
+-- A sample technique (SF_Techniques.lua): its swings play the chain, its onHit says each hit. Slot it and swing.
+SFDevKit.techHits = {}
+SF.registerAbility{
+    id = "sf_dev_slash", group = "Dev kit", name = "Dev: Slash",
+    description = "A technique: your swings play its chain (edit it from the SF HK chain button); each hit is counted.",
+    colour = { 0.4, 0.9, 0.6 },
+    known = function() return true end,
+    moves = { "sf.1h_side", "sf.2h_overhead", "sf.1h_uppercut" },
+    cooldown = 1, cost = { endurance = 0.02 },
+    onHit = function(caster, target, _, data)
+        SFDevKit.techHits[#SFDevKit.techHits + 1] = data.damage
+        say("tech hit " .. tostring(data.damage))
+    end,
+}
+
+-- Puts Dev: Slash in a slot (default 2) to try a technique by hand.
+function SFDevKit.tech(slot)
+    local p = player()
+    if SF.setAbilitySlot(p, slot or 2, "sf_dev_slash") then
+        say("Dev: Slash in slot " .. (slot or 2) .. "; use it, then swing")
+    end
+end
+
 -- Refills the dev charge and puts Dev: Spark in slot 1 (or slot).
 function SFDevKit.spark(slot)
     SFDevKit.charge = SFDevKit.CHARGE

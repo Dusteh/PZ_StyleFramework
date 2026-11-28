@@ -110,13 +110,14 @@ local POSE_MODES = { guard = "Guard", rest = "Rest", sneak = "Sneak" } -- a pose
 function SFChainEditor:new(x, y, playerNum, options, onDone)
     local slots = POSE_MODES[options.mode] and 1 or math.min(SLOT_ROWS, SF.maxChainLength())
     local height = PAD * 6 + FONT_HGT_SMALL * 2 + BUTTON_HGT * (slots + 1) + ROW_HGT * LIST_ROWS
-    if not POSE_MODES[options.mode] then
+    if not POSE_MODES[options.mode] and options.mode ~= "technique" then
         height = height + (BUTTON_HGT + PAD) * 2 -- the add/remove row, and the saved chains row
     end
     local o = ISPanelJoypad.new(self, x, y, WIDTH, height)
     o.playerNum = playerNum
     o.mode = options.mode
     o.pose = POSE_MODES[options.mode] -- "Guard", "Rest", or nil for the chain
+    o.technique = options.mode == "technique" and options.ability or nil -- the ability whose chain this edits
     o.itemKey = options.item
     o.itemName = options.itemName
     o.slotCount = slots -- swing buttons shown
@@ -174,6 +175,8 @@ function SFChainEditor:createChildren()
     if self.pose then
         local pose = player and SF["get" .. self.pose .. "Pose"](player, self.itemKey)
         self.chain = { pose and pose.id or nil }
+    elseif self.technique then
+        self.chain = player and SF.getTechniqueChain(player, self.technique) or {}
     else
         self.chain = player and startingChain(player) or {}
     end
@@ -255,7 +258,7 @@ function SFChainEditor:createChildren()
         getText(pose and ("UI_SF_" .. pose .. "Default_tooltip") or "UI_SF_ChainOwn_tooltip"), SFChainEditor.onOwn)
     self.cancelButton = button(3, getText("UI_SF_ChainCancel"), getText("UI_SF_ChainCancel_tooltip"),
         SFChainEditor.onCancel)
-    if not pose then
+    if not pose and not self.technique then
         self:createSavedRow(y + BUTTON_HGT + PAD)
     end
     self:updateSlots()
@@ -586,6 +589,8 @@ function SFChainEditor:onSave()
     if player then
         if self.pose then
             SF["set" .. self.pose .. "Pose"](player, self.itemKey, self.chain[1])
+        elseif self.technique then
+            SF.setTechniqueChain(player, self.technique, self.chain)
         else
             -- Unchanged from the saved chain in use: it stays that one.
             local name = SF.getChainName(player)
@@ -604,6 +609,8 @@ function SFChainEditor:onOwn()
     if player then
         if self.pose then
             SF["set" .. self.pose .. "Pose"](player, self.itemKey, nil)
+        elseif self.technique then
+            SF.setTechniqueChain(player, self.technique, nil) -- back to the ability's own moves
         else
             local chain = SF.defaultChain(player, player:getPrimaryHandItem())
             if chain then
@@ -649,6 +656,8 @@ end
 function SFChainEditor:render()
     ISPanelJoypad.render(self)
     local title = self.pose and getText("UI_SF_" .. self.pose .. "Title", self.itemName or tostring(self.itemKey))
+        or self.technique and getText("UI_SF_TechniqueTitle",
+            tr((SF.getAbility(self.technique) or {}).name or self.technique))
         or getText("UI_SF_ChainTitle")
     self:drawText(title, PAD, PAD, COLOR.title.r, COLOR.title.g, COLOR.title.b, 1, UIFont.Small)
     self:drawText(getText(self.pose and ("UI_SF_" .. self.pose .. "Help") or "UI_SF_ChainHelp"), PAD,
