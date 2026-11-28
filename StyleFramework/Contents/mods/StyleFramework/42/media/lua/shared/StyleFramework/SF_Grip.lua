@@ -100,9 +100,10 @@ function SF.gripTick(character)
     end
 end
 
--- guardPoseTick(character): keeps SFGuardPose and SFRestPose current: the held item's guard pose while guarding,
--- its rest pose (its sneak pose, SFSneakPose, while sneaking) while holding a melee weapon standing still, and not aiming, guarding or busy with an action ("" otherwise:
--- the game's own walk, run, sneak and actions play).
+-- guardPoseTick(character): keeps SFGuardPose and SFRestPose current: the held item's guard pose while guarding
+-- and standing still, its rest pose (its sneak pose, SFSneakPose, while sneaking) while holding a melee weapon standing still, and not aiming, guarding or busy with an action ("" otherwise:
+-- the game's own walk, run, sneak and actions play). On the move the guard pose goes too: a held pose out-prioritizes
+-- the walk node and roots the player, while the guard itself (SFGuard, and what mods do with it) stays up.
 local shownGuard, shownRest, shownSneak = {}, {}, {}
 local function show(character, shown, variable, pose)
     local id = pose and pose.id or ""
@@ -119,7 +120,8 @@ function SF.guardPoseTick(character)
     end
     local weapon = character:getPrimaryHandItem()
     local guarding = SF.isGuarding(character)
-    show(character, shownGuard, SF.VARIABLES.guardPose, guarding and SF.getGuardPose(character, weapon) or nil)
+    show(character, shownGuard, SF.VARIABLES.guardPose,
+        guarding and not character:isPlayerMoving() and SF.getGuardPose(character, weapon) or nil)
     local still = not guarding and not character:isAiming() and SF.isMeleeWeapon(weapon) and
         not character:isPlayerMoving() and not character:getVariableBoolean("PerformingAction") and
         character:getCharacterActions():isEmpty()

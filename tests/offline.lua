@@ -1125,6 +1125,13 @@ do
     SF.guardPoseTick(p)
     check(p.vars.SFGuardPose == "sf.guard_spear" and SF.wantedGrip(p) == "two",
         "guarding: SFGuardPose is the pose, and the weapon takes its grip")
+    p.moving = true
+    SF.guardPoseTick(p)
+    check(p.vars.SFGuardPose == "" and p.vars.SFGuard == true,
+        "walking with the guard up: no pose (the game's walk moves the character), the guard stays up")
+    p.moving = false
+    SF.guardPoseTick(p)
+    check(p.vars.SFGuardPose == "sf.guard_spear", "standing again: the guard pose returns")
     SF.setGuardPose(p, pipe, "sf.guard_1h")
     clock = clock + 300
     SF.guardPoseTick(p)
@@ -2539,33 +2546,6 @@ do
                 "dodge: the " .. dir .. " node in " .. folder .. " resolves its clip by name")
         end
     end
-end
-
--- The guard while moving: every standing guard pose needs a walk node in each moving folder, spine up only (the
--- walk clip below keeps the root motion that moves the player), above the standing pose's 120. Without them the
--- standing pose out-prioritizes the walk and roots the player while the guard is up.
-do
-    local root = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/AnimSets/player/"
-    local pipe = io.popen('find "' .. root .. 'idle" -name "SFGuard*.xml" 2>/dev/null')
-    for path in pipe:lines() do
-        local base = path:match("([^/]+)%.xml$")
-        local file = io.open(path, "r")
-        local text = file:read("*a")
-        file:close()
-        local clip = text:match("<m_AnimName>([^<]+)</m_AnimName>")
-        local pose = text:match('<m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>([^<]+)</m_Value>')
-        for _, folder in ipairs({ "movement", "run", "sprint", "strafe", "aim-strafe" }) do
-            local walk = io.open(root .. folder .. "/" .. base .. "Walk.xml", "r")
-            local w = walk and walk:read("*a")
-            if walk then walk:close() end
-            check(w ~= nil and w:find("<m_AnimName>" .. clip .. "</m_AnimName>", 1, true) ~= nil and
-                w:find("<m_ConditionPriority>130</m_ConditionPriority>", 1, true) ~= nil and
-                w:find("<boneName>Bip01</boneName><weight>0</weight>", 1, true) ~= nil and
-                w:find("<m_Value>" .. pose .. "</m_Value>", 1, true) ~= nil,
-                "guard walk: " .. base .. " walks in " .. folder .. " over the walk's root")
-        end
-    end
-    pipe:close()
 end
 
 -- Techniques: an ability with moves plays its chain as the swings (getCombo prefers it), a press is one cycle, each
