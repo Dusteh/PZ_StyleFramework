@@ -1,11 +1,17 @@
-"""Runs inside Blender (pz_modtools' pipeline): authors a new action that walks (root and legs from the imported
-walk clip) while the spine up holds the guard pose, so the exported clip shows the guard while walking without
-rooting the player (a standing pose node out-prioritizes the walk; a bone mask over the walk does not move them
-either).
+"""Runs inside Blender (pz_modtools' pipeline): authors a new action that walks (root, pelvis and legs from the
+imported walk clip) while the upper body holds the standing guard pose, so the exported clip shows the guard while
+walking without rooting the player.
+
+Composition (row-vector .x world matrices, v_world = v_local @ M_world):
+- Dummy01, Translation_Data, Bip01, Bip01_Pelvis, and both legs keep their exact Bob_Walk world transforms.
+- Bip01_Spine keeps Bob_Walk's world position and slerps its world rotation halfway between Bob_Walk and the
+  standing guard, splitting any pelvis-to-chest yaw smoothly across the waist.
+- Bip01_Spine1 and all of its descendants, plus Bip01_Prop1/Prop2 (parented to Bip01 in PZ's skeleton), keep the
+  standing guard's exact world orientation and rigid relative layout, translated rigidly to attach cleanly to the
+  blended Bip01_Spine each frame.
 
 Keys are written the way pzblend's own import_clip writes them (a fresh action, set_pose, keyframe_insert):
-inserting into a copied action's slot silently does nothing on Blender 5.3. The guard's upper body rides the
-walk's root: each frame its world matrices are re-based from the guard's root onto the walk's root at that tick.
+inserting into a copied action's slot silently does nothing on Blender 5.3.
 
 Usage (from make_guard_walk.py):
   blender --background --python guard_walk_mix.py -- BLEND GUARD.x ACTION MODTOOLS WALK.x
@@ -21,21 +27,49 @@ blend, guard_path, action_name, modtools, walk_path = args
 sys.path.insert(0, modtools + "/blender")
 sys.path.insert(0, modtools + "/common")
 from pzanim import xfile  # noqa: E402
+from pzanim.rotations import matrix_quat, quat_matrix  # noqa: E402
 from pzblend import rig as pzrig  # noqa: E402
+
+SPINE_BLEND = 0.5
+PROPS = {"Bip01_Prop1", "Bip01_Prop2"}
+
+
+def slerp_rot(r0, r1, t):
+    q0 = matrix_quat(r0)
+    q1 = matrix_quat(r1)
+    dot = float(np.dot(q0, q1))
+    if dot < 0.0:
+        q1, dot = -q1, -dot
+    dot = float(np.clip(dot, -1.0, 1.0))
+    if dot > 0.9995:
+        q = q0 + t * (q1 - q0)
+    else:
+        theta = np.arccos(dot)
+        q = (np.sin((1.0 - t) * theta) * q0 + np.sin(t * theta) * q1) / np.sin(theta)
+    return quat_matrix(q / np.linalg.norm(q))
+
+
+def is_descendant_or_self(bone, ancestor_name):
+    cur = bone
+    while cur is not None:
+        if cur.name == ancestor_name:
+            return True
+        cur = cur.parent
+    return False
+
 
 bpy.ops.wm.open_mainfile(filepath=blend)
 rig = bpy.data.objects["PZRig"]
 
 guard = xfile.XFile(guard_path)
 gworld = guard.world_matrices(guard.local_matrices(0))
+g_spine1_local = gworld["Bip01_Spine1"] @ np.linalg.inv(gworld["Bip01_Spine"])
+
 walk = xfile.XFile(walk_path)
 ticks = sorted({t for keys in walk.keys.values() for frames in keys.values() for t, _ in frames})
 
-# The walk keeps the root, the pelvis and the legs; everything else holds the guard.
-EXCLUDE = {"Dummy01", "Bip01", "Translation_Data", "Bip01_Pelvis"}
-upper = {b.name for b in rig.data.bones
-         if b.name not in EXCLUDE and b.name in gworld and
-         not any(s in b.name for s in ("_Thigh", "_Calf", "_Foot", "_Toe"))}
+upper_chest_up = {b.name for b in rig.data.bones
+                  if (is_descendant_or_self(b, "Bip01_Spine1") or b.name in PROPS) and b.name in gworld}
 
 scene = bpy.context.scene
 scene.render.fps, scene.render.fps_base = 30, 1
@@ -53,9 +87,15 @@ previous = None
 try:
     for tick in ticks:
         world = walk.world_matrices(walk.local_matrices(tick))
-        onto_walk = world["Bip01"] @ np.linalg.inv(gworld["Bip01"])
-        for bone in upper:
-            world[bone] = onto_walk @ gworld[bone]
+        spine = world["Bip01_Spine"].copy()
+        spine[:3, :3] = slerp_rot(spine[:3, :3], gworld["Bip01_Spine"][:3, :3], SPINE_BLEND)
+        world["Bip01_Spine"] = spine
+        spine1_attach = (g_spine1_local @ spine)[3, :3]
+        shift = spine1_attach - gworld["Bip01_Spine1"][3, :3]
+        for bone in upper_chest_up:
+            m = gworld[bone].copy()
+            m[3, :3] += shift
+            world[bone] = m
         previous = pzrig.set_pose(rig, world, previous)
         frame = tick * 30 / walk.ticks
         for pb in rig.pose.bones:
@@ -68,4 +108,4 @@ action.use_frame_range = True
 action.frame_start, action.frame_end = ticks[0] * 30 / walk.ticks, ticks[-1] * 30 / walk.ticks
 
 bpy.ops.wm.save_as_mainfile(filepath=blend)
-print(f"guard_walk_mix action={action_name} frames={len(ticks)} upper={len(upper)}")
+print(f"guard_walk_mix action={action_name} frames={len(ticks)} upper={len(upper_chest_up)}")
