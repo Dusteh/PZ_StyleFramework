@@ -1507,8 +1507,19 @@ do
     end
     check(page.view == "main" and btn("attack", "chain").enabled and not btn("attack", "ability").enabled,
         "page: main view; the attack chain opens, no school without a focus")
-    check(not btn("guard", "ability").enabled and not btn("hk1", "chain").enabled and btn("hk1", "ability").enabled,
-        "page: guard ability and HK chains are placeholders; the HK ability opens the picker")
+    check(btn("guard", "ability").enabled and not btn("hk1", "chain").enabled and btn("hk1", "ability").enabled and
+        not btn("sneak", "ability").enabled,
+        "page: the guard ability opens the block pick; HK chains and sneak ability are placeholders")
+    -- The block pick: choose the framework's block for the guard, then clear it.
+    page:openBlock()
+    local bp = page.blockPicker
+    check(page.view == "block" and #bp.list.items >= 1, "page: the block picker lists known block abilities")
+    bp:onChoose()
+    check(SF.getGuardAbilityId(p) == "sf_block", "block pick: Choose sets the guard's block")
+    bp:onClear()
+    check(SF.getGuardAbilityId(p) == nil, "block pick: Clear drops it")
+    bp:onBack()
+    check(page.view == "main", "block pick: Back returns to the sections")
     check(page:holdingText():find("UI_SF_Slot_primary: Katana", 1, true) ~= nil and
         page:holdingText():find("UI_SF_Slot_both", 1, true) == nil, "page: the holding line names the live slots")
     check(btn("attack", "chain").title:find("Chain style", 1, true) ~= nil,
@@ -1796,7 +1807,7 @@ do
     local ok, problem = pcall(function()
         page:refresh(true)
         page:render()
-        for _, kind in ipairs({ "chain", "guard", "rest", "sneak", "school" }) do
+        for _, kind in ipairs({ "chain", "guard", "rest", "sneak", "school", "block" }) do
             page.mainSelected = { kind = kind }
             page:render()
         end
@@ -1808,7 +1819,7 @@ do
     end)
     check(ok, "page: main view and pickers draw (" .. tostring(problem) .. ")")
     local widest, most = 0, 0
-    for _, kind in ipairs({ "chain", "guard", "rest", "sneak", "school" }) do
+    for _, kind in ipairs({ "chain", "guard", "rest", "sneak", "school", "block" }) do
         page.mainSelected = { kind = kind }
         local lines = page:detailLines()
         most = math.max(most, #lines)

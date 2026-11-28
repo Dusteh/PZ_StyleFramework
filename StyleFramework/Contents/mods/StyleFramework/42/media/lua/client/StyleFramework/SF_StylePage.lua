@@ -128,6 +128,8 @@ local function readView(player)
         poses = { guard = { pose = pose, picked = picked }, rest = { pose = rest, picked = restPicked },
             sneak = { pose = sneak, picked = sneakPicked } }, layers = schoolLayers(player, loadout),
         chosen = SF.getChosenLayerId(player),
+        blocks = SF.knownBlockAbilities(player), blockPick = SF.getGuardAbilityId(player),
+        guardActive = SF.guardAbilityFor(player, SF.guardItem(player)),
     }
     local parts = { loadout.signature, tostring(source), next and next.ref or "-", pose and pose.id or "-",
         tostring(picked), rest and rest.id or "-", tostring(restPicked),
@@ -139,6 +141,10 @@ local function readView(player)
     end
     for _, layer in ipairs(view.layers) do
         parts[#parts + 1] = "L" .. layer.id
+    end
+    parts[#parts + 1] = "B" .. tostring(view.blockPick)
+    for _, ability in ipairs(view.blocks) do
+        parts[#parts + 1] = "B" .. ability.id
     end
     for slot = 1, SF.ABILITY_SLOTS do
         parts[#parts + 1] = tostring(SF.getAbilitySlotId(player, slot))
@@ -593,7 +599,166 @@ function SFLayerPicker:render()
     end
 end
 
--- The Styles page itself: the per-input sections, plus the two pickers as sub-views.
+-- The block picker: the block abilities the player knows, choose one for the guard or clear. A sub-view.
+local SFBlockPicker = ISPanelJoypad:derive("SFBlockPicker")
+
+function SFBlockPicker:new(x, y, page)
+    local o = ISPanelJoypad.new(self, x, y, WIDTH - PAD * 2, 100)
+    o.page = page
+    o.background = false
+    o.selected = nil
+    return o
+end
+
+function SFBlockPicker:createChildren()
+    ISPanelJoypad.createChildren(self)
+    self.backButton = ISButton:new(0, 0, 90, BUTTON_HGT, getText("UI_SF_Back"), self, SFBlockPicker.onBack)
+    self.backButton:initialise()
+    self:addChild(self.backButton)
+    self.list = ISScrollingListBox:new(0, BUTTON_HGT + PAD, self.width, LIST_HGT)
+    self.list:initialise()
+    self.list:instantiate()
+    self.list.itemheight = ROW_HGT
+    self.list.font = UIFont.Small
+    self.list.drawBorder = true
+    self.list.doDrawItem = SFBlockPicker.drawRow
+    self.list:setOnMouseDownFunction(self, SFBlockPicker.onSelect)
+    self:addChild(self.list)
+    self.detailY = BUTTON_HGT + PAD + LIST_HGT + PAD
+    local row1 = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+    local half = math.floor((self.width - PAD) / 2)
+    self.chooseButton = ISButton:new(0, row1, half, BUTTON_HGT, getText("UI_SF_Choose"), self, SFBlockPicker.onChoose)
+    self.chooseButton:initialise()
+    self:addChild(self.chooseButton)
+    self.clearButton = ISButton:new(half + PAD, row1, half, BUTTON_HGT, getText("UI_SF_Clear"), self, SFBlockPicker.onClear)
+    self.clearButton:initialise()
+    self:addChild(self.clearButton)
+    self.fullHeight = row1 + BUTTON_HGT + PAD
+    self:setHeight(self.fullHeight)
+end
+
+function SFBlockPicker:player()
+    return self.page:player()
+end
+
+function SFBlockPicker:refresh(force)
+    local player = self:player()
+    if not player then
+        return
+    end
+    local list = self.list
+    local yScroll = list:getYScroll()
+    list:clear()
+    list.selected = -1
+    for _, ability in ipairs(SF.knownBlockAbilities(player)) do
+        local item = list:addItem(tr(ability.name), { ability = ability, select = { kind = "block", id = ability.id } })
+        if sameSelection(item.item.select, self.selected) then
+            list.selected = item.itemindex
+        end
+    end
+    if #list.items == 0 then
+        list:addItem(getText("UI_SF_Abilities_None"), { info = true })
+    end
+    if list.selected == -1 and list.items[1] and list.items[1].item.select then
+        self.selected = list.items[1].item.select
+        list.selected = 1
+    end
+    list:setYScroll(yScroll)
+    self:updateButtons()
+end
+
+function SFBlockPicker:selectedAbility()
+    local row = self.list.items[self.list.selected]
+    return row and row.item and row.item.ability or nil
+end
+
+function SFBlockPicker:updateButtons()
+    local player = self:player()
+    local ability = self:selectedAbility()
+    local pick = player and SF.getGuardAbilityId(player)
+    self.chooseButton:setEnable(ability ~= nil and pick ~= ability.id)
+    self.clearButton:setEnable(ability ~= nil and pick == ability.id)
+end
+
+function SFBlockPicker:onSelect(row)
+    if row and row.select then
+        self.selected = row.select
+    end
+    self:updateButtons()
+end
+
+function SFBlockPicker:onChoose()
+    local player, ability = self:player(), self:selectedAbility()
+    if player and ability then
+        SF.setGuardAbility(player, ability.id)
+        self.page:refresh(true)
+        self:refresh(true)
+    end
+end
+
+function SFBlockPicker:onClear()
+    local player = self:player()
+    if player then
+        SF.setGuardAbility(player, nil)
+        self.page:refresh(true)
+        self:refresh(true)
+    end
+end
+
+function SFBlockPicker:onBack()
+    self.page:setView("main")
+end
+
+function SFBlockPicker.drawRow(list, y, item)
+    local row = item.item
+    local textY = y + (item.height - FONT_HGT_SMALL) / 2
+    local picker = list.parent
+    local selected = picker and row.select and sameSelection(row.select, picker.selected)
+    if selected then
+        list:drawSelection(0, y, list:getWidth(), item.height - 1)
+    elseif row.select and list.mouseoverselected == item.index and list:isMouseOver() and
+            not list:isMouseOverScrollBar() then
+        list:drawMouseOverHighlight(0, y, list:getWidth(), item.height - 1)
+    end
+    if row.info then
+        list:drawText(item.text, INDENT, textY, COLOR.idle.r, COLOR.idle.g, COLOR.idle.b, 1, UIFont.Small)
+        return y + item.height
+    end
+    list:drawText(item.text, INDENT, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
+    local player = picker and picker:player()
+    if row.ability and player and SF.getGuardAbilityId(player) == row.ability.id then
+        drawRight(list, getText("UI_SF_Status_Chosen"), textY, COLOR.active)
+    end
+    return y + item.height
+end
+
+function SFBlockPicker:detailLines()
+    local ability = self:selectedAbility()
+    local player = self:player()
+    local lines = {}
+    if ability then
+        if ability.description then
+            wrapInto(tr(ability.description), COLOR.dim, lines, self.width)
+        end
+        local pick = player and SF.getGuardAbilityId(player)
+        local state = getText(pick == ability.id and "UI_SF_Detail_BlockOn" or "UI_SF_Detail_BlockOff")
+        wrapInto(state, COLOR.text, lines, self.width)
+        while #lines > DETAIL_LINES do
+            table.remove(lines, 1)
+        end
+    end
+    return lines
+end
+
+function SFBlockPicker:render()
+    ISPanelJoypad.render(self)
+    for i, line in ipairs(self:detailLines()) do
+        self:drawText(line.text, 0, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
+            line.color.b, 1, UIFont.Small)
+    end
+end
+
+-- The Styles page itself: the per-input sections, plus the pickers as sub-views.
 local SFStylePage = ISPanelJoypad:derive("SFStylePage")
 
 function SFStylePage:new(x, y, playerNum)
@@ -645,6 +810,11 @@ function SFStylePage:createChildren()
     self.layerPicker:createChildren()
     self:addChild(self.layerPicker)
     self.layerPicker:setVisible(false)
+    self.blockPicker = SFBlockPicker:new(PAD, self.headerH, self)
+    self.blockPicker:initialise()
+    self.blockPicker:createChildren()
+    self:addChild(self.blockPicker)
+    self.blockPicker:setVisible(false)
     self.detailY = self.headerH + self.mainHeight + PAD
     self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
     self:setHeight(self.fullHeight)
@@ -669,15 +839,24 @@ function SFStylePage:setView(view, slot, group)
     end
     self.abilityPicker:setVisible(view == "abilities")
     self.layerPicker:setVisible(view == "layers")
+    self.blockPicker:setVisible(view == "block")
     if view == "abilities" then
         self.abilityPicker.slot = slot
         self.abilityPicker.group = group
         self.abilityPicker:refresh(true)
     elseif view == "layers" then
         self.layerPicker:refresh(true)
+    elseif view == "block" then
+        self.blockPicker:refresh(true)
     end
-    local h = main and self.mainHeight
-        or (view == "abilities" and self.abilityPicker.fullHeight or self.layerPicker.fullHeight)
+    local h = self.mainHeight
+    if view == "abilities" then
+        h = self.abilityPicker.fullHeight
+    elseif view == "layers" then
+        h = self.layerPicker.fullHeight
+    elseif view == "block" then
+        h = self.blockPicker.fullHeight
+    end
     self.detailY = self.headerH + h + PAD
     self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
     self:setHeight(self.fullHeight)
@@ -689,6 +868,10 @@ end
 
 function SFStylePage:openLayers()
     self:setView("layers")
+end
+
+function SFStylePage:openBlock()
+    self:setView("block")
 end
 
 function SFStylePage:refresh(force)
@@ -707,6 +890,8 @@ function SFStylePage:refresh(force)
         self.abilityPicker:refresh(true)
     elseif self.view == "layers" then
         self.layerPicker:refresh(true)
+    elseif self.view == "block" then
+        self.blockPicker:refresh(true)
     end
 end
 
@@ -723,9 +908,15 @@ function SFStylePage:updateMain()
     b.attack.chain:setTooltip(getText("UI_SF_Chain_tooltip"))
     for _, kind in ipairs({ "guard", "sneak", "rest" }) do
         local shown = view.poses and view.poses[kind] or {}
-        b[kind].ability:setTitle(getText("UI_SF_None"))
-        b[kind].ability:setEnable(false)
-        b[kind].ability:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+        if kind == "guard" then
+            b.guard.ability:setTitle(view.guardActive and tr(view.guardActive.name) or getText("UI_SF_None"))
+            b.guard.ability:setEnable(#(view.blocks or {}) > 0)
+            b.guard.ability:setTooltip(getText("UI_SF_BlockPick_tooltip"))
+        else
+            b[kind].ability:setTitle(getText("UI_SF_None"))
+            b[kind].ability:setEnable(false)
+            b[kind].ability:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+        end
         b[kind].chain:setTitle(shown.pose and tr(shown.pose.name) or getText("UI_SF_" .. POSE_NAMES[kind] .. "None"))
         b[kind].chain:setEnable(true)
         b[kind].chain:setTooltip(getText("UI_SF_" .. POSE_NAMES[kind] .. "Pick_tooltip"))
@@ -756,7 +947,10 @@ function SFStylePage:onAttackChain()
     SFChainEditor.open(self.playerNum, { mode = "chain" }, function() self:refresh(true) end)
 end
 
-function SFStylePage:onGuardAbility() end
+function SFStylePage:onGuardAbility()
+    self.mainSelected = { kind = "block" }
+    self:openBlock()
+end
 function SFStylePage:onSneakAbility() end
 function SFStylePage:onRestAbility() end
 function SFStylePage:onHkChain() end
@@ -838,6 +1032,9 @@ function SFStylePage:detailLines()
         local layer = view.chosen and SF.getLayer(view.chosen)
         description = layer and tr(layer.description) or ""
         state = getText(view.chosen and "UI_SF_Detail_SchoolOn" or "UI_SF_Detail_SchoolOff")
+    elseif sel.kind == "block" then
+        description = view.guardActive and tr(view.guardActive.description) or ""
+        state = getText(view.blockPick and "UI_SF_Detail_BlockOn" or "UI_SF_Detail_BlockOff")
     end
     local lines = description ~= "" and wrapInto(description, COLOR.dim, {}, WIDTH - PAD * 2) or {}
     local stateLines = wrapInto(state, COLOR.text, {}, WIDTH - PAD * 2)
