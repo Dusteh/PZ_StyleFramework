@@ -7074,7 +7074,7 @@ AnimTicksPerSecond  {
  4800;
 }
 
-AnimationSet PSF_DodgeBack {
+AnimationSet SF_DodgeBack {
  Animation {
   { Dummy01 }
   AnimationKey S {

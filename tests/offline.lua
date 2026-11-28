@@ -2467,6 +2467,33 @@ do
     isKeyDown, Keyboard = keyWas, kbWas
 end
 
+-- The dodge clips: the game registers an anims_X clip under the AnimationSet name inside the .x, not the file's
+-- name, so a renamed file whose inside still says the old name resolves to nothing and the node plays no animation.
+do
+    local root = here .. "/StyleFramework/Contents/mods/StyleFramework/"
+    local names = {}
+    local pipe = io.popen('find "' .. root .. 'common/media/anims_X" -name "*.x" 2>/dev/null')
+    for path in pipe:lines() do
+        local base = path:match("([^/]+)%.x$")
+        local file = io.open(path, "r")
+        local internal
+        for line in file:lines() do
+            internal = line:match("^AnimationSet%s+([%w_]+)%s*{")
+            if internal then break end
+        end
+        file:close()
+        check(internal == base, "clips: " .. base .. ".x names itself " .. tostring(internal) .. " inside")
+        names[internal] = true
+    end
+    pipe:close()
+    for _, dir in ipairs({ "left", "right", "back" }) do
+        local file = io.open(root .. "42/media/AnimSets/player/aim/SF_dodge_" .. dir .. ".xml", "r")
+        local anim = file and file:read("*a"):match("<m_AnimName>([^<]+)</m_AnimName>")
+        if file then file:close() end
+        check(anim ~= nil and names[anim] == true, "dodge: the " .. dir .. " node's clip resolves by name")
+    end
+end
+
 -- Techniques: an ability with moves plays its chain as the swings (getCombo prefers it), a press is one cycle, each
 -- hit lands onHit, and the chain is the player's own per technique (edited in the editor's technique mode).
 do

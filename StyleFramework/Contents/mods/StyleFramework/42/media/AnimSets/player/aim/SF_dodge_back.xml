@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Style Framework's dodge back: our own clip (SF_DodgeBack), root motion on Bip01 carries the player. It needs
-     SFDodging true and SFDodge "left"; the clip's end events put both back. The clip is authored by tools/anim
+     SFDodging true and SFDodge "back"; the clip's end events put both back. The clip is authored by tools/anim
      (moved here from the discontinued Photon Sword Forms). -->
 <animNode>
 	<m_Name>SF_dodge_back</m_Name>

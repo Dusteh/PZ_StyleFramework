@@ -7074,7 +7074,7 @@ AnimTicksPerSecond  {
  4800;
 }
 
-AnimationSet PSF_DodgeLeft {
+AnimationSet SF_DodgeLeft {
  Animation {
   { Dummy01 }
   AnimationKey S {
