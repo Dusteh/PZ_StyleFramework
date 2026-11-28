@@ -1,6 +1,6 @@
 -- Ability keys (SF_Options.lua): each slot's key uses what the player put in that slot (SF_Abilities.lua), and the
--- Abilities key opens the window (SF_AbilityWindow.lua). A refusal says why over the player's head. Nothing is
--- slotted for the player; when they come to know an ability, they're told once and pointed at the window.
+-- Abilities key opens the Styles tab's ability picker (SF_InfoTab.lua). A refusal says why over the player's head.
+-- Nothing is slotted for the player; when they come to know an ability, they're told once and pointed at the picker.
 local SF = require "StyleFramework/SF_Abilities"
 local SFO = require "StyleFramework/SF_Options"
 

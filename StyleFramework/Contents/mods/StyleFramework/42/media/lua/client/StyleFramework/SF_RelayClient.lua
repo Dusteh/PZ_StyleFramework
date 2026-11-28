@@ -2,6 +2,7 @@
 -- states the server passes on onto the other players. Only on a multiplayer client.
 require "StyleFramework/SF_Attacks" -- the move and heavy state the snapshot sends
 require "StyleFramework/SF_Guard"   -- and the guard
+require "StyleFramework/SF_Block"   -- and the guard's block ability
 require "StyleFramework/SF_Grip"    -- and the guard pose, and the grip effect
 local SF = require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Effects"

@@ -23,6 +23,10 @@
 --   SFDevKit.spawnKind(kind)    one NPC of an NPC mod ("alife", "bandits", "echoes", "knoxbound") a few tiles east,
 --                                friendly where the mod allows; nil, why when it isn't loaded or refuses.
 --                                SFDevKit.nearestOfKind(kind, radius) finds one.
+--   SFDevKit.guardAbilities()    the block abilities you know (SF_Block.lua), which fit what you hold, your pick,
+--                                and the one the guard uses now
+--   SFDevKit.guardAbility(id)    pick the block ability your guard uses ("sf_block", "photonsword_guard",
+--                                "awakened_ward"...); no id clears the pick (the guard then takes the best fit)
 --   SFDevKit.testAll()           every powers mod's in-game tests, one after another (Awakened's AWKTest, Photon
 --                                Sword's PSTest, not its A-Life duels): before each, one NPC of every loaded NPC mod
 --                                spawned if none is within 7 tiles, so the NPC tests run; then each mod's hand-testing setup (spells and powers learned, tainted
@@ -137,6 +141,30 @@ function SFDevKit.status()
     say("disabled: " .. (#disabled > 0 and table.concat(disabled, ", ") or "none"))
 end
 
+function SFDevKit.guardAbilities()
+    require "StyleFramework/SF_Block"
+    local p = player()
+    local item = SF.guardItem(p)
+    local active = SF.getActiveGuardAbility(p)
+    say("guard item: " .. tostring(item and item:getFullType()) .. "; pick: " .. tostring(SF.getGuardAbilityId(p))
+        .. "; in use: " .. tostring(active and active.id))
+    for _, ability in ipairs(SF.knownBlockAbilities(p)) do
+        say(string.format("  %s (%s) fits=%s auto=%s", ability.id, getText(ability.name),
+            tostring(SF._Block.fits(ability, p, item)), tostring(ability.auto)))
+    end
+end
+
+function SFDevKit.guardAbility(id)
+    require "StyleFramework/SF_Block"
+    local p = player()
+    if SF.setGuardAbility(p, id) then
+        local active = SF.getActiveGuardAbility(p)
+        say("guard pick: " .. tostring(id) .. "; in use with what you hold: " .. tostring(active and active.id))
+    else
+        say("not a block ability you know: " .. tostring(id) .. " (SFDevKit.guardAbilities() lists them)")
+    end
+end
+
 function SFDevKit.choose(slot, id)
     SF.choose(player(), slot, id)
     SFDevKit.status()
@@ -242,6 +270,26 @@ function SFDevKit.spark(slot)
     if SF.setAbilitySlot(p, slot or 1, "sf_dev_spark") then
         local key = SF.abilitySlotKeyName and SF.abilitySlotKeyName(slot or 1) or ""
         say("Dev: Spark in slot " .. (slot or 1) .. (key ~= "" and (" [" .. key .. "]") or "") .. ", charge " .. SFDevKit.charge)
+    end
+end
+
+-- Opens the character window's Styles tab on its sections (the per-input page).
+function SFDevKit.styles()
+    local p = player()
+    if SF.openAbilitiesTab and SF.openAbilitiesTab(p) then
+        local w = getPlayerInfoPanel(p:getPlayerNum())
+        if w and w.sfStylePage then w.sfStylePage:setView("main") end
+        say("Styles tab open")
+    end
+end
+
+-- Opens the Styles tab's ability picker (on a slot's row if given).
+function SFDevKit.abilities(slot)
+    local p = player()
+    if SF.openAbilitiesTab and SF.openAbilitiesTab(p) then
+        local w = getPlayerInfoPanel(p:getPlayerNum())
+        if w and w.sfStylePage then w.sfStylePage:openAbilities(slot) end
+        say("ability picker open" .. (slot and (" (slot " .. slot .. ")") or ""))
     end
 end
 

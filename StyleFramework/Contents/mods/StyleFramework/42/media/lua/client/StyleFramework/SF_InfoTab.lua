@@ -1,16 +1,17 @@
 -- Adds the Styles page (SF_StylePage.lua) as a tab of each local player's character info window, after its own
--- tabs, and opens it with the Open Styles key (SF_Options.lua; K by default). Once any mod registers an
--- ability (SF_Abilities.lua), an Abilities tab (SF_AbilityPage.lua) follows it.
+-- tabs, and opens it with the Open Styles key (SF_Options.lua; K by default). The abilities live in the Styles
+-- page's own picker (the old Abilities tab and window are gone); SF.toggleAbilities / SF.openAbilitiesTab and the
+-- right-click "Abilities" entry open that picker, so mods that called them keep working.
 local SFStylePage = require "StyleFramework/SF_StylePage"
-local SFAbilityPage = require "StyleFramework/SF_AbilityPage"
 local SF = require "StyleFramework/SF_Abilities"
 local SFO = require "StyleFramework/SF_Options"
+require "StyleFramework/SF_AbilityInput"
 
 local function tabName()
     return getText("UI_SF_Tab")
 end
 
--- Adds the tabs to one info window, once each.
+-- Adds the tab to one info window, once.
 local function attach(window)
     if not window or not window.panel then
         return
@@ -21,29 +22,48 @@ local function attach(window)
         window.panel:addView(tabName(), page)
         window.sfStylePage = page
     end
-    if not window.sfAbilityPage and #SF.getAbilities() > 0 then
-        local page = SFAbilityPage:new(0, 8, window.playerNum or 0)
-        page:initialise()
-        window.panel:addView(getText("UI_SF_Abilities_Title"), page)
-        window.sfAbilityPage = page
-    end
 end
 
--- openAbilitiesTab(character): shows the Abilities tab of the player's character window.
-function SF.openAbilitiesTab(character)
+-- Shows the Styles tab and returns its page, or nil.
+local function stylePage(character)
     local num = character and character:getPlayerNum() or 0
     local window = getPlayerInfoPanel(num)
     if not window then
-        return false
+        return nil
     end
     attach(window)
-    if not window.sfAbilityPage then
-        return false
+    if not window.sfStylePage then
+        return nil
     end
     if not window:getIsVisible() then
-        window:toggleView(getText("UI_SF_Abilities_Title"))
+        window:toggleView(tabName())
     elseif window.panel and window.panel.activateView then
-        window.panel:activateView(getText("UI_SF_Abilities_Title"))
+        window.panel:activateView(tabName())
+    end
+    return window.sfStylePage
+end
+
+-- openAbilitiesTab(character): shows the Styles tab's ability picker (kept for mods that opened the old tab).
+function SF.openAbilitiesTab(character)
+    local page = stylePage(character)
+    if not page then
+        return false
+    end
+    page:openAbilities(nil, nil)
+    return true
+end
+
+-- toggleAbilities(character, group): opens the Styles tab's ability picker (on group only, if given); pressing the
+-- key again while it's open goes back to the sections. Replaces the old Abilities window.
+function SF.toggleAbilities(character, group)
+    local page = stylePage(character)
+    if not page then
+        return false
+    end
+    if page.view == "abilities" then
+        page:setView("main")
+    else
+        page:openAbilities(nil, group)
     end
     return true
 end
@@ -102,6 +122,17 @@ local function onKeyPressed(key)
         window:toggleView(tabName())
     end
 end
+
+-- "Abilities" on the right-click menu once one is known: opens the Styles tab's picker.
+Events.OnFillWorldObjectContextMenu.Add(function(playerNum, context, _, test)
+    if test then
+        return
+    end
+    local character = getSpecificPlayer(playerNum)
+    if character and #SF.knownAbilities(character) > 0 then
+        context:addOption(getText("UI_SF_Abilities_Title"), character, SF.toggleAbilities)
+    end
+end)
 
 Events.OnGameStart.Add(install)
 Events.OnCreatePlayer.Add(onCreatePlayer)

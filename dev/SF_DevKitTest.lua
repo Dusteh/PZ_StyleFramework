@@ -25,6 +25,10 @@
 --   SFTest.bodies()  Pooled bodies (SF.bodyToken, SF.sameBody), at once: a docile zombie spawned 2 tiles east is the
 --                    same body as its token; after the game's own IsoZombie:resetForReuse() it isn't, and a freeze
 --                    kept on it is dropped; removed from the world it isn't either. Results added to the same log.
+--   SFTest.guard()   Block abilities (SF_Block.lua), at once, standing in the open: the framework's block stays out of
+--                    the slots and SF.useAbility; picking it for the guard; with a katana in hand and the guard up, a
+--                    docile zombie's crowbar blow from in front is blocked (chances at 100%) for endurance, and one
+--                    from behind isn't. Your hand, pick, endurance and the sandbox are put back. Same log.
 --   SFTest.spawns()  The dev kit's NPC spawners (SFDevKit.spawnKind), over up to 12 s: one NPC of each NPC mod
 --                    (A-Life, Bandits, Echoes of Humanity, Knoxbound) spawned, and each found within 7 tiles as its
 --                    kind; a mod that isn't loaded is skipped. Results added to the same log. They stay in the world.
@@ -197,7 +201,21 @@ function SFTest.run()
             SFDevKit.charge = SFDevKit.CHARGE
         end
         local window = getPlayerInfoPanel(0)
-        check(window ~= nil and window.sfAbilityPage ~= nil, "the character window has an Abilities tab")
+        check(SF.openAbilitiesTab(player) == true and window ~= nil and window.sfStylePage ~= nil,
+            "the character window has a Styles tab, opened on the ability picker")
+        local page = window and window.sfStylePage
+        if page then
+            check(page.view == "abilities", "openAbilitiesTab shows the ability picker")
+            page:setView("main")
+            local sections = 0
+            for _ in pairs(page.mainButtons) do sections = sections + 1 end
+            check(sections == 4 + SF.ABILITY_SLOTS, "the Styles page has a section per input (attack/guard/sneak/rest + HK)")
+            check(not page.mainButtons.guard.ability.enabled and not page.mainButtons.hk1.chain.enabled,
+                "the guard ability and HK chains are placeholders")
+            page:openAbilities(1)
+            check(page.view == "abilities" and page.abilityPicker.slot == 1, "the HK row opens the picker on its slot")
+            page:setView("main")
+        end
         md.SFAbilities.slots = savedSlots
     end
 
@@ -508,6 +526,81 @@ function SFTest.spawns()
         end
     end
     Events.OnTick.Add(tick)
+end
+
+function SFTest.guard()
+    local SFB = require "StyleFramework/SF_Block"
+    local p = getSpecificPlayer(0)
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    check(SFB.isBlockAbility("sf_block"), "sf_block is a block ability")
+    local listed = false
+    for _, a in ipairs(SFB.getAbilities()) do if a.id == "sf_block" then listed = true end end
+    check(not listed, "it isn't among the abilities the window and tab list")
+    check(not SFB.setAbilitySlot(p, 1, "sf_block"), "it can't go in a slot")
+    local ok, why = SFB.useAbility(p, "sf_block")
+    check(not ok and why == "UI_SF_Ability_GuardOnly", "SF.useAbility refuses it (" .. tostring(why) .. ")")
+    local pickWas = SFB.getGuardAbilityId(p)
+    check(SFB.setGuardAbility(p, "sf_block") and SFB.getGuardAbilityId(p) == "sf_block", "it can be the guard's pick")
+    -- A katana in hand, chances at 100%, and a docile zombie with a crowbar's blow a tile in front.
+    local inv = p:getInventory()
+    local handWas, offWas = p:getPrimaryHandItem(), p:getSecondaryHandItem()
+    local katana = inv:AddItem("Base.Katana")
+    local crowbar = instanceItem("Base.Crowbar")
+    p:setPrimaryHandItem(katana)
+    p:setSecondaryHandItem(katana)
+    SandboxVars.StyleFramework = SandboxVars.StyleFramework or {}
+    local vars = SandboxVars.StyleFramework
+    local was = { vars.BlockChanceMin, vars.BlockChanceMax, vars.BlockEndurance }
+    vars.BlockChanceMin, vars.BlockChanceMax, vars.BlockEndurance = 100, 100, 3
+    local stats = p:getStats()
+    local endurance = stats:get(CharacterStat.ENDURANCE)
+    stats:set(CharacterStat.ENDURANCE, 1)
+    local f = p:getForwardDirection()
+    local fx, fy = f:getX(), f:getY()
+    local list = addZombiesInOutfit(math.floor(p:getX() + fx * 1.2), math.floor(p:getY() + fy * 1.2), p:getZ(), 1,
+        "Generic01", 50)
+    local zed = list and list:size() > 0 and list:get(0) or nil
+    if zed then
+        zed:setUseless(true)
+        zed:setX(p:getX() + fx * 1.2)
+        zed:setY(p:getY() + fy * 1.2)
+        check(SFB.getActiveGuardAbility(p) and SFB.getActiveGuardAbility(p).id == "sf_block",
+            "with a katana, the guard uses sf_block")
+        local hit = { attacker = zed, target = p, weapon = crowbar, authority = true }
+        check(SFB._Block.guardHit(hit) == nil, "guard down: the blow isn't blocked")
+        SFB.setGuarding(p, true)
+        check(SFB._Block.guardHit(hit) == true, "guard up: a blow from in front is blocked")
+        check(math.abs(stats:get(CharacterStat.ENDURANCE) - 0.97) < 0.005,
+            string.format("... for 3%% endurance (%.3f left)", stats:get(CharacterStat.ENDURANCE)))
+        zed:setX(p:getX() - fx * 1.2)
+        zed:setY(p:getY() - fy * 1.2)
+        check(SFB._Block.guardHit(hit) == nil, "a blow from behind isn't")
+        SFB.setGuarding(p, false)
+        zed:removeFromWorld()
+        zed:removeFromSquare()
+    else
+        lines[#lines + 1] = "skip couldn't spawn a zombie for the blows"
+    end
+    vars.BlockChanceMin, vars.BlockChanceMax, vars.BlockEndurance = was[1], was[2], was[3]
+    stats:set(CharacterStat.ENDURANCE, endurance)
+    p:setPrimaryHandItem(handWas)
+    p:setSecondaryHandItem(offWas)
+    inv:Remove(katana)
+    SFB.setGuardAbility(p, pickWas)
+    local summary = string.format("Style Framework guard: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
+    if okW and writer then
+        for _, l in ipairs(lines) do writer:write(l .. "\n") end
+        writer:close()
+    end
 end
 
 function SFTest.bodies()

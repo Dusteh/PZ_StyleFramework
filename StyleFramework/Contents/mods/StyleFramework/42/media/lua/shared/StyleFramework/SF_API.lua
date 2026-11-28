@@ -87,7 +87,12 @@
 --
 -- Abilities (SF_Abilities.lua): things a player uses on a key, from any mod (spells, techniques): SF.registerAbility,
 -- SF.registerResource (what they cost; endurance is built in), and the shared slots every mod's abilities go in
--- (SF.setAbilitySlot, SF.useAbility). The Abilities window and keys are the framework's (SF_AbilityWindow.lua).
+-- (SF.setAbilitySlot, SF.useAbility). The ability picker (in the Styles tab) and keys are the framework's
+-- (SF_StylePage.lua, SF_InfoTab.lua); SF.toggleAbilities / SF.openAbilitiesTab open that picker.
+-- Block abilities (class = "block"; SF_Block.lua) are the guard's: used only with the Guard key, never slotted or
+-- listed. Each player picks one (SF.setGuardAbility, SF.getGuardAbilityId); SF.getActiveGuardAbility is the one in
+-- use with what they hold (the pick, else the best auto fit), and it judges the hits on a raised guard. The
+-- framework's own, sf_block, blocks a melee blow from in front with any melee weapon.
 --
 -- Player picks, disabled styles, the player's chain and guard poses (SF_Moves.lua) and chosen layer (SF_Layers.lua)
 -- persist in the player's modData under "StyleFramework". (SF.choose's per-item picks stay in the API, but the

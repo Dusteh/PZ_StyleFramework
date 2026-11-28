@@ -1,6 +1,6 @@
 -- Abilities: things a player casts or performs on a key, from any mod (spells, sword techniques...). Every mod's
 -- abilities share one set of SF.ABILITY_SLOTS slots, each cast with its key (Options > Mods > Style Framework); the
--- player puts any ability they know in any slot, in the Abilities window (SF_AbilityWindow.lua). Nothing is slotted
+-- player puts any ability they know in any slot, in the Styles tab's ability picker (SF_StylePage.lua). Nothing is slotted
 -- for them: a slot holds what the player put there, and keeps it while the ability is unavailable (its mod off, or
 -- forgotten), so it comes back when the ability does.
 --
@@ -29,6 +29,11 @@
 --       server = function(caster, target, point, data) end, -- the world's side (SF_Effects.lua); false cancels
 --       show = function(caster, target, point, data) end,   -- every client
 --   }
+--
+-- A block ability (class = "block") is what a raised guard does, used only through the Guard key: never in the
+-- Abilities window, the Abilities tab or a mod's book (SF.getAbilities leaves it out), never in a slot, never used
+-- with SF.useAbility. SF_Block.lua has its fields (fits, block, raise, auto) and the player's pick for the guard;
+-- aim and range are optional for one (needed only if it raises something through its effect, as a shield does).
 --
 --   SF.registerResource("mymod_mana", {
 --       name = "UI_MyMod_Mana",        -- what the window and a refusal ("Not enough Mana") call it
@@ -147,7 +152,11 @@ function SF.registerAbility(def)
     if abilities[def.id] then
         error("StyleFramework.registerAbility: an ability '" .. def.id .. "' is already registered", 2)
     end
-    if type(def.aim) ~= "function" or type(def.range) ~= "number" then
+    if def.class ~= nil and def.class ~= "block" then
+        error("StyleFramework.registerAbility(" .. def.id .. "): class must be nil or \"block\"", 2)
+    end
+    local isBlock = def.class == "block"
+    if (not isBlock or def.aim ~= nil) and (type(def.aim) ~= "function" or type(def.range) ~= "number") then
         error("StyleFramework.registerAbility(" .. def.id .. "): expected aim = function and range = tiles", 2)
     end
     if def.learn == nil and def.known == nil then
@@ -165,7 +174,7 @@ function SF.registerAbility(def)
         description = def.description, colour = def.colour or { 0.8, 0.8, 0.85 }, learn = def.learn,
         known = def.known, range = def.range, cost = def.cost or {}, cooldown = def.cooldown or 0,
         inVehicle = def.inVehicle == true, projectile = def.projectile == true, aim = def.aim, server = def.server, show = def.show,
-        effect = Abilities.EFFECT_PREFIX .. def.id }
+        effect = Abilities.EFFECT_PREFIX .. def.id, class = isBlock and "block" or "slot" }
     -- Fields the framework doesn't use (a mod's own) are kept on the ability untouched.
     for k, v in pairs(def) do
         if ability[k] == nil then
@@ -174,6 +183,9 @@ function SF.registerAbility(def)
     end
     abilities[def.id] = ability
     order[#order + 1] = def.id
+    if isBlock and not ability.aim then
+        return ability
+    end
     SF.registerEffect(ability.effect, {
         range = ability.range,
         waitForServer = true,
@@ -223,23 +235,44 @@ function SF.getAbilityGroup(group)
     return groups[group] or {}
 end
 
--- The registered abilities in the order they were registered (only group's, if given).
+-- Whether an ability is a block ability (the guard's; SF_Block.lua).
+function SF.isBlockAbility(ability)
+    if type(ability) == "string" then
+        ability = abilities[ability]
+    end
+    return ability ~= nil and ability.class == "block"
+end
+
+-- The registered abilities that go in slots, in the order they were registered (only group's, if given). Block
+-- abilities are left out: they're the guard's (SF.getBlockAbilities).
 function SF.getAbilities(group)
     local out = {}
     for _, id in ipairs(order) do
-        if group == nil or abilities[id].group == group then
+        local ability = abilities[id]
+        if ability.class ~= "block" and (group == nil or ability.group == group) then
+            out[#out + 1] = ability
+        end
+    end
+    return out
+end
+
+-- The registered block abilities, in the order they were registered.
+function SF.getBlockAbilities()
+    local out = {}
+    for _, id in ipairs(order) do
+        if abilities[id].class == "block" then
             out[#out + 1] = abilities[id]
         end
     end
     return out
 end
 
--- The groups, in the order their first ability was registered.
+-- The groups of the slot abilities, in the order their first ability was registered.
 function SF.getAbilityGroups()
     local out, seen = {}, {}
     for _, id in ipairs(order) do
         local group = abilities[id].group
-        if not seen[group] then
+        if abilities[id].class ~= "block" and not seen[group] then
             seen[group] = true
             out[#out + 1] = group
         end
@@ -312,10 +345,10 @@ function SF.getAbilitySlotId(character, slot)
     return slotData(character)[slot]
 end
 
--- The ability in slot, if it's registered and known now.
+-- The ability in slot, if it's registered, known now, and not a block ability.
 function SF.getAbilitySlot(character, slot)
     local id = slotData(character)[slot]
-    if id and abilities[id] and SF.knowsAbility(character, id) then
+    if id and abilities[id] and abilities[id].class ~= "block" and SF.knowsAbility(character, id) then
         return abilities[id]
     end
     return nil
@@ -327,7 +360,7 @@ function SF.setAbilitySlot(character, slot, id)
     if type(slot) ~= "number" or slot < 1 or slot > SF.ABILITY_SLOTS or slot % 1 ~= 0 then
         return false
     end
-    if id ~= nil and not SF.knowsAbility(character, id) then
+    if id ~= nil and (not SF.knowsAbility(character, id) or abilities[id].class == "block") then
         return false
     end
     local slots = slotData(character)
@@ -411,14 +444,23 @@ function SF.abilityAimPoint(character, range)
 end
 
 -- useAbility(character, id): a local player uses an ability they know, slotted or not. Returns true, or false, a
--- translation key saying why not, and its argument (the seconds left, the resource lacking).
+-- translation key saying why not, and its argument (the seconds left, the resource lacking). A block ability is
+-- refused ("only with the guard"): the guard raises it (SF.useGuardAbility, SF_Block.lua).
 function SF.useAbility(character, id)
+    return Abilities.use(character, id, false)
+end
+
+-- use(character, id, viaGuard): useAbility, and for the guard (viaGuard) a block ability's raise as well.
+function Abilities.use(character, id, viaGuard)
     if not character or character:isDead() then
         return false, "UI_SF_Ability_Cannot"
     end
     local ability = abilities[id]
     if not ability or not SF.knowsAbility(character, id) then
         return false, "UI_SF_Ability_Unknown"
+    end
+    if ability.class == "block" and (not viaGuard or not ability.aim) then
+        return false, "UI_SF_Ability_GuardOnly"
     end
     -- A channelled ability (SF_Channels.lua) used again while it runs ends it, free.
     if Abilities.channelRelease and Abilities.channelRelease(character, id) then

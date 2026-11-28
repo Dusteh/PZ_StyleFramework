@@ -58,11 +58,12 @@ should feel. Its styles, animations and clips are its own or come from the mods 
    animation variables: each slot's active style, and (with actions) its move, blocking and casting flags. A style's
    AnimSets key on those variables. Two styles therefore never fight over variables, and a style doesn't need to
    wrap another style to take over.
-6. **Actions, not just attacks.** A style defines actions: attacks and combos, blocks, dodges, and special
-   actions such as a spell cast or a stance change. Each action names its input (attack, aim plus a key, a
-   hotkey), its animation, its cost (stamina, or a resource the style defines), and its effect. The framework
-   provides input routing, timing, cooldowns and the multiplayer relay, so a style only describes what's
-   different about it.
+6. **Actions, not just attacks.** Besides the player's chain of attacks, there are abilities on keys (spells,
+   techniques), the guard's block abilities, and a dodge. Each names its input (a slot's key, the Guard key, the
+   dodge key), its cost (endurance, or a resource a mod defines) and its effect; techniques also play a chain of
+   moves. The framework provides input routing, timing, cooldowns and the multiplayer relay, so a mod only describes
+   what's different about it. No stances as a mode: switching what a player swings would fight their own chain
+   (decided 2026-11-27).
 7. **Optional progression.** Learning (books, trainers, starting traits) and mastery are framework features a style
    can turn on. A style that doesn't want them just works whenever its loadout fits.
 8. **Safe to build on.** The public API (`SF_API.lua`) stays backward compatible once released. Styles from
@@ -97,8 +98,8 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Loadout.lua` | The loadout snapshot: hand items, the slots (which are live and what each holds), the grip (two-handed, one-handed, off-handed, empty-handed), worn items by body location id, aiming, sneaking, in a vehicle, and a signature that changes with any of them. |
 | `shared/StyleFramework/SF_Match.lua` | Compiles a style's `item` spec and its declarative `match`, and refuses unknown fields when the style registers. |
 | `client/StyleFramework/SF_Selector.lua` | Keeps each local player's slots current: polls the loadout signature every 6 player updates, and re-checks at once on the game's equip and clothing events (which don't fire for every change, hence the poll). |
-| `client/StyleFramework/SF_StylePage.lua` | The Styles page: the player's chain with each step's grip, the held item's guard pose, the school on a focus, and the styles they know. Built only on the public API. |
-| `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, and opens it with the Open Styles key; and the Abilities tab once any ability is registered. |
+| `client/StyleFramework/SF_StylePage.lua` | The Styles page: a section per input (Attack, Guard, Sneak, Rest, SF HK 1..3), each with its ability and animation chain; the school on a focus, and the ability picker (the old Abilities tab) as a sub-view. Built only on the public API. |
+| `client/StyleFramework/SF_InfoTab.lua` | Adds the page as a Styles tab of each local player's character window, opens it with the Open Styles key, and redirects SF.toggleAbilities / SF.openAbilitiesTab and the right-click "Abilities" entry into the page's ability picker. |
 | `client/StyleFramework/SF_Options.lua` | Mod options (Options > Mods > Style Framework): the Open Styles key, K by default, the Heavy attacks on/off key, Caps Lock by default, and Continuous heavy attacks, off by default; the three ability keys (`,` `.` `/`) and Open Abilities (unbound). |
 | `shared/StyleFramework/SF_Attacks.lua` | [Attacks](#attacks): the combo chain, heavy attacks and their costs, keeping `SFMove` current. |
 | `shared/StyleFramework/SF_Relay.lua`, `client/StyleFramework/SF_RelayClient.lua`, `server/StyleFramework/SF_RelayServer.lua` | The [multiplayer relay](#multiplayer-relay): other players' styles and moves. |
@@ -107,6 +108,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Environment.lua` | [Breaking the environment](#breaking-the-environment): a strike that breaks doors, windows, walls, furniture and vegetation by the caller's own rules. |
 | `client/StyleFramework/SF_SandboxSections.lua` | [Sandbox sections](#sandbox-sections): titled sections on a mod's sandbox page. |
 | `shared/StyleFramework/SF_Guard.lua` | [Guard](#guard): the player's raised guard, held with the Guard key. |
+| `shared/StyleFramework/SF_Block.lua` | [Block abilities](#block-abilities): what a raised guard does, the player's pick, and the framework's own block. |
 | `shared/StyleFramework/SF_Moves.lua` | [Chains of your own](#chains-of-your-own) and [Guard](#guard): the move library, the player's chain, and guard poses. |
 | `shared/StyleFramework/SF_Grip.lua` | The chain drives the grip: the weapon moves to the next move's hands between swings, and the guard pose (`SFGuardPose`). |
 | `shared/StyleFramework/SF_GuardLibrary.lua` | The game's four held stances as guard poses and three weapon idles as rest poses, three sneaking idles as sneak poses (written by `tools/gen_move_library.py`). |
@@ -114,7 +116,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Npcs.lua` | [NPCs](#npcs): other mods' NPCs for a mod built on the framework: ids, scans, fighting, weapons they carry, reactions. |
 | `shared/StyleFramework/SF_NpcMods.lua` | [NPCs](#npcs): the NPC mods the framework knows (loads `SF_NpcEchoes.lua`, `SF_NpcALife.lua`, `SF_NpcBandits.lua`; Knoxbound here). |
 | `shared/StyleFramework/SF_Abilities.lua` | [Abilities](#abilities): what players use on a key, from any mod, its costs in resources, cooldowns, and the shared slots. |
-| `client/StyleFramework/SF_AbilityInput.lua`, `client/StyleFramework/SF_AbilityWindow.lua`, `client/StyleFramework/SF_AbilityPage.lua` | [Abilities](#abilities): the slot keys, the notice of a new ability, the Abilities window, and the character window's Abilities tab. |
+| `client/StyleFramework/SF_AbilityInput.lua` | [Abilities](#abilities): the slot keys and the notice of a new ability. The picker itself is in the Styles page (`SF_StylePage.lua`). |
 | `client/StyleFramework/SF_AttackInput.lua` | Wires attacks and layers to the game: every player update, the game's swing and hit events, and the Heavy attacks key. |
 | `shared/Translate/EN/UI.json` | The window's text. |
 
@@ -349,7 +351,10 @@ attacks = {
 - Calls: `SF.getAttackStyle(character)` (the attacking style and slot), `SF.getNextMove(character)`,
   `SF.isHeavyMode(character)`, `SF.setHeavyMode(character, on)`. For a player who isn't local (on the server, or
   another client), `SF.isHeavyMode` reads the `SFHeavy` the relay set from that player's state.
-- Still to come: actions that aren't swings (stances, special techniques, spells), blocking, and dodging.
+- Beyond swings: abilities on keys ([Abilities](#abilities): spells and instant techniques) and the guard's
+  [block abilities](#block-abilities) are in. Still to come: techniques that play a chain of moves (an ability whose
+  effect lands on its moves' hit), and a dodge on its own key. No stances as a mode (they'd fight the player's
+  chain).
 
 ### Chains of your own
 
@@ -472,8 +477,8 @@ must do the same.
 - **Animations:** `SFPrimaryLayer`, `SFSecondaryLayer` and `SFBothLayer` name the layer of the item in each live
   slot, so a layer's nodes can add or swap clips for a style's moves (with `SFMove` and the slot's style
   variable). The relay sends them with the styles.
-- **Styles page:** while the player holds an item a layer accepts, a **School** section lists the layers they know
-  for it, with Choose and Clear.
+- **Styles page:** while the player holds an item a layer accepts, the Attack section's ability button opens the
+  **School** picker, listing the layers they know for it, with Choose and Clear.
 
 | Call | What it does |
 |---|---|
@@ -561,8 +566,8 @@ SF.addSandboxSection(20, "MyMod_Loot", "^MyMod%.Loot")
 `require "StyleFramework/SF_Guard"`. The player's guard is up while they hold the **Guard** key (Options > Mods >
 Style Framework; Tab by default). The game uses Tab only while a placement cursor is up (Toggle Mode: furniture, 3D
 items, building) or the chat is open (Switch Chat Stream), so the guard ignores the key at those times. The framework
-keeps the state and the pose; what else a raised guard does is up to the mods that read it. Photon Sword's deflect
-and block rise with it. Guarding doesn't aim.
+keeps the state and the pose; what a raised guard does is its [block ability](#block-abilities): the framework's
+block with any melee weapon, Photon Sword's deflect and parry, Awakened's Ward. Guarding doesn't aim.
 
 **Guard poses** are what the character holds up while the guard is up, standing still: a registry like the
 move library's. Style Framework registers four of the game's own held stances (low guard, ready over the shoulder,
@@ -600,6 +605,48 @@ registers `photonsword.sneak` (`PS_RestSneak`, one hand). Sneaking on the move k
 | `SF.registerRestPose`, `SF.getRestPoses`, `SF.setRestPose`, `SF.getRestPose` | the same for rest poses |
 | `SF.registerSneakPose`, `SF.getSneakPoses`, `SF.setSneakPose`, `SF.getSneakPose` | the same for sneak poses |
 | `SF.restGrip(character, item)` | the grip the item rests in: its sneak pose's while sneaking, else its rest pose's |
+
+### Block abilities
+
+`require "StyleFramework/SF_Block"`. A **block ability** is an [ability](#abilities) of class `"block"`: what the
+guard does while it's up. It's used only through the Guard key: it never shows in the ability picker or a mod's book
+(Awakened's Spellbook), never goes in a slot (`SF.setAbilitySlot` refuses it), and
+`SF.useAbility` refuses it ("Used with the guard only"). Its header has the full call.
+
+- **One per player.** The player picks one for the guard (`SF.setGuardAbility(character, id)`, kept in their modData
+  under `SFAbilities.guard`; a known block ability only). The Styles page's Guard ability button is a placeholder for
+  now (the pick is deferred); `SFDevKit.guardAbility(id)` sets it and `SFDevKit.guardAbilities()` lists them.
+- **What it works with.** An ability may say which held items it fits (`fits(character, item)`, the main hand's item,
+  else the off hand's). The guard uses the pick when it's known and fits; otherwise the known block ability with the
+  highest `auto` that fits the item (the earliest registered on a tie); otherwise none, and the guard only poses.
+  An ability without `auto` (Awakened's Ward) is used only when picked.
+- **What it does.** `block(hit, defender, ability)` sees each hit reaching the raised guard (one hit guard,
+  `sf_block`, asks the active ability), with [Combat](#combat)'s answers: `true` stops the hit, a number soaks that
+  share, nil has no say. `raise(character, ability)` and `lower(...)` run on the player's client as the guard goes
+  up and down; a block ability that raises something through its effect (a shield) gives `aim`, `range`, `cost`,
+  `cooldown`, `server`, `show` as any ability, and calls `SF.useGuardAbility(character, id)` from `raise`: the same
+  cost, cooldown and the server's word as a slot ability's use.
+- **The framework's own, `sf_block`** ("Block", `auto` 0, any melee weapon): a melee blow from in front (within about
+  75 degrees either side of where the player faces) is blocked at a chance between the **Guard Block: Chance,
+  Unskilled** and **Skilled** sandbox options (20% and 70%), by the player's level in the held weapon's skill
+  (`SF.getItemSkillLevel`), for **Guard Block: Endurance per Block** (3%; with less left, no block). A blocked blow
+  deals nothing, a zombie attacker staggers back, and everyone sees "Blocked" and hears the game's
+  `ArmourMeleeHitMetal` (the `sf:block` effect). Shots, bare hands and blows from behind aren't its. A mod's own
+  block ability with a higher `auto` takes over for its items (Photon Sword's, for an ignited photon sword).
+- **Multiplayer.** The relay sends each player's active block ability with their style state (`guardAbility`); the
+  server and other clients use it while the player knows it and it fits what they hold there. Endurance is kept on
+  the player's client, so a block the server settles sends that client a `blockCost` to take it. Prepared for
+  multiplayer but untested.
+
+| Function | |
+|---|---|
+| `SF.setGuardAbility(character, id)`, `SF.getGuardAbilityId(character)` | the player's pick (nil clears) |
+| `SF.getActiveGuardAbility(character)` | the one in use with what they hold (a remote player's from the relay) |
+| `SF.guardAbilityFor(character, item)` | the one the guard would use with an item |
+| `SF.knownBlockAbilities(character)`, `SF.getBlockAbilities()`, `SF.isBlockAbility(idOrAbility)` | listing them |
+| `SF.useGuardAbility(character, id)` | from `raise`: use its effect (cost, cooldown, the server's word) |
+| `SF.guardFaces(defender, attacker, arc)` | whether attacker is within arc (a cosine; `SF.BLOCK_ARC` is 0.25) of where defender faces |
+| `SF.guardItem(character)` | the item the guard is raised with: the main hand's, else the off hand's |
 
 ## Combat
 
@@ -720,21 +767,24 @@ has the full call in its header.
 - **One set of slots for every mod.** Three slots, used with `,` `.` `/` by default (Options > Mods > Style
   Framework). Any ability the player knows, from any mod, goes in any slot; an ability is in one slot at most.
 - **Nothing is slotted for the player.** Coming to know an ability says so once over their head ("New ability: ...",
-  with the Abilities key); they put it in a slot in the **Abilities window** (the Abilities tab, its key once bound, or
-  "Abilities" on the right-click menu once one is known). The window lists every known ability under its mod's group, with its cost and cooldown,
-  a button per slot and a Use button (for controller players), and scrolls with the mouse wheel. A mod can open it
-  on its own group (`SF.toggleAbilities(character, group)`), with a Show all button back.
-- **The Abilities tab.** Once any mod registers an ability, the character window gets an Abilities tab after
-  Styles (`client/StyleFramework/SF_AbilityPage.lua`): the slots and their keys, every known ability under its
-  group (its slot, or its cooldown while recharging), the selected one's description, cost and cooldown, buttons
-  to put it in each slot (Clear when it's there) and to use it, and Open <book> for the selected group alongside
-  Open Abilities window. A group names its book with `SF.registerAbilityGroup(group, { book = "UI_Key", open =
-  fn })` (Awakened's is the Spellbook); `open` replaces what the button does, else it opens the Abilities window on
-  that group. `SF.openAbilitiesTab(character)` shows the tab.
+  with the Abilities key); they put it in a slot in the **Styles tab's ability picker** (the Abilities key once bound,
+  "Abilities" on the right-click menu once one is known, or a SF HK row's ability button). The picker lists every known
+  ability under its mod's group, with its cost and cooldown, a button per slot and a Use button (for controller
+  players), and scrolls with the mouse wheel. A mod can open it on its own group (`SF.toggleAbilities(character, group)`).
+- **The Styles tab is the one page.** `client/StyleFramework/SF_StylePage.lua` shows a section per input — Attack,
+  Guard, Sneak, Rest and SF HK 1..3 — each with the ability it fires and the animation chain it plays. Attack's ability
+  is the school (on a focus only); its chain is the player's attack chain. Guard, sneak and rest chains are the item's
+  poses (a chain of one step for now); their ability buttons are placeholders until the block pick and techniques land.
+  The SF HK rows are the shared slots; their ability button opens the picker on that slot, their chain buttons are
+  placeholders until techniques land. The chain buttons open the chain editor. The old Abilities tab and window are
+  gone; `SF.openAbilitiesTab(character)` and `SF.toggleAbilities` open the picker, so mods that called them keep
+  working. A group names its book with `SF.registerAbilityGroup(group, { book = "UI_Key" })` (Awakened's is the
+  Spellbook), used as the picker's heading when opened on that group.
 - **A slot remembers.** A slot whose ability is unavailable (its mod off, or the ability forgotten) shows
   "unavailable" and keeps the ability's id, so it works again when the ability does.
 - **Registering:** `SF.registerAbility{ id, group, name, description, colour, learn or known, range, cost, cooldown,
-  inVehicle, projectile, aim, server, show }`. `learn` names a recipe an item teaches (`LearnedRecipes`: the game saves and syncs
+  inVehicle, projectile, aim, server, show }`. With `class = "block"` it's the guard's instead
+  ([Block abilities](#block-abilities)): never slotted or listed here. `learn` names a recipe an item teaches (`LearnedRecipes`: the game saves and syncs
   it); `known` is any other test.
 - **Projectiles aim like weapons.** An ability with `projectile = true` follows the aim cursor while the player
   holds the aim (right mouse; on a controller its aim turns the character, and the shot goes the way they face).
@@ -823,12 +873,19 @@ from outside (skipped when that repo isn't there).
    - ~~Abilities (three shared slots, endurance costs and cooldowns, the Abilities window), powers (areas, pushes,
      knockdowns, statuses, disarm, reach, sense) and channels, each with its relay.~~ Tested in game through
      Awakened's spells and Photon Sword's powers (2026-11-27); multiplayer untested.
-   - Then: stances and techniques as actions, blocking and dodging.
+   - Block abilities: the guard's (class `"block"`, used only with the Guard key, never slotted or listed), one
+     picked per player, the framework's own block for any melee weapon, Photon Sword's deflect and parry and
+     Awakened's Ward on it. Written and tested offline (2026-11-27); to test in game. The pick goes on the Styles
+     page in its redesign.
+   - Then: techniques as abilities that play a chain of moves from the move library (their effect on the moves'
+     hit), and a dodge moved here from the discontinued Photon Sword Forms (our own three clips, left, right and
+     back), on its own key (which one is still to decide). Stances as actions are dropped: they'd clash with the
+     player's own chain.
 5. Progression (learning, mastery) as opt-in features.
 6. Prove the API with Awakened's first school, and fix anything in the framework it shows to be missing.
 7. Photon Sword's style (now in Photon Sword): ~~the style with its attack chain~~ (written, tested offline; to
    test in game), ~~its cutting on the heavy strike~~, ~~its guard and deflect through the Guard key and hit
-   guards~~, then the stance as an action when the framework grows them.
+   guards~~, now its block ability (deflect, and a parry of any melee weapon).
 8. Art, Workshop pages, and a first release.
 
 ## Layout
@@ -865,17 +922,20 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   `PSTest.run("duel")`), spawning before each one NPC of every loaded NPC mod that has none within 7 tiles
   (`SFDevKit.spawnKind`: a friendly A-Life NPC, a Bandits companion, an Echoes of Humanity civilian, a Knoxbound
   survivor), so the NPC tests run; a mod that isn't loaded or refuses is said once and its tests skip.
-  `SFTest.spawns()` checks the spawners alone. `SFTest.bodies()` checks that a body the game hands out again (its pooled zombies,
+  `SFTest.spawns()` checks the spawners alone. `SFTest.guard()` checks the guard's block abilities: the framework's
+  block stays out of the slots, is picked for the guard, and with a katana and the guard up blocks a crowbar blow from
+  in front (and not from behind). `SFTest.bodies()` checks that a body the game hands out again (its pooled zombies,
   `resetForReuse`) drops what was kept on it (`SF.bodyToken`, `SF.sameBody`). Then it runs each mod's hand-testing setup (spells and powers learned, tainted
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (628 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (676 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
-  a smoke test of the Styles page, the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks
+  a smoke test of the Styles page (its per-input sections, the school and ability pickers), the chain editor and its preview against stubbed UI classes, which shows its code runs but not that it looks
   right, combat (hit guards, NPC kinds, the catchers and the Bandits adapter), the NPC layer (ids, scans, weapons through
-  A-Life's loadout, Bandits' brain and EoH's look-over, NPC-on-NPC blocks, reactions and their relay) and the guard, and Photon Sword's style
+  A-Life's loadout, Bandits' brain and EoH's look-over, NPC-on-NPC blocks, reactions and their relay), the guard and its block abilities (the pick, the fallback, the framework's block,
+  raising and lowering, the relay), and Photon Sword's style
   (from `../photon_sword`) on the framework: registration, acceptance of only the ignited blade,
   its chain and heavy chain, and no style for the inert hilt), and `luac5.1 -p` on changed Lua.
 - `python3 -I tools/common/check_mods.py`.
@@ -885,8 +945,8 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
     the variables, and that the preview's 3D scene is there (and, with Style Framework - Preview loaded, that its
     Java reaches the scene's characters on this version of the game), and abilities with the dev kit's
     Dev: Spark (a projectile in the "Dev kit" group: slot, use, costs, cooldown, the aim held and not, the
-    Abilities tab) and nearby NPCs as effect targets. `SFDevKit.spark()` puts Dev: Spark in slot 1 to try by
-    hand. Results go to
+    Styles tab's ability picker) and nearby NPCs as effect targets. `SFDevKit.spark()` puts Dev: Spark in slot 1 to try by
+    hand; `SFDevKit.styles()` / `SFDevKit.abilities(slot)` open the Styles page / its picker. Results go to
     `~/Zomboid/Lua/StyleFrameworkTests.log`.
   - `NPCProbe.run()` (the NPC probe, `dev/SF_NpcProbe.lua`) drives each NPC mod's damage path against you, with
     its blocking switch off and on; stand still in the open, away from zombies. `NPCProbe.list()`, `NPCProbe.spawn(kind)`.

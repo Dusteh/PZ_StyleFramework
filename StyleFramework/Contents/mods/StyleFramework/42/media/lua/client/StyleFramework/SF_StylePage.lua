@@ -1,41 +1,32 @@
--- The Styles page: what the player's swings do now, and what they can change.
+-- The Styles page: one section per input, each with the ability it fires and the animation chain it plays.
 --
 --   Main hand: Katana   Off hand: empty
 --   Fighting with: One-handed blade (Main hand)
---   Chain: yours                                    Chain...  /  Default
---     1  Side swing (Two-handed)          Both hands   <- next
---     2  Overhead (One-handed)            Main hand
---     3  cut1 (Photon Sword)              Both hands
---     4  Spear lunge (Spear)              Both hands
---     Heavy: Slam > Cleave
---   Guard: Katana                                   Pick pose...  /  Default
---     Center block (Photon Sword)         Both hands   default
---   At rest: Katana                                 Pick pose...  /  Default
---     Sword at rest (Photon Sword)        Main hand    default
---   Sneaking: Katana                                Pick pose...  /  Default
---     Sword low, sneaking (Photon Sword)  Main hand    default
---     Center block (Photon Sword)         Both hands   default
---   School (on a focus only)                        Choose  /  Clear
---     Fire                                Chosen
---     Ice
+--   Attack — action/animation chain
+--     [School: Fire]        [Chain: yours]
+--   Guard — action/animation chain
+--     [None]                [Ready, over the shoulder]
+--   Sneak — action/animation chain
+--     [None]                [One hand, crouched]
+--   Resting — action/animation chain
+--     [None]                [Two hands, relaxed]
+--   SF HK 1 — action/animation chain
+--     [Arcane Bolt]         [None]
+--   SF HK 2 ...  SF HK 3 ...
+--   (the last-clicked selection's description and state)
 --
--- - The chain is the player's (SF.getChain), for every melee weapon; without one, the held style's combo. Each step
---   shows its grip: the hands the weapon moves to before that swing (SF_Grip.lua). The step the next swing plays is
---   marked. Chain... opens the editor (SF_ChainEditor.lua); Default makes the chain the held item's own four swings
---   (SF.defaultChain: its style's combo, else the game's swings for its kind). The heavy line is the held weapon's
---   heavy style's (SF.heavyStyle), whichever grip the chain has it in.
--- - The guard pose is per item, for what the main hand holds (SF.getGuardPose): the player's pick, or the item's
---   style's. Pick pose... opens the editor on the guard poses; Default forgets the pick.
--- - The rest pose works the same way (SF.getRestPose): what the character holds standing or walking, not aiming or
---   guarding, and the hands the weapon rests in. The sneak pose is the same while sneaking (SF.getSneakPose).
--- - The school is the player's chosen layer (SF.chooseLayer), shown only while they hold an item a layer accepts (a
---   focus): it applies to every such item, across the chain.
--- It's a tab of the character info window (SF_InfoTab.lua), and like any tab it can be dragged out into a window.
---
--- It reads everything through the public API, so another mod could build its own page the same way.
+-- - Attack's ability is the school (the chosen layer, on a focus only); its chain is the player's attack chain
+--   (SF.getChain), edited in the chain editor (SF_ChainEditor.lua).
+-- - Guard, sneak and rest chains are the item's poses, shown as chains of one step for now; the editor picks them.
+--   Their ability buttons are placeholders until the guard's block pick and techniques land.
+-- - SF HK 1..3 are the shared ability slots; the ability button opens the ability picker (the old Abilities tab,
+--   folded in here) to put an ability in that slot. Their chain buttons are placeholders until techniques land.
+-- - The ability and school pickers are sub-views of this page (no separate window or tab). The chain editor stays a
+--   window. Everything is read and written through the public API, so another mod could build its own page the same way.
 require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Moves"
 require "StyleFramework/SF_Attacks"
+require "StyleFramework/SF_Abilities"
 local SFChainEditor = require "StyleFramework/SF_ChainEditor"
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
@@ -46,7 +37,7 @@ local FONT_HGT_SMALL = getTextManager():getFontHeight(UIFont.Small)
 local PAD = 10
 local WIDTH = 460
 local ROW_HGT = FONT_HGT_SMALL + 8
-local LIST_HGT = ROW_HGT * 14
+local LIST_HGT = ROW_HGT * 10
 local DETAIL_LINES = 4
 local BUTTON_HGT = FONT_HGT_SMALL + 8
 local REFRESH_EVERY = 20 -- frames between re-reading what's held and chosen while the page is shown
@@ -60,9 +51,10 @@ local COLOR = {
     idle = { r = 0.6, g = 0.6, b = 0.6 },
     disabled = { r = 0.5, g = 0.5, b = 0.5 },
     dim = { r = 0.65, g = 0.65, b = 0.65 },
+    warn = { r = 0.9, g = 0.6, b = 0.4 },
 }
 
-local POSE_NAMES = { guard = "Guard", rest = "Rest", sneak = "Sneak" } -- a pose kind and its name in the API and text keys
+local POSE_NAMES = { guard = "Guard", rest = "Rest", sneak = "Sneak" }
 
 local function tr(text)
     if not text or text == "" then
@@ -92,54 +84,14 @@ local function stepLabel(step)
     return group ~= "" and (tr(step.name) .. " (" .. group .. ")") or tr(step.name)
 end
 
-local SFStylePage = ISPanelJoypad:derive("SFStylePage")
-
-function SFStylePage:new(x, y, playerNum)
-    local o = ISPanelJoypad.new(self, x, y, WIDTH, 100)
-    o.playerNum = playerNum
-    o.background = false
-    o.selected = nil -- { kind = "chain" | "guard" | "rest" | "sneak" | "layer", id }
-    o.key = nil
-    o.countdown = 0
-    return o
+local function sameSelection(a, b)
+    return a ~= nil and b ~= nil and a.kind == b.kind and a.id == b.id
 end
 
-function SFStylePage:createChildren()
-    ISPanelJoypad.createChildren(self)
-    local y = PAD + FONT_HGT_SMALL * 2 + PAD
-    self.list = ISScrollingListBox:new(PAD, y, WIDTH - PAD * 2, LIST_HGT)
-    self.list:initialise()
-    self.list:instantiate()
-    self.list.itemheight = ROW_HGT
-    self.list.font = UIFont.Small
-    self.list.drawBorder = true
-    self.list.doDrawItem = SFStylePage.drawRow
-    self.list:setOnMouseDownFunction(self, SFStylePage.onSelect)
-    self:addChild(self.list)
-
-    self.detailY = y + LIST_HGT + PAD
-    local buttonY = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
-    local buttonW = math.floor((WIDTH - PAD * 3) / 2)
-    local function button(i, onclick)
-        local b = ISButton:new(PAD + (buttonW + PAD) * (i - 1), buttonY, buttonW, BUTTON_HGT, "", self, onclick)
-        b:initialise()
-        b:instantiate()
-        self:addChild(b)
-        return b
-    end
-    self.firstButton = button(1, SFStylePage.onFirst)
-    self.secondButton = button(2, SFStylePage.onSecond)
-    self.fullHeight = buttonY + BUTTON_HGT + PAD
-    self:setHeight(self.fullHeight)
-    self:refresh(true)
-end
-
-function SFStylePage:player()
-    local player = getSpecificPlayer(self.playerNum)
-    if player and not player:isDead() then
-        return player
-    end
-    return nil
+local function drawRight(list, text, y, color)
+    local width = getTextManager():MeasureStringX(UIFont.Small, text)
+    local right = list:getWidth() - width - 10 - (list:isVScrollBarVisible() and 13 or 0)
+    list:drawText(text, right, y, color.r, color.g, color.b, 1, UIFont.Small)
 end
 
 -- The items held now that a layer accepts (a focus), and the layers the player knows for them.
@@ -159,7 +111,7 @@ local function schoolLayers(player, loadout)
 end
 
 -- Reads everything the page shows, as a view table, and a key that changes whenever any of it does.
-function SFStylePage:read(player)
+local function readView(player)
     local loadout = SF.getLoadout(player)
     local steps, source = SF.getCombo(player)
     local heavyStyle = SF.heavyStyle(player)
@@ -179,7 +131,8 @@ function SFStylePage:read(player)
     }
     local parts = { loadout.signature, tostring(source), next and next.ref or "-", pose and pose.id or "-",
         tostring(picked), rest and rest.id or "-", tostring(restPicked),
-        sneak and sneak.id or "-", tostring(sneakPicked), tostring(view.chosen), tostring(view.own), tostring(view.chainName), heavyStyle and heavyStyle.id or "-",
+        sneak and sneak.id or "-", tostring(sneakPicked), tostring(view.chosen), tostring(view.own),
+        tostring(view.chainName), heavyStyle and heavyStyle.id or "-",
         view.defaultChain and table.concat(view.defaultChain, ",") or "-" }
     for _, step in ipairs(view.steps) do
         parts[#parts + 1] = step.ref
@@ -187,196 +140,190 @@ function SFStylePage:read(player)
     for _, layer in ipairs(view.layers) do
         parts[#parts + 1] = "L" .. layer.id
     end
+    for slot = 1, SF.ABILITY_SLOTS do
+        parts[#parts + 1] = tostring(SF.getAbilitySlotId(player, slot))
+    end
     return view, table.concat(parts, "|")
 end
 
-local function sameSelection(a, b)
-    return a ~= nil and b ~= nil and a.kind == b.kind and a.id == b.id
+local function chainSourceText(view)
+    if view.source == "player" and view.chainName then
+        return getText("UI_SF_ChainSource_Named", view.chainName)
+    elseif view.source == "player" then
+        return getText("UI_SF_ChainSource_Yours")
+    elseif view.source then
+        return getText("UI_SF_ChainSource_Style", tr(SF.getStyle(view.source).name))
+    end
+    return getText("UI_SF_ChainSource_None")
 end
 
--- Rebuilds the rows when anything shown has changed.
-function SFStylePage:refresh(force)
+-- The ability picker: every ability the player knows, under its mod's group; put one in the target slot (or any),
+-- use it, and go back. The old Abilities tab, folded into the Styles page as a sub-view.
+local SFAbilityPicker = ISPanelJoypad:derive("SFAbilityPicker")
+
+function SFAbilityPicker:new(x, y, page)
+    local o = ISPanelJoypad.new(self, x, y, WIDTH - PAD * 2, 100)
+    o.page = page
+    o.background = false
+    o.selected = nil
+    o.key = nil
+    return o
+end
+
+function SFAbilityPicker:createChildren()
+    ISPanelJoypad.createChildren(self)
+    self.backButton = ISButton:new(0, 0, 90, BUTTON_HGT, getText("UI_SF_Back"), self, SFAbilityPicker.onBack)
+    self.backButton:initialise()
+    self:addChild(self.backButton)
+    self.list = ISScrollingListBox:new(0, BUTTON_HGT + PAD, self.width, LIST_HGT)
+    self.list:initialise()
+    self.list:instantiate()
+    self.list.itemheight = ROW_HGT
+    self.list.font = UIFont.Small
+    self.list.drawBorder = true
+    self.list.doDrawItem = SFAbilityPicker.drawRow
+    self.list:setOnMouseDownFunction(self, SFAbilityPicker.onSelect)
+    self:addChild(self.list)
+    self.detailY = BUTTON_HGT + PAD + LIST_HGT + PAD
+    local row1 = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+    local count = SF.ABILITY_SLOTS + 1
+    local w = math.floor((self.width - PAD * (count + 1)) / count)
+    self.slotButtons = {}
+    for slot = 1, SF.ABILITY_SLOTS do
+        local b = ISButton:new(PAD + (w + PAD) * (slot - 1), row1, w, BUTTON_HGT, "", self, SFAbilityPicker.onSlot)
+        b:initialise()
+        b.slot = slot
+        self:addChild(b)
+        self.slotButtons[slot] = b
+    end
+    self.useButton = ISButton:new(PAD + (w + PAD) * SF.ABILITY_SLOTS, row1, w, BUTTON_HGT,
+        getText("UI_SF_Abilities_Use"), self, SFAbilityPicker.onUse)
+    self.useButton:initialise()
+    self:addChild(self.useButton)
+    self.fullHeight = row1 + BUTTON_HGT + PAD
+    self:setHeight(self.fullHeight)
+end
+
+function SFAbilityPicker:player()
+    return self.page:player()
+end
+
+function SFAbilityPicker:refresh(force)
     local player = self:player()
     if not player then
         return
     end
-    local view, key = self:read(player)
-    self.view = view
+    local parts = {}
+    for _, ability in ipairs(SF.knownAbilities(player)) do
+        parts[#parts + 1] = ability.id
+    end
+    parts[#parts + 1] = "|"
+    for slot = 1, SF.ABILITY_SLOTS do
+        parts[#parts + 1] = tostring(SF.getAbilitySlotId(player, slot))
+    end
+    local key = table.concat(parts, ",")
     if not force and key == self.key then
+        self:updateButtons()
         return
     end
     self.key = key
-
-    local yScroll = self.list:getYScroll()
-    self.list:clear()
     local list = self.list
+    local yScroll = list:getYScroll()
+    list:clear()
+    list.selected = -1
+    local first
     local function add(text, row)
         local item = list:addItem(text, row)
         if row.select and sameSelection(row.select, self.selected) then
             list.selected = item.itemindex
         end
+        if not first and row.select and row.select.kind == "ability" then
+            first = { select = row.select, index = item.itemindex }
+        end
         return item
     end
-    list.selected = -1
-
-    -- The chain.
-    local chainSelect = { kind = "chain", id = "chain" }
-    local sourceText
-    if view.source == "player" and view.chainName then
-        sourceText = getText("UI_SF_ChainSource_Named", view.chainName)
-    elseif view.source == "player" then
-        sourceText = getText("UI_SF_ChainSource_Yours")
-    elseif view.source then
-        sourceText = getText("UI_SF_ChainSource_Style", tr(SF.getStyle(view.source).name))
-    else
-        sourceText = getText("UI_SF_ChainSource_None")
-    end
-    add(getText("UI_SF_ChainHead", sourceText), { head = true, select = chainSelect })
-    for i, step in ipairs(view.steps) do
-        add(i .. "  " .. stepLabel(step), { step = step, index = i, select = chainSelect,
-            isNext = view.next ~= nil and not view.next.heavy and view.next.ref == step.ref })
-    end
-    if #view.steps == 0 then
-        add(getText("UI_SF_ChainNone"), { info = true })
-    end
-    local heavy = view.heavyStyle and view.heavyStyle.attacks.heavy
-    if heavy then
-        local names = {}
-        for _, name in ipairs(heavy.combo or { heavy.move }) do
-            names[#names + 1] = tostring(name)
-        end
-        add(getText("UI_SF_ChainHeavy", table.concat(names, " > ")), { info = true, select = chainSelect })
-    end
-
-    -- The guard and rest poses for what the main hand holds.
-    for _, kind in ipairs({ "guard", "rest", "sneak" }) do
-        local Name = POSE_NAMES[kind]
-        local select = { kind = kind, id = view.guardKey }
-        local shown = view.poses[kind]
-        add(getText("UI_SF_" .. Name .. "Head", heldName(view.weapon)), { head = true, select = select })
-        add(shown.pose and tr(shown.pose.name) or getText("UI_SF_" .. Name .. "None"),
-            { poseKind = kind, select = select })
-    end
-
-    -- The school, on a focus only.
-    if #view.layers > 0 then
-        add(getText("UI_SF_SchoolHead"), { head = true })
-        for _, layer in ipairs(view.layers) do
-            add(tr(layer.name), { layer = layer, select = { kind = "layer", id = layer.id } })
+    for _, group in ipairs(SF.getAbilityGroups()) do
+        if self.group == nil or group == self.group then
+            local known = SF.knownAbilities(player, group)
+            if #known > 0 then
+                add(tr(group), { head = true, group = group, select = { kind = "group", id = group } })
+                for _, ability in ipairs(known) do
+                    add(tr(ability.name), { ability = ability, group = group, select = { kind = "ability", id = ability.id } })
+                end
+            end
         end
     end
-
+    if #list.items == 0 then
+        add(getText("UI_SF_Abilities_None"), { info = true })
+    end
     if list.selected == -1 then
-        -- Nothing selected yet, or what was is gone: start on the chain.
-        self.selected = chainSelect
-        list.selected = 1
+        self.selected = first and first.select or nil
+        list.selected = first and first.index or -1
     end
     list:setYScroll(yScroll)
     self:updateButtons()
 end
 
-function SFStylePage:selectedRow()
+function SFAbilityPicker:selectedRow()
     local row = self.list.items[self.list.selected]
     return row and row.item or nil
 end
 
-local BUTTONS = {
-    chain = { "UI_SF_Chain", "UI_SF_ChainDefault" },
-    guard = { "UI_SF_GuardPick", "UI_SF_GuardDefault" },
-    rest = { "UI_SF_RestPick", "UI_SF_RestDefault" },
-    sneak = { "UI_SF_SneakPick", "UI_SF_SneakDefault" },
-    layer = { "UI_SF_Choose", "UI_SF_Clear" },
-}
-
-function SFStylePage:updateButtons()
-    local kind = self.selected and self.selected.kind or "chain"
-    local keys = BUTTONS[kind]
-    self.firstButton:setTitle(getText(keys[1]))
-    self.firstButton:setTooltip(getText(keys[1] .. "_tooltip"))
-    self.secondButton:setTitle(getText(keys[2]))
-    self.secondButton:setTooltip(getText(keys[2] .. "_tooltip"))
-    local view = self.view or {}
-    local id = self.selected and self.selected.id
-    if kind == "chain" then
-        self.firstButton:setEnable(true)
-        self.secondButton:setEnable(view.defaultChain ~= nil)
-    elseif POSE_NAMES[kind] then
-        self.firstButton:setEnable(#SF["get" .. POSE_NAMES[kind] .. "Poses"]() > 0)
-        self.secondButton:setEnable(view.poses ~= nil and view.poses[kind].picked == true)
-    else
-        self.firstButton:setEnable(view.chosen ~= id)
-        self.secondButton:setEnable(view.chosen == id)
-    end
+function SFAbilityPicker:selectedAbility()
+    local row = self:selectedRow()
+    return row and row.ability or nil
 end
 
--- Clicking a row selects what it stands for; rows that stand for nothing keep the selection.
-function SFStylePage:onSelect(row)
+function SFAbilityPicker:updateButtons()
+    local player = self:player()
+    local ability = self:selectedAbility()
+    for slot, b in ipairs(self.slotButtons) do
+        local here = player and ability and SF.getAbilitySlotId(player, slot) == ability.id
+        b:setTitle(getText(here and "UI_SF_Abilities_ClearSlot" or "UI_SF_Abilities_SetSlot", slot))
+        b:setEnable(ability ~= nil)
+        b:setVisible(self.slot == nil or self.slot == slot)
+    end
+    self.useButton:setEnable(ability ~= nil and player ~= nil and SF.abilityCooldownLeft(player, ability.id) <= 0)
+end
+
+function SFAbilityPicker:onSelect(row)
     if row and row.select then
         self.selected = row.select
-    else
-        for i, r in ipairs(self.list.items) do
-            if r.item.select and sameSelection(r.item.select, self.selected) then
-                self.list.selected = i
-                break
-            end
-        end
     end
     self:updateButtons()
 end
 
-function SFStylePage:onFirst()
-    local player = self:player()
-    local sel = self.selected
-    if not player or not sel then
+function SFAbilityPicker:onSlot(button)
+    local player, ability = self:player(), self:selectedAbility()
+    if not player or not ability then
         return
     end
-    local function done()
-        self:refresh(true)
-    end
-    if sel.kind == "chain" then
-        SFChainEditor.open(self.playerNum, { mode = "chain" }, done)
-    elseif POSE_NAMES[sel.kind] then
-        local view = self.view or {}
-        SFChainEditor.open(self.playerNum, { mode = sel.kind, item = view.guardKey, itemName = heldName(view.weapon) },
-            done)
-    elseif sel.kind == "layer" then
-        SF.chooseLayer(player, sel.id)
-        done()
-    end
-end
-
-function SFStylePage:onSecond()
-    local player = self:player()
-    local sel = self.selected
-    if not player or not sel then
-        return
-    end
-    if sel.kind == "chain" then
-        local chain = SF.defaultChain(player, player:getPrimaryHandItem())
-        if chain then
-            SF.setChain(player, chain)
-        end
-    elseif POSE_NAMES[sel.kind] then
-        SF["set" .. POSE_NAMES[sel.kind] .. "Pose"](player, sel.id, nil)
-    elseif sel.kind == "layer" then
-        SF.chooseLayer(player, nil)
+    if SF.getAbilitySlotId(player, button.slot) == ability.id then
+        SF.setAbilitySlot(player, button.slot, nil)
+    else
+        SF.setAbilitySlot(player, button.slot, ability.id)
     end
     self:refresh(true)
+    self.page:refresh(true)
 end
 
-local function drawRight(list, text, y, color)
-    local width = getTextManager():MeasureStringX(UIFont.Small, text)
-    local right = list:getWidth() - width - 10 - (list:isVScrollBarVisible() and 13 or 0)
-    list:drawText(text, right, y, color.r, color.g, color.b, 1, UIFont.Small)
+function SFAbilityPicker:onUse()
+    local player, ability = self:player(), self:selectedAbility()
+    if player and ability then
+        SF.useAbilityWithFeedback(player, ability.id)
+    end
 end
 
--- Drawn as the list's doDrawItem (self is the list).
-function SFStylePage.drawRow(list, y, item, alt)
+function SFAbilityPicker:onBack()
+    self.page:setView("main")
+end
+
+function SFAbilityPicker.drawRow(list, y, item)
     local row = item.item
     local textY = y + (item.height - FONT_HGT_SMALL) / 2
-    local page = list.parent
-    local selected = page and page.selected and row.select and sameSelection(row.select, page.selected)
-    if selected and not row.head then
+    local picker = list.parent
+    local selected = picker and row.select and sameSelection(row.select, picker.selected)
+    if selected then
         list:drawSelection(0, y, list:getWidth(), item.height - 1)
     elseif row.select and list.mouseoverselected == item.index and list:isMouseOver() and
             not list:isMouseOverScrollBar() then
@@ -390,49 +337,418 @@ function SFStylePage.drawRow(list, y, item, alt)
         list:drawText(item.text, INDENT, textY, COLOR.idle.r, COLOR.idle.g, COLOR.idle.b, 1, UIFont.Small)
         return y + item.height
     end
-    if row.step then
-        local c = row.isNext and COLOR.active or COLOR.text
-        list:drawText(item.text, INDENT, textY, c.r, c.g, c.b, 1, UIFont.Small)
-        local grip = gripLabel(row.step.grip)
-        local right = row.isNext and getText("UI_SF_StepNext", grip) or grip
-        drawRight(list, right, textY, row.isNext and COLOR.active or COLOR.dim)
-        return y + item.height
-    end
-    if row.poseKind then
-        local view = page and page.view or {}
-        local shown = view.poses and view.poses[row.poseKind] or {}
-        list:drawText(item.text, INDENT, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
-        if shown.pose then
-            local status = shown.picked and getText("UI_SF_Status_Pick") or getText("UI_SF_Status_Default")
-            drawRight(list, gripLabel(shown.pose.grip) .. "   " .. status, textY,
-                shown.picked and COLOR.pick or COLOR.dim)
+    local ability = row.ability
+    local c = ability.colour or {}
+    list:drawText(item.text, INDENT, textY, c[1] or COLOR.text.r, c[2] or COLOR.text.g, c[3] or COLOR.text.b, 1,
+        UIFont.Small)
+    local player = picker and picker:player()
+    if player then
+        local left = SF.abilityCooldownLeft(player, ability.id)
+        local slotText
+        for slot = 1, SF.ABILITY_SLOTS do
+            if SF.getAbilitySlotId(player, slot) == ability.id then
+                local key = SF.abilitySlotKeyName and SF.abilitySlotKeyName(slot) or ""
+                slotText = getText("UI_SF_Abilities_InSlot", slot) .. (key ~= "" and " [" .. key .. "]" or "")
+            end
         end
-        return y + item.height
-    end
-    if row.layer then
-        local view = page and page.view or {}
-        list:drawText(item.text, INDENT, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
-        if view.chosen == row.layer.id then
-            drawRight(list, getText("UI_SF_Status_Chosen"), textY, COLOR.active)
+        if left > 0 then
+            drawRight(list, getText("UI_SF_Ability_Recharging", string.format("%.1f", left)), textY, COLOR.warn)
+        elseif slotText then
+            drawRight(list, slotText, textY, COLOR.active)
         end
-        return y + item.height
     end
     return y + item.height
 end
 
-function SFStylePage:prerender()
-    ISPanelJoypad.prerender(self)
-    self.countdown = self.countdown - 1
-    if self.countdown <= 0 then
-        self.countdown = REFRESH_EVERY
-        self:refresh(false)
+local function wrapInto(text, color, into, width)
+    local wrapped = getTextManager():WrapText(UIFont.Small, text, width)
+    for line in tostring(wrapped):gmatch("[^\n]+") do
+        into[#into + 1] = { text = line, color = color }
+    end
+    return into
+end
+
+function SFAbilityPicker:detailLines()
+    local player, ability = self:player(), self:selectedAbility()
+    local lines = {}
+    if player and ability then
+        if ability.description then
+            wrapInto(tr(ability.description), COLOR.text, lines, self.width)
+        end
+        local cost = SF.abilityCost(player, ability, SF.isHeavyMode(player) == true)
+        local parts = {}
+        for _, id in ipairs(SF._Abilities.resourceOrder()) do
+            if cost[id] and cost[id] > 0 then
+                parts[#parts + 1] = tr(SF.getResource(id).name) .. " " .. SF.formatResource(id, cost[id])
+            end
+        end
+        parts[#parts + 1] = getText("UI_SF_Abilities_Cooldown", string.format("%.1f", SF.abilityCooldown(player, ability)))
+        while #lines >= DETAIL_LINES do
+            lines[#lines] = nil
+        end
+        lines[#lines + 1] = { text = table.concat(parts, "    "), color = COLOR.dim }
+    end
+    return lines
+end
+
+function SFAbilityPicker:render()
+    ISPanelJoypad.render(self)
+    for i, line in ipairs(self:detailLines()) do
+        self:drawText(line.text, 0, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
+            line.color.b, 1, UIFont.Small)
     end
 end
 
--- "Main hand: Katana   Off hand: empty", or "Both hands: Katana".
+-- The school picker: the layers the held focus accepts, choose one or clear. A sub-view of the Styles page.
+local SFLayerPicker = ISPanelJoypad:derive("SFLayerPicker")
+
+function SFLayerPicker:new(x, y, page)
+    local o = ISPanelJoypad.new(self, x, y, WIDTH - PAD * 2, 100)
+    o.page = page
+    o.background = false
+    o.selected = nil
+    return o
+end
+
+function SFLayerPicker:createChildren()
+    ISPanelJoypad.createChildren(self)
+    self.backButton = ISButton:new(0, 0, 90, BUTTON_HGT, getText("UI_SF_Back"), self, SFLayerPicker.onBack)
+    self.backButton:initialise()
+    self:addChild(self.backButton)
+    self.list = ISScrollingListBox:new(0, BUTTON_HGT + PAD, self.width, LIST_HGT)
+    self.list:initialise()
+    self.list:instantiate()
+    self.list.itemheight = ROW_HGT
+    self.list.font = UIFont.Small
+    self.list.drawBorder = true
+    self.list.doDrawItem = SFLayerPicker.drawRow
+    self.list:setOnMouseDownFunction(self, SFLayerPicker.onSelect)
+    self:addChild(self.list)
+    self.detailY = BUTTON_HGT + PAD + LIST_HGT + PAD
+    local row1 = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+    local half = math.floor((self.width - PAD) / 2)
+    self.chooseButton = ISButton:new(0, row1, half, BUTTON_HGT, getText("UI_SF_Choose"), self, SFLayerPicker.onChoose)
+    self.chooseButton:initialise()
+    self:addChild(self.chooseButton)
+    self.clearButton = ISButton:new(half + PAD, row1, half, BUTTON_HGT, getText("UI_SF_Clear"), self, SFLayerPicker.onClear)
+    self.clearButton:initialise()
+    self:addChild(self.clearButton)
+    self.fullHeight = row1 + BUTTON_HGT + PAD
+    self:setHeight(self.fullHeight)
+end
+
+function SFLayerPicker:player()
+    return self.page:player()
+end
+
+function SFLayerPicker:refresh(force)
+    local player = self:player()
+    if not player then
+        return
+    end
+    local view = self.page.viewData or {}
+    local list = self.list
+    local yScroll = list:getYScroll()
+    list:clear()
+    list.selected = -1
+    for _, layer in ipairs(view.layers or {}) do
+        local item = list:addItem(tr(layer.name), { layer = layer, select = { kind = "layer", id = layer.id } })
+        if sameSelection(item.item.select, self.selected) then
+            list.selected = item.itemindex
+        end
+    end
+    if #list.items == 0 then
+        list:addItem(getText("UI_SF_Abilities_None"), { info = true })
+    end
+    if list.selected == -1 and list.items[1] and list.items[1].item.select then
+        self.selected = list.items[1].item.select
+        list.selected = 1
+    end
+    list:setYScroll(yScroll)
+    self:updateButtons()
+end
+
+function SFLayerPicker:selectedLayer()
+    local row = self.list.items[self.list.selected]
+    return row and row.item and row.item.layer or nil
+end
+
+function SFLayerPicker:updateButtons()
+    local view = self.page.viewData or {}
+    local layer = self:selectedLayer()
+    self.chooseButton:setEnable(layer ~= nil and view.chosen ~= layer.id)
+    self.clearButton:setEnable(layer ~= nil and view.chosen == layer.id)
+end
+
+function SFLayerPicker:onSelect(row)
+    if row and row.select then
+        self.selected = row.select
+    end
+    self:updateButtons()
+end
+
+function SFLayerPicker:onChoose()
+    local player, layer = self:player(), self:selectedLayer()
+    if player and layer then
+        SF.chooseLayer(player, layer.id)
+        self.page:refresh(true)
+        self:refresh(true)
+    end
+end
+
+function SFLayerPicker:onClear()
+    local player = self:player()
+    if player then
+        SF.chooseLayer(player, nil)
+        self.page:refresh(true)
+        self:refresh(true)
+    end
+end
+
+function SFLayerPicker:onBack()
+    self.page:setView("main")
+end
+
+function SFLayerPicker.drawRow(list, y, item)
+    local row = item.item
+    local textY = y + (item.height - FONT_HGT_SMALL) / 2
+    local picker = list.parent
+    local selected = picker and row.select and sameSelection(row.select, picker.selected)
+    if selected then
+        list:drawSelection(0, y, list:getWidth(), item.height - 1)
+    elseif row.select and list.mouseoverselected == item.index and list:isMouseOver() and
+            not list:isMouseOverScrollBar() then
+        list:drawMouseOverHighlight(0, y, list:getWidth(), item.height - 1)
+    end
+    if row.info then
+        list:drawText(item.text, INDENT, textY, COLOR.idle.r, COLOR.idle.g, COLOR.idle.b, 1, UIFont.Small)
+        return y + item.height
+    end
+    list:drawText(item.text, INDENT, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
+    local view = picker and picker.page.viewData or {}
+    if row.layer and view.chosen == row.layer.id then
+        drawRight(list, getText("UI_SF_Status_Chosen"), textY, COLOR.active)
+    end
+    return y + item.height
+end
+
+function SFLayerPicker:detailLines()
+    local layer = self:selectedLayer()
+    local view = self.page.viewData or {}
+    local lines = {}
+    if layer then
+        if layer.description then
+            wrapInto(tr(layer.description), COLOR.dim, lines, self.width)
+        end
+        local state = getText(view.chosen == layer.id and "UI_SF_Detail_SchoolOn" or "UI_SF_Detail_SchoolOff")
+        wrapInto(state, COLOR.text, lines, self.width)
+        while #lines > DETAIL_LINES do
+            table.remove(lines, 1)
+        end
+    end
+    return lines
+end
+
+function SFLayerPicker:render()
+    ISPanelJoypad.render(self)
+    for i, line in ipairs(self:detailLines()) do
+        self:drawText(line.text, 0, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
+            line.color.b, 1, UIFont.Small)
+    end
+end
+
+-- The Styles page itself: the per-input sections, plus the two pickers as sub-views.
+local SFStylePage = ISPanelJoypad:derive("SFStylePage")
+
+function SFStylePage:new(x, y, playerNum)
+    local o = ISPanelJoypad.new(self, x, y, WIDTH, 100)
+    o.playerNum = playerNum
+    o.background = false
+    o.view = "main"
+    o.mainSelected = nil
+    o.key = nil
+    o.countdown = 0
+    return o
+end
+
+function SFStylePage:createChildren()
+    ISPanelJoypad.createChildren(self)
+    self.headerH = PAD + FONT_HGT_SMALL * 2 + PAD
+    self.headings = {}
+    self.mainButtons = {}
+    local y = self.headerH
+    local buttonW = math.floor((WIDTH - PAD * 3) / 2)
+    local function section(key, headText, abilityClick, chainClick)
+        self.headings[#self.headings + 1] = { y = y, text = headText }
+        local by = y + FONT_HGT_SMALL + 4
+        local a = ISButton:new(PAD, by, buttonW, BUTTON_HGT, "", self, abilityClick)
+        a:initialise()
+        self:addChild(a)
+        local c = ISButton:new(PAD * 2 + buttonW, by, buttonW, BUTTON_HGT, "", self, chainClick)
+        c:initialise()
+        self:addChild(c)
+        self.mainButtons[key] = { ability = a, chain = c }
+        y = by + BUTTON_HGT + PAD
+    end
+    section("attack", getText("UI_SF_Sec_Attack"), SFStylePage.onAttackAbility, SFStylePage.onAttackChain)
+    section("guard", getText("UI_SF_Sec_Guard"), SFStylePage.onGuardAbility, SFStylePage.onGuardChain)
+    section("sneak", getText("UI_SF_Sec_Sneak"), SFStylePage.onSneakAbility, SFStylePage.onSneakChain)
+    section("rest", getText("UI_SF_Sec_Rest"), SFStylePage.onRestAbility, SFStylePage.onRestChain)
+    for slot = 1, SF.ABILITY_SLOTS do
+        section("hk" .. slot, getText("UI_SF_Sec_HK", slot),
+            function(self) self:openAbilities(slot) end, SFStylePage.onHkChain)
+    end
+    self.mainHeight = y
+    self.abilityPicker = SFAbilityPicker:new(PAD, self.headerH, self)
+    self.abilityPicker:initialise()
+    self.abilityPicker:createChildren()
+    self:addChild(self.abilityPicker)
+    self.abilityPicker:setVisible(false)
+    self.layerPicker = SFLayerPicker:new(PAD, self.headerH, self)
+    self.layerPicker:initialise()
+    self.layerPicker:createChildren()
+    self:addChild(self.layerPicker)
+    self.layerPicker:setVisible(false)
+    self.detailY = self.headerH + self.mainHeight + PAD
+    self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+    self:setHeight(self.fullHeight)
+    self:refresh(true)
+end
+
+function SFStylePage:player()
+    local player = getSpecificPlayer(self.playerNum)
+    if player and not player:isDead() then
+        return player
+    end
+    return nil
+end
+
+-- Switch between the sections and the two pickers.
+function SFStylePage:setView(view, slot, group)
+    self.view = view
+    local main = view == "main"
+    for _, pair in pairs(self.mainButtons) do
+        pair.ability:setVisible(main)
+        pair.chain:setVisible(main)
+    end
+    self.abilityPicker:setVisible(view == "abilities")
+    self.layerPicker:setVisible(view == "layers")
+    if view == "abilities" then
+        self.abilityPicker.slot = slot
+        self.abilityPicker.group = group
+        self.abilityPicker:refresh(true)
+    elseif view == "layers" then
+        self.layerPicker:refresh(true)
+    end
+    local h = main and self.mainHeight
+        or (view == "abilities" and self.abilityPicker.fullHeight or self.layerPicker.fullHeight)
+    self.detailY = self.headerH + h + PAD
+    self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+    self:setHeight(self.fullHeight)
+end
+
+function SFStylePage:openAbilities(slot, group)
+    self:setView("abilities", slot, group)
+end
+
+function SFStylePage:openLayers()
+    self:setView("layers")
+end
+
+function SFStylePage:refresh(force)
+    local player = self:player()
+    if not player then
+        return
+    end
+    local view, key = readView(player)
+    self.viewData = view
+    if not force and key == self.key then
+        return
+    end
+    self.key = key
+    self:updateMain()
+    if self.view == "abilities" then
+        self.abilityPicker:refresh(true)
+    elseif self.view == "layers" then
+        self.layerPicker:refresh(true)
+    end
+end
+
+-- The section buttons' titles and enablement, from what's held and chosen.
+function SFStylePage:updateMain()
+    local view = self.viewData or {}
+    local b = self.mainButtons
+    local chosenLayer = view.chosen and SF.getLayer(view.chosen)
+    b.attack.ability:setTitle(chosenLayer and tr(chosenLayer.name) or getText("UI_SF_SchoolPick"))
+    b.attack.ability:setEnable(#(view.layers or {}) > 0)
+    b.attack.ability:setTooltip(getText("UI_SF_SchoolPick_tooltip"))
+    b.attack.chain:setTitle(getText("UI_SF_SelChain") .. ": " .. chainSourceText(view))
+    b.attack.chain:setEnable(true)
+    b.attack.chain:setTooltip(getText("UI_SF_Chain_tooltip"))
+    for _, kind in ipairs({ "guard", "sneak", "rest" }) do
+        local shown = view.poses and view.poses[kind] or {}
+        b[kind].ability:setTitle(getText("UI_SF_None"))
+        b[kind].ability:setEnable(false)
+        b[kind].ability:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+        b[kind].chain:setTitle(shown.pose and tr(shown.pose.name) or getText("UI_SF_" .. POSE_NAMES[kind] .. "None"))
+        b[kind].chain:setEnable(true)
+        b[kind].chain:setTooltip(getText("UI_SF_" .. POSE_NAMES[kind] .. "Pick_tooltip"))
+    end
+    local player = self:player()
+    for slot = 1, SF.ABILITY_SLOTS do
+        local id = player and SF.getAbilitySlotId(player, slot)
+        local ability = player and SF.getAbilitySlot(player, slot)
+        local what = ability and tr(ability.name)
+            or (id and getText("UI_SF_Abilities_Unavailable") or getText("UI_SF_Abilities_Empty"))
+        b["hk" .. slot].ability:setTitle(what)
+        b["hk" .. slot].ability:setEnable(true)
+        b["hk" .. slot].ability:setTooltip(getText("UI_SF_AbilityPick_tooltip"))
+        b["hk" .. slot].chain:setTitle(getText("UI_SF_None"))
+        b["hk" .. slot].chain:setEnable(false)
+        b["hk" .. slot].chain:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+    end
+end
+
+-- Main-view clicks: open the matching picker or editor, and remember the selection for the detail lines.
+function SFStylePage:onAttackAbility()
+    self.mainSelected = { kind = "school" }
+    self:openLayers()
+end
+
+function SFStylePage:onAttackChain()
+    self.mainSelected = { kind = "chain" }
+    SFChainEditor.open(self.playerNum, { mode = "chain" }, function() self:refresh(true) end)
+end
+
+function SFStylePage:onGuardAbility() end
+function SFStylePage:onSneakAbility() end
+function SFStylePage:onRestAbility() end
+function SFStylePage:onHkChain() end
+
+function SFStylePage:onGuardChain()
+    self.mainSelected = { kind = "guard" }
+    self:openPose("guard")
+end
+
+function SFStylePage:onSneakChain()
+    self.mainSelected = { kind = "sneak" }
+    self:openPose("sneak")
+end
+
+function SFStylePage:onRestChain()
+    self.mainSelected = { kind = "rest" }
+    self:openPose("rest")
+end
+
+function SFStylePage:openPose(kind)
+    local view = self.viewData or {}
+    SFChainEditor.open(self.playerNum, { mode = kind, item = view.guardKey, itemName = heldName(view.weapon) },
+        function() self:refresh(true) end)
+end
+
 function SFStylePage:holdingText()
     local parts = {}
-    for _, slot in ipairs(self.view and self.view.slots or {}) do
+    for _, slot in ipairs(self.viewData and self.viewData.slots or {}) do
         if slot.live then
             parts[#parts + 1] = slotLabel(slot.slot) .. ": " .. heldName(slot.item)
         end
@@ -442,7 +758,7 @@ end
 
 function SFStylePage:activeText()
     local parts = {}
-    for _, slot in ipairs(self.view and self.view.slots or {}) do
+    for _, slot in ipairs(self.viewData and self.viewData.slots or {}) do
         if slot.active then
             parts[#parts + 1] = getText("UI_SF_ActiveIn", tr(slot.active.name), slotLabel(slot.slot))
         end
@@ -453,37 +769,24 @@ function SFStylePage:activeText()
     return getText("UI_SF_ActiveStyle", table.concat(parts, ", ")), true
 end
 
-local function wrapInto(text, color, into)
-    local wrapped = getTextManager():WrapText(UIFont.Small, text, WIDTH - PAD * 2)
-    for line in tostring(wrapped):gmatch("[^\n]+") do
-        into[#into + 1] = { text = line, color = color }
-    end
-    return into
-end
-
--- The detail lines for the selection: a description (cut first when space runs out) and its state.
+-- The detail lines for the last-clicked main selection (or the chain by default).
 function SFStylePage:detailLines()
-    local view = self.view or {}
-    local sel = self.selected
-    local row = self:selectedRow()
+    local view = self.viewData or {}
+    local sel = self.mainSelected or { kind = "chain" }
     local description, state = "", ""
-    if not sel then
-        return {}
-    end
     if sel.kind == "chain" then
-        if row and row.step then
-            local step = row.step
-            local grip = gripLabel(step.grip)
-            description = getText("UI_SF_StepDetail", row.index, stepLabel(step),
-                grip ~= "" and grip or getText("UI_SF_GripKeep"))
-            local player = self:player()
-            if step.style and player and SF.stepMove(player, step) == "" then
-                state = getText("UI_SF_StepNeedsStyle", tr(SF.getStyle(step.style).name))
-            end
+        state = getText(view.source == "player" and "UI_SF_Detail_ChainOwn" or
+            (view.source and "UI_SF_Detail_ChainStyle" or "UI_SF_Detail_ChainNone"))
+        if view.next and not view.next.heavy then
+            description = getText("UI_SF_StepNext", gripLabel(view.next.grip)) .. " " .. stepLabel(view.next)
         end
-        if state == "" then
-            state = getText(view.source == "player" and "UI_SF_Detail_ChainOwn" or
-                (view.source and "UI_SF_Detail_ChainStyle" or "UI_SF_Detail_ChainNone"))
+        local heavy = view.heavyStyle and view.heavyStyle.attacks.heavy
+        if heavy then
+            local names = {}
+            for _, name in ipairs(heavy.combo or { heavy.move }) do
+                names[#names + 1] = tostring(name)
+            end
+            state = state .. "  " .. getText("UI_SF_ChainHeavy", table.concat(names, " > "))
         end
     elseif POSE_NAMES[sel.kind] then
         local Name = POSE_NAMES[sel.kind]
@@ -495,13 +798,13 @@ function SFStylePage:detailLines()
             state = getText(shown.picked and ("UI_SF_Detail_" .. Name .. "Pick") or
                 ("UI_SF_Detail_" .. Name .. "Default"), heldName(view.weapon))
         end
-    elseif sel.kind == "layer" then
-        local layer = SF.getLayer(sel.id)
+    elseif sel.kind == "school" then
+        local layer = view.chosen and SF.getLayer(view.chosen)
         description = layer and tr(layer.description) or ""
-        state = getText(view.chosen == sel.id and "UI_SF_Detail_SchoolOn" or "UI_SF_Detail_SchoolOff")
+        state = getText(view.chosen and "UI_SF_Detail_SchoolOn" or "UI_SF_Detail_SchoolOff")
     end
-    local lines = description ~= "" and wrapInto(description, COLOR.dim, {}) or {}
-    local stateLines = wrapInto(state, COLOR.text, {})
+    local lines = description ~= "" and wrapInto(description, COLOR.dim, {}, WIDTH - PAD * 2) or {}
+    local stateLines = wrapInto(state, COLOR.text, {}, WIDTH - PAD * 2)
     while #lines > 0 and #lines + #stateLines > DETAIL_LINES do
         table.remove(lines)
     end
@@ -509,6 +812,15 @@ function SFStylePage:detailLines()
         lines[#lines + 1] = line
     end
     return lines
+end
+
+function SFStylePage:prerender()
+    ISPanelJoypad.prerender(self)
+    self.countdown = self.countdown - 1
+    if self.countdown <= 0 then
+        self.countdown = REFRESH_EVERY
+        self:refresh(false)
+    end
 end
 
 function SFStylePage:render()
@@ -520,9 +832,14 @@ function SFStylePage:render()
     local activeText, any = self:activeText()
     local c = any and COLOR.active or COLOR.dim
     self:drawText(activeText, PAD, PAD + FONT_HGT_SMALL, c.r, c.g, c.b, 1, UIFont.Small)
-    for i, line in ipairs(self:detailLines()) do
-        self:drawText(line.text, PAD, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
-            line.color.b, 1, UIFont.Small)
+    if self.view == "main" then
+        for _, head in ipairs(self.headings) do
+            self:drawText(head.text, PAD, head.y, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1, UIFont.Small)
+        end
+        for i, line in ipairs(self:detailLines()) do
+            self:drawText(line.text, PAD, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
+                line.color.b, 1, UIFont.Small)
+        end
     end
     -- Like the game's own tabs, the page sets its window's size while it's shown: wide enough for the page and for
     -- every tab, so the tab bar doesn't scroll the first tabs out of sight.

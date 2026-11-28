@@ -1492,39 +1492,27 @@ do
     local page = SFStylePage:new(0, 8, 0)
     page:initialise()
     page:createChildren()
-    local function rows()
-        local out = {}
-        for _, row in ipairs(page.list.items) do
-            local r = row.item
-            out[#out + 1] = r.head and ("H:" .. row.text) or r.step and ("N:" .. r.step.ref) or r.poseKind == "guard" and "U" or r.poseKind == "rest" and "R" or r.poseKind == "sneak" and "K" or
-                r.layer and ("L:" .. r.layer.id) or r.style and ("S:" .. r.style.style.id) or r.info and "i" or "?"
-        end
-        return table.concat(out, " ")
+    local function btn(key, which) return page.mainButtons[key][which] end
+    local function openChain()
+        btn("attack", "chain"):click()
+        local e = SFChainEditor.instance
+        e:createChildren()
+        return e
     end
-    local function find(pattern)
-        for i, row in ipairs(page.list.items) do
-            local r = row.item
-            local label = r.head and ("H:" .. row.text) or r.step and ("N:" .. r.step.ref) or r.poseKind == "guard" and "U" or r.poseKind == "rest" and "R" or r.poseKind == "sneak" and "K" or
-                r.layer and ("L:" .. r.layer.id) or r.style and ("S:" .. r.style.style.id) or ""
-            if label:find(pattern, 1, true) == 1 then return i, row end
-        end
+    local function openPose(kind)
+        btn(kind, "chain"):click()
+        local e = SFChainEditor.instance
+        e:createChildren()
+        return e
     end
-    local function click(pattern)
-        local i, row = find(pattern)
-        if not i then return false end
-        page.list.selected = i
-        page:onSelect(row.item)
-        return true
-    end
-    check(rows() == "H:UI_SF_ChainHead UI_SF_ChainSource_Style Chain style N:page_chain:c1 N:page_chain:c2 " ..
-        "H:UI_SF_GuardHead Katana U H:UI_SF_RestHead Katana R H:UI_SF_SneakHead Katana K",
-        "page: the katana's style's combo even in one hand, then its poses; no styles list (" .. rows() .. ")")
-    check(not rows():find("SchoolHead", 1, true), "page: no school without a focus in hand")
-    check(not rows():find("secret", 1, true), "page: unlearned styles aren't listed")
+    check(page.view == "main" and btn("attack", "chain").enabled and not btn("attack", "ability").enabled,
+        "page: main view; the attack chain opens, no school without a focus")
+    check(not btn("guard", "ability").enabled and not btn("hk1", "chain").enabled and btn("hk1", "ability").enabled,
+        "page: guard ability and HK chains are placeholders; the HK ability opens the picker")
     check(page:holdingText():find("UI_SF_Slot_primary: Katana", 1, true) ~= nil and
         page:holdingText():find("UI_SF_Slot_both", 1, true) == nil, "page: the holding line names the live slots")
-    check(page.selected.kind == "chain" and page.firstButton.title == "UI_SF_Chain" and page.secondButton.enabled,
-        "page: starts on the chain: Chain..., and Default (the katana's style takes it)")
+    check(btn("attack", "chain").title:find("UI_SF_ChainSource_Style", 1, true) ~= nil,
+        "page: the attack chain shows the held style's combo (" .. btn("attack", "chain").title .. ")")
 
     -- The chain shows the held style's combo with each step's grip, the next one marked.
     p:hold(katana, katana)
@@ -1532,20 +1520,15 @@ do
     SF.update(p)
     SF.attackTick(p)
     page:refresh(true)
-    check(rows():find("H:UI_SF_ChainHead UI_SF_ChainSource_Style Chain style N:page_chain:c1 N:page_chain:c2", 1, true)
-        ~= nil, "page: in both hands, the both-hands style's combo (" .. rows() .. ")")
-    local _, first = find("N:page_chain:c1")
-    check(first.item.isNext and first.item.step.grip == "two", "page: the next step is marked, with its grip")
+    check(btn("attack", "chain").title:find("UI_SF_ChainSource_Style", 1, true) ~= nil,
+        "page: in both hands, the both-hands style's combo")
+    check(page.viewData.next and page.viewData.next.grip == "two", "page: the next step is marked, with its grip")
 
 
     -- The guard pose: picked per item in the editor's guard mode.
-    check(click("U") and page.firstButton.title == "UI_SF_GuardPick" and not page.secondButton.enabled,
-        "page: the guard row offers Pick pose..., and no Default without a pick")
-    page.firstButton:click()
-    local editor = SFChainEditor.instance
+    local editor = openPose("guard")
     check(editor and editor.shown and editor.mode == "guard" and editor.itemKey == "Base.Katana",
-        "page: Pick pose... opens the editor on the guard poses for the katana")
-    editor:createChildren()
+        "page: the guard chain opens the editor on the guard poses for the katana")
     local function pick(id)
         for _, row in ipairs(editor.list.items) do
             if row.item.move and row.item.move.id == id then editor:onPick(row.item) return true end
@@ -1559,29 +1542,24 @@ do
     check(SF.getGuardPose(p, katana).id == "sf.guard_bat" and SFChainEditor.instance == nil,
         "editor: Save picks the pose for the item")
     page:refresh(true)
-    click("U")
-    check(page.secondButton.enabled, "page: with a pick, Default")
-    page.secondButton:click()
-    check(SF.getGuardPose(p, katana) == nil, "page: Default forgets the pick")
+    check(btn("guard", "chain").title:find("UI_SF_Guard_Bat", 1, true) ~= nil, "page: the guard chain shows the pick")
+    editor = openPose("guard")
+    editor.ownButton:click()
+    check(SF.getGuardPose(p, katana) == nil, "editor: Default forgets the pick")
 
     -- The rest pose, the same way.
-    check(click("R") and page.firstButton.title == "UI_SF_RestPick", "page: the rest row offers Pick pose...")
-    page.firstButton:click()
-    editor = SFChainEditor.instance
-    editor:createChildren()
+    editor = openPose("rest")
     check(editor.mode == "rest" and #editor.slotButtons == 1 and pick("sf.rest_bat"), "editor: the rest poses")
     editor.saveButton:click()
     page:refresh(true)
-    check(SF.getRestPose(p, katana).id == "sf.rest_bat" and page.secondButton.enabled, "page: the rest pick, with Default")
-    page.secondButton:click()
-    check(SF.getRestPose(p, katana) == nil, "page: Default forgets the rest pick")
+    check(SF.getRestPose(p, katana).id == "sf.rest_bat", "page: the rest pick")
+    editor = openPose("rest")
+    editor.ownButton:click()
+    check(SF.getRestPose(p, katana) == nil, "editor: Default forgets the rest pick")
 
     -- The chain editor: the player's chain, for every weapon.
-    click("H:UI_SF_ChainHead")
-    page.firstButton:click()
-    editor = SFChainEditor.instance
-    check(editor and editor.mode == "chain", "page: Chain... opens the chain editor")
-    editor:createChildren()
+    editor = openChain()
+    check(editor and editor.mode == "chain", "page: the attack chain opens the chain editor")
     check(editor.slotButtons[1].title == "> UI_SF_ChainSwing 1 T:Chain style (T:Chain style)  [UI_SF_Slot_both]" or
         editor.chain[1] == "page_chain:c1", "editor: starts from the combo in use (" .. editor.slotButtons[1].title .. ")")
     check(editor.chain[3] == "page_chain:c1" and editor.chain[4] == "page_chain:c2",
@@ -1690,7 +1668,7 @@ do
 
     -- Saved chains: the editor's row. Picking one uses it; Update keeps the swings under the picked name.
     local inUse = SF.getChain(p)
-    page.firstButton:click()
+    page.mainButtons.attack.chain:click()
     editor = SFChainEditor.instance
     editor:createChildren()
     check(editor.savedCombo:getSelectedText() == "UI_SF_SavedUnsaved" and editor:savedName() == nil and
@@ -1721,7 +1699,8 @@ do
     check(SF.getChainName(p) == "Lunge 2" and editor.savedCombo:getSelectedText() == "Lunge 2",
         "editor: renaming the chain in use keeps it in use, under the new name")
     page:refresh(true)
-    check(rows():find("UI_SF_ChainSource_Named Lunge 2", 1, true) ~= nil, "page: the chain head names the saved chain")
+    check(btn("attack", "chain").title:find("UI_SF_ChainSource_Named Lunge 2", 1, true) ~= nil,
+        "page: the attack chain names the saved chain")
     editor.deleteButton:click()
     dialogs.modal:answer(false)
     check(SF.getSavedChain(p, "Lunge 2") ~= nil, "editor: Delete asks first; No keeps it")
@@ -1746,7 +1725,7 @@ do
     local sandboxBefore = SandboxVars
     SandboxVars = { StyleFramework = { MaxChainLength = 8 } }
     SF.setChain(p, { "sf.1h_side", "sf.2h_side", "sf.1h_side", "sf.2h_side" })
-    page.firstButton:click()
+    page.mainButtons.attack.chain:click()
     editor = SFChainEditor.instance
     editor:createChildren()
     check(#editor.slotButtons == 6 and editor.slotButtons[5].visible == false and editor.addButton.enabled and
@@ -1783,7 +1762,7 @@ do
     SandboxVars = { StyleFramework = { MaxChainLength = 8 } }
     SF.setChain(p, { "sf.1h_side", "sf.2h_side", "sf.1h_side", "sf.2h_side", "sf.spear_lunge" })
     SandboxVars = { StyleFramework = { MaxChainLength = 3 } }
-    page.firstButton:click()
+    page.mainButtons.attack.chain:click()
     editor = SFChainEditor.instance
     editor:createChildren()
     check(#editor.chain == 3 and #editor.slotButtons == 3 and not editor.addButton.enabled,
@@ -1794,9 +1773,9 @@ do
 
     SF.attackTick(p)
     page:refresh(true)
-    check(rows():find("UI_SF_ChainSource_Yours N:sf.2h_overhead N:sf.1h_side N:page_chain:c1 N:sf.spear_lunge", 1, true)
-        ~= nil and page.secondButton.enabled, "page: the player's chain, with Default (" .. rows() .. ")")
-    page.firstButton:click()
+    check(btn("attack", "chain").title:find("UI_SF_ChainSource_Yours", 1, true) ~= nil and page.viewData.own,
+        "page: the player's chain (" .. btn("attack", "chain").title .. ")")
+    page.mainButtons.attack.chain:click()
     SFChainEditor.instance:createChildren()
     check(SFChainEditor.instance.chain[1] == "sf.2h_overhead", "editor: reopened, it starts from the saved chain")
     SFChainEditor.instance.ownButton:click()
@@ -1805,25 +1784,32 @@ do
         "editor: Default fills the four swings with the held item's own, without closing")
     SFChainEditor.instance.cancelButton:click()
     check(SF.getChain(p)[1] == "sf.2h_overhead" and SFChainEditor.instance == nil, "editor: Cancel changes nothing")
-    page.secondButton:click()
+    page.mainButtons.attack.chain:click()
+    SFChainEditor.instance:createChildren()
+    SFChainEditor.instance.ownButton:click()
+    SFChainEditor.instance.saveButton:click()
     check(table.concat(SF.getChain(p) or {}, ",") == "page_chain:c1,page_chain:c2,page_chain:c1,page_chain:c2",
-        "page: Default makes the chain the held item's own four swings")
+        "editor: Default then Save makes the chain the held item's own four swings")
     SF.setChain(p, nil)
 
-    -- Every row and every selection's details draw, wrapped to the page.
+    -- The main view and both pickers draw; the detail lines wrap to the page.
     local ok, problem = pcall(function()
-        for i, row in ipairs(page.list.items) do
-            SFStylePage.drawRow(page.list, 0, row, false)
-            page.list.selected = i
-            page:onSelect(row.item)
+        page:refresh(true)
+        page:render()
+        for _, kind in ipairs({ "chain", "guard", "rest", "sneak", "school" }) do
+            page.mainSelected = { kind = kind }
             page:render()
         end
+        page:openAbilities(1)
+        page.abilityPicker:render()
+        page:openLayers()
+        page.layerPicker:render()
+        page:setView("main")
     end)
-    check(ok, "page: every row and its details draw (" .. tostring(problem) .. ")")
+    check(ok, "page: main view and pickers draw (" .. tostring(problem) .. ")")
     local widest, most = 0, 0
-    for i, row in ipairs(page.list.items) do
-        page.list.selected = i
-        page:onSelect(row.item)
+    for _, kind in ipairs({ "chain", "guard", "rest", "sneak", "school" }) do
+        page.mainSelected = { kind = kind }
         local lines = page:detailLines()
         most = math.max(most, #lines)
         for _, line in ipairs(lines) do widest = math.max(widest, #line.text * 7) end
@@ -2319,45 +2305,93 @@ do
     check(SF.getChosenLayerId(p) == "sft_fire", "layers: the server refuses a layer that's unknown or not learned")
     mode = "single"
 
-    -- The page: holding a focus, a School section with Choose and Clear.
+    -- The page: holding a focus, the attack ability is the school; the picker chooses and clears.
     getSpecificPlayer = function() return p end
     function p:isDead() return false end
     local SFStylePage = require "StyleFramework/SF_StylePage"
     local page = SFStylePage:new(0, 8, 20)
     page:initialise()
     page:createChildren()
-    local labels = {}
+    check(page.mainButtons.attack.ability.enabled, "page: holding a focus, the school button opens")
+    page:openLayers()
+    local picker = page.layerPicker
     local fireRow
-    for i, row in ipairs(page.list.items) do
-        local r = row.item
-        labels[#labels + 1] = r.head and ("H:" .. row.text) or r.layer and ("Y:" .. r.layer.id) or "x"
-        if r.layer and r.layer.id == "sft_fire" then fireRow = i end
+    local ids = {}
+    for i, row in ipairs(picker.list.items) do
+        ids[#ids + 1] = row.item.layer and row.item.layer.id or "x"
+        if row.item.layer and row.item.layer.id == "sft_fire" then fireRow = i end
     end
-    local shown = table.concat(labels, " ") .. " "
-    check(shown:find("H:UI_SF_SchoolHead Y:sft_fire ", 1, true) ~= nil and not shown:find("sft_secret", 1, true),
-        "page: holding a focus, its known schools (" .. shown .. ")")
-    page.list.selected = fireRow
-    page:onSelect(page.list.items[fireRow].item)
-    check(page.firstButton.title == "UI_SF_Choose" and not page.firstButton.enabled and page.secondButton.enabled,
-        "page: the chosen school offers Clear")
-    page.secondButton:click()
+    check(fireRow ~= nil and not table.concat(ids, " "):find("sft_secret", 1, true),
+        "page: holding a focus, its known schools, not the unlearned (" .. table.concat(ids, " ") .. ")")
+    picker.list.selected = fireRow
+    picker:onSelect(picker.list.items[fireRow].item)
+    check(not picker.chooseButton.enabled and picker.clearButton.enabled, "page: the chosen school offers Clear")
+    picker:onClear()
     check(SF.getChosenLayerId(p) == nil, "page: Clear drops it")
-    page.firstButton:click()
+    picker:onChoose()
     check(SF.getChosenLayerId(p) == "sft_fire", "page: Choose makes it the school")
     local drew = pcall(function()
-        for _, row in ipairs(page.list.items) do SFStylePage.drawRow(page.list, 0, row, false) end
+        for _, row in ipairs(picker.list.items) do picker.drawRow(picker.list, 0, row, false) end
+        picker:render()
+        page:setView("main")
         page:render()
     end)
     check(drew, "page: school rows and their details draw")
     p:hold(plain, plain)
     SF.update(p)
     page:refresh(true)
-    local hasSchool = false
-    for _, row in ipairs(page.list.items) do if row.item.layer then hasSchool = true end end
-    check(not hasSchool, "page: holding an item no layer accepts, no school to choose")
+    check(not page.mainButtons.attack.ability.enabled, "page: holding an item no layer accepts, no school to choose")
     p:hold(nil, nil)
     SF.update(p)
     instanceof = oldInstanceof
+end
+
+-- The ability picker (the old Abilities tab, folded into the Styles page): put a known ability in the target slot,
+-- see it on the HK row, and go back. Uses the abilities registered above (sft_zap is known).
+do
+    local SF = require "StyleFramework/SF_API"
+    local p = Player(0)
+    function p:isDead() return false end
+    p.recipes = {}
+    function p:isRecipeKnown(name) return self.recipes[name] == true end
+    p.recipes.SFT_Zap = true
+    getSpecificPlayer = function() return p end
+    SF.getAbility("sft_zap").name = "UI_SFT_Zap"
+    local SFStylePage = require "StyleFramework/SF_StylePage"
+    local page = SFStylePage:new(0, 8, 0)
+    page:initialise()
+    page:createChildren()
+    page:openAbilities(3)
+    local ap = page.abilityPicker
+    check(page.view == "abilities" and ap.slot == 3, "picker: opens on the target slot")
+    local zapRow
+    for i, row in ipairs(ap.list.items) do
+        if row.item.ability and row.item.ability.id == "sft_zap" then zapRow = i end
+    end
+    check(zapRow ~= nil, "picker: the known ability is listed")
+    ap.list.selected = zapRow
+    ap:onSelect(ap.list.items[zapRow].item)
+    check(ap.slotButtons[3].enabled and not ap.slotButtons[1].visible and not ap.slotButtons[2].visible,
+        "picker: only the target slot's button shows")
+    ap:onSlot(ap.slotButtons[3])
+    check(SF.getAbilitySlotId(p, 3) == "sft_zap", "picker: Set puts it in slot 3")
+    page:refresh(true)
+    check(page.mainButtons.hk3.ability.title:find("UI_SFT_Zap", 1, true) ~= nil or
+        page.mainButtons.hk3.ability.title:find("sft_zap", 1, true) ~= nil,
+        "page: the HK row shows the slotted ability (" .. page.mainButtons.hk3.ability.title .. ")")
+    ap:onBack()
+    check(page.view == "main", "picker: Back returns to the sections")
+    local drew, derr = pcall(function()
+        page:openAbilities(nil, "UI_SFT_G1")
+        for _, row in ipairs(page.abilityPicker.list.items) do
+            page.abilityPicker.drawRow(page.abilityPicker.list, 0, row, false)
+        end
+        page.abilityPicker:render()
+        page:setView("main")
+        page:render()
+    end)
+    check(drew, "picker: a group-filtered picker draws (" .. tostring(derr) .. ")")
+    SF.setAbilitySlot(p, 3, nil)
 end
 
 -- Kahlua differences the stubs can't reproduce ---------------------------------------------------------------
@@ -2577,6 +2611,8 @@ do
     -- With no guard, nothing is judged. (Powers' own guard, if loaded, steps aside for these tests.)
     local pacifiedGuard = SF._Powers and SF._Powers.pacifiedGuard
     if pacifiedGuard then SF.removeHitGuard("sf_pacified") end
+    local blockGuard = SF._Block and SF._Block.guardHit -- the guard's block abilities (SF_Block.lua), tested below
+    if blockGuard then SF.removeHitGuard("sf_block") end
     clock = 10000
     local stopped, share = SF.judgeHit({ attacker = zombie, target = player, weapon = axe })
     check(stopped == false and share == 0, "combat: with no guard, no hit is stopped")
@@ -3418,6 +3454,172 @@ do
     check(hurtZed.dead and hurtZed.killedBy == caster, "powers: ... and dies the attacker's kill")
     instanceof, getCell, getTimestampMs, isClient, isServer = was.instanceof, was.getCell, was.getTimestampMs,
         was.isClient, was.isServer
+end
+
+-- Block abilities (SF_Block.lua): the guard's, never in a slot or the window; the pick, the fallback, the hit guard,
+-- the framework's own block, raising and lowering, and the relay.
+do
+    local was = { instanceof = instanceof, isClient = isClient, isServer = isServer, ZombRand = ZombRand,
+        sendServerCommand = sendServerCommand, print = print, SandboxVars = SandboxVars }
+    local lines = {}
+    print = function(line) lines[#lines + 1] = tostring(line) end
+    instanceof = function(o, class)
+        if type(o) == "table" and class == "IsoZombie" then return o.isZombie == true end
+        return was.instanceof(o, class)
+    end
+    isClient, isServer = function() return false end, function() return false end
+    local roll = 0
+    ZombRand = function() return roll end
+    SandboxVars = { StyleFramework = { BlockChanceMin = 20, BlockChanceMax = 70, BlockEndurance = 3 } }
+    local SFB = require "StyleFramework/SF_Block"
+    local Block = SF._Block
+    local Relay = require "StyleFramework/SF_Relay"
+    local function Facing(p, x, y, fx, fy)
+        p.x, p.y, p.fx, p.fy = x, y, fx, fy
+        function p:getX() return self.x end
+        function p:getY() return self.y end
+        function p:getForwardDirection()
+            local me = self
+            return { getX = function() return me.fx end, getY = function() return me.fy end }
+        end
+        function p:isOnFloor() return self.floor == true end
+        function p:getOnlineID() return self.onlineId or 7 end
+        function p:isRecipeKnown(name) return self.recipes and self.recipes[name] == true end
+        function p:getPerkLevel(perk) return self.levels and self.levels[perk] or 0 end
+        function p:getEmitter() return { playSound = function() end } end
+        return p
+    end
+    local p = Facing(Player(3), 10, 10, 1, 0)
+    local katana = Item("Base.Katana", { weapon = true })
+    local crowbar = Item("Base.Crowbar", { weapon = true })
+    local pistol = Item("Base.Pistol", { weapon = true, ranged = true })
+    SF.setItemSkills("Base.Crowbar", { "Blunt" })
+
+    -- The framework's own block is a block ability: out of the slots, the window and the groups.
+    check(SF.isBlockAbility("sf_block") and SF.getAbility("sf_block").class == "block", "block: sf_block is a block ability")
+    local listed = false
+    for _, a in ipairs(SF.getAbilities()) do if a.id == "sf_block" then listed = true end end
+    local blocks = {}
+    for _, a in ipairs(SF.getBlockAbilities()) do blocks[#blocks + 1] = a.id end
+    check(not listed and blocks[1] == "sf_block", "block: not among the slot abilities, listed with the block ones")
+    local guardGroup = false
+    for _, g in ipairs(SF.getAbilityGroups()) do if g == "UI_SF_Abilities_Guard" then guardGroup = true end end
+    check(not guardGroup, "block: its group isn't one of the window's")
+    check(not SF.setAbilitySlot(p, 1, "sf_block"), "block: can't go in a slot")
+    local ok, why = SF.useAbility(p, "sf_block")
+    check(not ok and why == "UI_SF_Ability_GuardOnly", "block: SF.useAbility refuses it (" .. tostring(why) .. ")")
+    check(not pcall(SF.registerAbility, { id = "sft_odd", class = "stance", known = function() return true end }),
+        "block: an unknown class is refused")
+
+    -- Two of a mod's own: a parry for the katana (auto), and a shield picked by hand (no auto).
+    local parryHits, raisedWith, lowered = 0, nil, 0
+    SF.registerAbility({ id = "sft_parry", class = "block", learn = "SFT_Parry", auto = 5,
+        fits = function(_, item) return item ~= nil and item:getFullType() == "Base.Katana" end,
+        block = function(hit) parryHits = parryHits + 1 return true end })
+    SF.registerAbility({ id = "sft_shield", class = "block", known = function() return true end,
+        block = function() return 0.5 end,
+        raise = function(c, a) raisedWith = a.id end, lower = function() lowered = lowered + 1 end })
+    p:hold(katana, nil)
+    check(SF.guardAbilityFor(p, katana).id == "sf_block", "block: a parry not learned isn't used; the framework's is")
+    p.recipes = { SFT_Parry = true }
+    check(SF.guardAbilityFor(p, katana).id == "sft_parry", "block: with no pick, the highest auto that fits the item")
+    check(SF.guardAbilityFor(p, crowbar).id == "sf_block", "block: another melee weapon gets the framework's")
+    check(SF.guardAbilityFor(p, nil) == nil and SF.guardAbilityFor(p, pistol) == nil,
+        "block: empty hands or a gun: no block without a pick (the shield has no auto)")
+    check(not SF.setGuardAbility(p, "sft_zap") and not SF.setGuardAbility(p, "nope"),
+        "block: a slot ability or an unknown id can't be the guard's")
+    check(SF.setGuardAbility(p, "sft_shield") and SF.getGuardAbilityId(p) == "sft_shield"
+        and p.modData.SFAbilities.guard == "sft_shield", "block: the pick is kept in modData")
+    check(SF.guardAbilityFor(p, katana).id == "sft_shield" and SF.guardAbilityFor(p, nil).id == "sft_shield",
+        "block: the pick wins wherever it fits")
+    p.recipes = {}
+    check(not SF.setGuardAbility(p, "sft_parry"), "block: a block ability not known can't be picked")
+    p.recipes = { SFT_Parry = true }
+    check(SF.setGuardAbility(p, "sft_parry") and SF.guardAbilityFor(p, crowbar).id == "sf_block",
+        "block: a pick that doesn't fit the item falls back")
+    check(SF.setGuardAbility(p, nil) and SF.getGuardAbilityId(p) == nil, "block: the pick clears")
+
+    -- Raising and lowering run the active ability's hooks.
+    SF.setGuardAbility(p, "sft_shield")
+    SF.setGuarding(p, true)
+    check(raisedWith == "sft_shield", "block: raising the guard runs the ability's raise")
+    SF.setGuarding(p, false)
+    check(lowered == 1, "block: lowering it runs its lower")
+
+    -- The hit guard asks the active ability, only while the guard is up.
+    local zombie = Facing({ isZombie = true, modData = {} }, 11, 10, -1, 0)
+    function zombie:setStaggerBack(on) self.staggered = on end
+    local hit = { attacker = zombie, target = p, weapon = crowbar, authority = true }
+    check(Block.guardHit(hit) == nil, "block: guard down, no say")
+    SF.setGuarding(p, true)
+    check(Block.guardHit(hit) == 0.5, "block: guard up, the picked ability answers (the shield soaks half)")
+    SF.setGuardAbility(p, "sft_parry")
+    check(Block.guardHit(hit) == true and parryHits == 1, "block: ... and the parry stops it")
+
+    -- The framework's block: a melee blow from in front, by chance and skill, for endurance.
+    SF.setGuardAbility(p, nil)
+    p:hold(crowbar, nil)
+    p.stats.ENDURANCE = 1
+    roll = 19
+    check(Block.guardHit(hit) == true and math.abs(p.stats.ENDURANCE - 0.97) < 1e-9 and zombie.staggered,
+        "block: blocked at the unskilled 20%, 3% endurance, the zombie staggered")
+    local logged = false
+    for _, line in ipairs(lines) do if line:find("[StyleFramework] block ability=sf_block", 1, true) then logged = true end end
+    check(logged, "block: logs block")
+    roll = 20
+    check(Block.guardHit(hit) == nil, "block: a roll over the chance isn't blocked")
+    p.levels = { Blunt = 10 }
+    roll = 69
+    check(Block.guardHit(hit) == true, "block: at level 10, up to the skilled 70%")
+    roll = 0
+    zombie.x = 9
+    check(Block.guardHit(hit) == nil, "block: a blow from behind isn't blocked")
+    zombie.x = 11
+    check(Block.guardHit({ attacker = zombie, target = p, weapon = pistol, ranged = true, authority = true }) == nil,
+        "block: a shot isn't the framework block's")
+    check(Block.guardHit({ attacker = zombie, target = p, authority = true }) == nil, "block: nor bare hands")
+    p.stats.ENDURANCE = 0.01
+    check(Block.guardHit(hit) == nil and p.stats.ENDURANCE == 0.01, "block: too tired, no block, nothing spent")
+    p.stats.ENDURANCE = 1
+    p.floor = true
+    check(Block.guardHit(hit) == nil, "block: on the floor, no block")
+    p.floor = false
+    p:hold(nil, nil)
+    check(Block.guardHit(hit) == nil, "block: empty hands, no block")
+    p:hold(crowbar, nil)
+
+    -- On the server, the client is told to take the endurance (it's kept there).
+    local sent = {}
+    isServer = function() return true end
+    sendServerCommand = function(player, module, command, args) sent[#sent + 1] = { module = module, command = command, args = args } end
+    check(Block.guardHit(hit) == true and sent[1] and sent[1].command == "blockCost" and sent[1].args.amount == 0.03
+        and p.stats.ENDURANCE == 1, "block: on the server, a blockCost goes to the defender's client")
+    isServer = function() return false end
+    SF.setGuarding(p, false)
+
+    -- The relay: the active block ability travels with the state; the server checks it's known and fits.
+    local state = Relay.clean({ guardAbility = "sft_parry" })
+    check(state and state.guardAbility == "sft_parry" and not Relay.same(state, Relay.clean({ guardAbility = "" })),
+        "block: the relay carries the guard's ability")
+    check(Relay.clean({ guardAbility = "bad id!" }) == nil, "block: a malformed id is refused")
+    local okSnap, snap = pcall(Relay.snapshot, p)
+    check(okSnap and snap.guardAbility == "sf_block", "block: a local player's snapshot names the active one ("
+        .. tostring(okSnap and snap.guardAbility) .. ")")
+    local remote = Facing(Player(4), 5, 5, 1, 0)
+    function remote:isLocalPlayer() return false end
+    remote.vars = {}
+    remote:hold(katana, nil)
+    remote.recipes = { SFT_Parry = true }
+    Relay.apply(remote, Relay.clean({ guardAbility = "sft_parry" }))
+    check(SF.getActiveGuardAbility(remote).id == "sft_parry", "block: a remote player's comes from the relay")
+    remote:hold(crowbar, nil)
+    check(SF.getActiveGuardAbility(remote) == nil, "block: ... only while it fits what they hold here")
+    remote:hold(katana, nil)
+    remote.recipes = {}
+    check(SF.getActiveGuardAbility(remote) == nil, "block: ... and while they know it here")
+
+    instanceof, isClient, isServer, ZombRand, sendServerCommand, print, SandboxVars = was.instanceof, was.isClient,
+        was.isServer, was.ZombRand, was.sendServerCommand, was.print, was.SandboxVars
 end
 
 print = realPrint

@@ -5,6 +5,7 @@ local Relay = require "StyleFramework/SF_Relay"
 local SF = require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Effects"
 require "StyleFramework/SF_Grip" -- the grip effect (sf:grip) the server runs
+require "StyleFramework/SF_Block" -- the guard's block abilities, judged on the server
 local Effects = SF._Effects
 
 local states = {} -- online id -> state
