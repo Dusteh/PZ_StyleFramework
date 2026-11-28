@@ -37,6 +37,10 @@ if not SFO.openKey then
     -- way, nothing held back).
     SFO.dodgeKey = options:addKeyBind("dodgeKey", getText("UI_SF_Options_DodgeKey"), Keyboard.KEY_Z,
         "UI_SF_Options_DodgeKey_tooltip")
+    -- On: the dodge keys mean the screen's directions, swapping when the aim faces down-screen so the leap goes
+    -- where the key walks. Off: the character's own left/right/front/back, whatever the aim faces.
+    SFO.dodgeScreenKeys = options:addTickBox("dodgeScreenKeys", getText("UI_SF_Options_DodgeScreenKeys"), true,
+        "UI_SF_Options_DodgeScreenKeys_tooltip")
 end
 
 return SFO

@@ -221,6 +221,8 @@
     "UI_SF_Detail_BlockOff": "No pick: the guard uses the block ability you know that best fits what you hold.",
     "UI_SF_Options_DodgeKey": "Dodge (while aiming)",
     "UI_SF_Options_DodgeKey_tooltip": "While the aim is held, a press leaps: A dodges left, D right; W and S leap with the screen's up and down, swapping when the aim faces the other way; nothing held leaps back. Z by default; the game leaves it free while aiming.",
+    "UI_SF_Options_DodgeScreenKeys": "Dodge keys follow the screen",
+    "UI_SF_Options_DodgeScreenKeys_tooltip": "On: A/D/W/S dodge toward the screen's left/right/up/down, swapping when the aim faces down-screen so the leap goes where the key walks. Off: the character's own left, right, front and back, whatever the aim faces.",
     "UI_SF_TechniqueTitle": "%1's chain",
     "UI_SF_TechniqueChain": "Chain (%1)",
     "UI_SF_TechniqueChain_tooltip": "Edit the moves this technique plays, in order. Its effect lands on their hits.",

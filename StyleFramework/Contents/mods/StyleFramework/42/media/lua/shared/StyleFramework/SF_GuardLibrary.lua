@@ -1,5 +1,6 @@
 -- Style Framework's pose libraries (SF_Moves.lua): the game's own held aim loops as guard poses, and its weapon
--- idles as rest poses, and its sneaking idles as sneak poses. Each has AnimSet nodes in media/AnimSets/player/idle and movement. Written by tools/gen_move_library.py: change POSES
+-- idles as rest poses, and its sneaking idles as sneak poses. Each has an AnimSet node in media/AnimSets/player/idle;
+-- the guard also has walk nodes (spine up only) in the moving folders. Written by tools/gen_move_library.py: change POSES
 -- there and re-run, never this file.
 local SF = require "StyleFramework/SF_Moves"
 

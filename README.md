@@ -571,13 +571,16 @@ items, building) or the chat is open (Switch Chat Stream), so the guard ignores 
 keeps the state and the pose; what a raised guard does is its [block ability](#block-abilities): the framework's
 block with any melee weapon, Photon Sword's deflect and parry, Awakened's Ward. Guarding doesn't aim.
 
-**Guard poses** are what the character holds up while the guard is up, standing still: a registry like the
+**Guard poses** are what the character holds up while the guard is up: a registry like the
 move library's. Style Framework registers four of the game's own held stances (low guard, ready over the shoulder,
 heavy ready, one-handed ready; `SF_GuardLibrary.lua` and `AnimSets/player/idle`, written by
 `tools/gen_move_library.py`), and styles register their own (Photon Sword's center block, `PSF_Block`). A pose's
-nodes need `SFGuard` true and `SFGuardPose` (its id), at `m_ConditionPriority` 120, in the idle state only: the
-game moves a walking character by the walk clip's own motion, so a held pose there would stop it. Walking with the
-guard up plays the game's walk (the guard itself, and what mods do with it, stays up). The pose is picked **per item** on the Styles page; without a pick, the item's style's `guard` (a pose
+standing node needs `SFGuard` true and `SFGuardPose` (its id), at `m_ConditionPriority` 120, in the idle state.
+The game moves a walking character by the walk clip's own motion, so a held pose over the whole body would stop
+it: each pose also has walk nodes (`SFGuard<Name>Walk.xml`, at 130) in `movement`, `run`, `sprint`, `strafe` and
+`aim-strafe`, the same pose from the spine up with the legs and root left to the walk clip below, so the guard
+stays up while walking, running and strafing instead of rooting the player. Sneaking keeps the game's sneak walk.
+The pose is picked **per item** on the Styles page; without a pick, the item's style's `guard` (a pose
 id in its registration). A pose has a grip like a move, and the weapon takes it while the guard is up. The relay
 sends `SFGuardPose` with the guard.
 
@@ -658,7 +661,8 @@ The pick is on the Styles page: the Guard section's ability button opens a block
 `require "StyleFramework/SF_Dodge"`. While the aim is held, the **Dodge** key (Options > Mods > Style Framework; Z by
 default) leaps: `A` left, `D` right (the character's own sides); `W`/`S` follow the screen's up/down, swapping
 front/back when the aim faces the other way so the leap goes where the key walks; nothing held leaps back
-(`SF.dodgeDir`). Four of our own clips
+(`SF.dodgeDir`). The option **Dodge keys follow the screen** (on by default) turns that mapping off: the keys are
+then the character's own left/right/front/back whatever the aim faces. Four of our own clips
 (`common/media/anims_X/SF/SF_Dodge*.x`, authored by `tools/make_dodge.py`; left/right/back moved here from the
 discontinued Photon Sword Forms, front added for the W leap)
 play through AnimSet nodes keyed on `SFDodge` (the direction) and `SFDodging`; the clip's root motion carries the
@@ -979,7 +983,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (727 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (752 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   the Styles page's pickers (school, ability, block), the dodge and techniques,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,

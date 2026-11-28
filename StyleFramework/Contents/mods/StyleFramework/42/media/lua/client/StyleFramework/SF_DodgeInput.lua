@@ -11,7 +11,8 @@ Events.OnKeyPressed.Add(function(key)
     if not player or player:isDead() or player:isAiming() ~= true then
         return
     end
-    SF.dodge(player, SF.dodgeDir(player))
+    local screen = SFO.dodgeScreenKeys == nil or SFO.dodgeScreenKeys:getValue() == true
+    SF.dodge(player, SF.dodgeDir(player, screen))
 end)
 
 return SF

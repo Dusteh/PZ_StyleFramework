@@ -2468,6 +2468,23 @@ do
     check(SF.dodgeDir(p) == "front", "dodge: W front when the aim faces up-screen")
     held[Keyboard.KEY_W] = nil
     p.dir = nil
+    held[Keyboard.KEY_A] = true
+    check(SF.dodgeDir(p) == "left", "dodge: A is the character's left with no aim to flip")
+    held[Keyboard.KEY_A] = nil
+    p.dir = IsoDirections.S
+    held[Keyboard.KEY_A] = true
+    check(SF.dodgeDir(p) == "right", "dodge: A swaps to right when the aim faces down-screen")
+    held[Keyboard.KEY_A] = nil
+    held[Keyboard.KEY_D] = true
+    check(SF.dodgeDir(p) == "left", "dodge: D swaps to left when the aim faces down-screen")
+    held[Keyboard.KEY_D] = nil
+    held[Keyboard.KEY_W] = true
+    check(SF.dodgeDir(p, false) == "front", "dodge: the option off keeps W front")
+    held[Keyboard.KEY_W] = nil
+    held[Keyboard.KEY_A] = true
+    check(SF.dodgeDir(p, false) == "left", "dodge: the option off keeps A the character's left")
+    held[Keyboard.KEY_A] = nil
+    p.dir = nil
 
     -- The effect shows it on another client, and the tick clears both once the length is past.
     local other = Player(1)
@@ -2522,6 +2539,33 @@ do
                 "dodge: the " .. dir .. " node in " .. folder .. " resolves its clip by name")
         end
     end
+end
+
+-- The guard while moving: every standing guard pose needs a walk node in each moving folder, spine up only (the
+-- walk clip below keeps the root motion that moves the player), above the standing pose's 120. Without them the
+-- standing pose out-prioritizes the walk and roots the player while the guard is up.
+do
+    local root = here .. "/StyleFramework/Contents/mods/StyleFramework/42/media/AnimSets/player/"
+    local pipe = io.popen('find "' .. root .. 'idle" -name "SFGuard*.xml" 2>/dev/null')
+    for path in pipe:lines() do
+        local base = path:match("([^/]+)%.xml$")
+        local file = io.open(path, "r")
+        local text = file:read("*a")
+        file:close()
+        local clip = text:match("<m_AnimName>([^<]+)</m_AnimName>")
+        local pose = text:match('<m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>([^<]+)</m_Value>')
+        for _, folder in ipairs({ "movement", "run", "sprint", "strafe", "aim-strafe" }) do
+            local walk = io.open(root .. folder .. "/" .. base .. "Walk.xml", "r")
+            local w = walk and walk:read("*a")
+            if walk then walk:close() end
+            check(w ~= nil and w:find("<m_AnimName>" .. clip .. "</m_AnimName>", 1, true) ~= nil and
+                w:find("<m_ConditionPriority>130</m_ConditionPriority>", 1, true) ~= nil and
+                w:find("<boneName>Bip01</boneName><weight>0</weight>", 1, true) ~= nil and
+                w:find("<m_Value>" .. pose .. "</m_Value>", 1, true) ~= nil,
+                "guard walk: " .. base .. " walks in " .. folder .. " over the walk's root")
+        end
+    end
+    pipe:close()
 end
 
 -- Techniques: an ability with moves plays its chain as the swings (getCombo prefers it), a press is one cycle, each
