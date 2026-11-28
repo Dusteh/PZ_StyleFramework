@@ -146,15 +146,16 @@ local function readView(player)
     return view, table.concat(parts, "|")
 end
 
-local function chainSourceText(view)
-    if view.source == "player" and view.chainName then
-        return getText("UI_SF_ChainSource_Named", view.chainName)
+-- The attack chain button's label: just the saved set's name, else a short source (the full text overruns the button).
+local function chainButtonLabel(view)
+    if view.chainName then
+        return view.chainName
     elseif view.source == "player" then
-        return getText("UI_SF_ChainSource_Yours")
+        return getText("UI_SF_ChainShort_Yours")
     elseif view.source then
-        return getText("UI_SF_ChainSource_Style", tr(SF.getStyle(view.source).name))
+        return tr(SF.getStyle(view.source).name)
     end
-    return getText("UI_SF_ChainSource_None")
+    return getText("UI_SF_None")
 end
 
 -- The ability picker: every ability the player knows, under its mod's group; put one in the target slot (or any),
@@ -717,7 +718,7 @@ function SFStylePage:updateMain()
     b.attack.ability:setTitle(chosenLayer and tr(chosenLayer.name) or getText("UI_SF_SchoolPick"))
     b.attack.ability:setEnable(#(view.layers or {}) > 0)
     b.attack.ability:setTooltip(getText("UI_SF_SchoolPick_tooltip"))
-    b.attack.chain:setTitle(getText("UI_SF_SelChain") .. ": " .. chainSourceText(view))
+    b.attack.chain:setTitle(chainButtonLabel(view))
     b.attack.chain:setEnable(true)
     b.attack.chain:setTooltip(getText("UI_SF_Chain_tooltip"))
     for _, kind in ipairs({ "guard", "sneak", "rest" }) do

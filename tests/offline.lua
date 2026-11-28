@@ -1511,8 +1511,8 @@ do
         "page: guard ability and HK chains are placeholders; the HK ability opens the picker")
     check(page:holdingText():find("UI_SF_Slot_primary: Katana", 1, true) ~= nil and
         page:holdingText():find("UI_SF_Slot_both", 1, true) == nil, "page: the holding line names the live slots")
-    check(btn("attack", "chain").title:find("UI_SF_ChainSource_Style", 1, true) ~= nil,
-        "page: the attack chain shows the held style's combo (" .. btn("attack", "chain").title .. ")")
+    check(btn("attack", "chain").title:find("Chain style", 1, true) ~= nil,
+        "page: the attack chain button names the held style (" .. btn("attack", "chain").title .. ")")
 
     -- The chain shows the held style's combo with each step's grip, the next one marked.
     p:hold(katana, katana)
@@ -1520,8 +1520,8 @@ do
     SF.update(p)
     SF.attackTick(p)
     page:refresh(true)
-    check(btn("attack", "chain").title:find("UI_SF_ChainSource_Style", 1, true) ~= nil,
-        "page: in both hands, the both-hands style's combo")
+    check(btn("attack", "chain").title:find("Chain style", 1, true) ~= nil,
+        "page: in both hands, the both-hands style's name")
     check(page.viewData.next and page.viewData.next.grip == "two", "page: the next step is marked, with its grip")
 
 
@@ -1699,8 +1699,8 @@ do
     check(SF.getChainName(p) == "Lunge 2" and editor.savedCombo:getSelectedText() == "Lunge 2",
         "editor: renaming the chain in use keeps it in use, under the new name")
     page:refresh(true)
-    check(btn("attack", "chain").title:find("UI_SF_ChainSource_Named Lunge 2", 1, true) ~= nil,
-        "page: the attack chain names the saved chain")
+    check(btn("attack", "chain").title:find("Lunge 2", 1, true) ~= nil,
+        "page: the attack chain button is just the saved set's name")
     editor.deleteButton:click()
     dialogs.modal:answer(false)
     check(SF.getSavedChain(p, "Lunge 2") ~= nil, "editor: Delete asks first; No keeps it")
@@ -1773,8 +1773,8 @@ do
 
     SF.attackTick(p)
     page:refresh(true)
-    check(btn("attack", "chain").title:find("UI_SF_ChainSource_Yours", 1, true) ~= nil and page.viewData.own,
-        "page: the player's chain (" .. btn("attack", "chain").title .. ")")
+    check(btn("attack", "chain").title:find("UI_SF_ChainShort_Yours", 1, true) ~= nil and page.viewData.own,
+        "page: an unsaved player chain reads Yours (" .. btn("attack", "chain").title .. ")")
     page.mainButtons.attack.chain:click()
     SFChainEditor.instance:createChildren()
     check(SFChainEditor.instance.chain[1] == "sf.2h_overhead", "editor: reopened, it starts from the saved chain")
