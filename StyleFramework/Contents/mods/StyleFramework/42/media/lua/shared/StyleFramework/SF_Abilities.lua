@@ -152,10 +152,11 @@ function SF.registerAbility(def)
     if abilities[def.id] then
         error("StyleFramework.registerAbility: an ability '" .. def.id .. "' is already registered", 2)
     end
-    if def.class ~= nil and def.class ~= "block" then
-        error("StyleFramework.registerAbility(" .. def.id .. "): class must be nil or \"block\"", 2)
+    if def.class ~= nil and def.class ~= "block" and def.class ~= "sneak" then
+        error("StyleFramework.registerAbility(" .. def.id .. "): class must be nil, \"block\" or \"sneak\"", 2)
     end
     local isBlock = def.class == "block"
+    local isSneak = def.class == "sneak"
     local isTech = type(def.moves) == "table"
     if (not isBlock or def.aim ~= nil) and not isTech and
             (type(def.aim) ~= "function" or type(def.range) ~= "number") then
@@ -180,7 +181,7 @@ function SF.registerAbility(def)
         known = def.known, range = def.range or (isTech and 2 or nil), cost = def.cost or {}, cooldown = def.cooldown or 0,
         inVehicle = def.inVehicle == true, projectile = def.projectile == true,
         aim = def.aim or (isTech and function(c) return c end or nil), server = def.server, show = def.show,
-        effect = Abilities.EFFECT_PREFIX .. def.id, class = isBlock and "block" or "slot",
+        effect = Abilities.EFFECT_PREFIX .. def.id, class = isBlock and "block" or (isSneak and "sneak" or "slot"),
         technique = isTech or nil, moves = def.moves, onHit = def.onHit }
     -- Fields the framework doesn't use (a mod's own) are kept on the ability untouched.
     for k, v in pairs(def) do
@@ -194,10 +195,12 @@ function SF.registerAbility(def)
         return ability
     end
     if isTech then
-        -- Using it starts the run on the caster's client; each hit of a run lands onHit (sf:tech:<id>).
+        -- Using a melee technique starts its run on the caster's client; each hit lands onHit (sf:tech:<id>).
+        -- Direct-cast abilities with `moves` (no onHit, with their own server effect) still get technique chains in
+        -- the UI without overriding melee swings.
         local inner = ability.show
         ability.show = function(caster, target, point, data)
-            if SF._Techniques then
+            if SF._Techniques and (def.onHit ~= nil or def.server == nil) then
                 SF._Techniques.start(caster, def.id)
             end
             if inner then
@@ -228,6 +231,7 @@ function SF.registerAbility(def)
             if ability.server and ability.server(caster, target, point, data) == false then
                 return false
             end
+            Abilities.stampServerCooldown(caster, ability)
             log("ability_used", { ability = ability.id, x = math.floor(point.x), y = math.floor(point.y) })
         end,
         show = ability.show,
@@ -380,7 +384,7 @@ function SF.setAbilitySlot(character, slot, id)
     if type(slot) ~= "number" or slot < 1 or slot > SF.ABILITY_SLOTS or slot % 1 ~= 0 then
         return false
     end
-    if id ~= nil and (not SF.knowsAbility(character, id) or abilities[id].class == "block") then
+    if id ~= nil and (not SF.knowsAbility(character, id) or abilities[id].class == "block" or abilities[id].class == "sneak") then
         return false
     end
     local slots = slotData(character)
@@ -420,8 +424,12 @@ function Abilities.serverCooldownReady(caster, ability)
     if last and now - last < SF.abilityCooldown(caster, ability) * 1000 * Abilities.COOLDOWN_SLACK then
         return false
     end
-    serverLast[key] = now
     return true
+end
+
+function Abilities.stampServerCooldown(caster, ability)
+    local key = tostring(caster:getOnlineID()) .. ":" .. ability.id
+    serverLast[key] = getTimestampMs()
 end
 
 -- abilityAimPoint(character, range): where a local player's projectile goes, as { x, y, z, aimed, target }. While
@@ -447,14 +455,16 @@ end
 function SF.abilityAimPoint(character, range)
     local z = character:getZ()
     local aiming = character:isAiming() == true
-    if aiming and character:getJoypadBind() == -1 then
+    if character:getJoypadBind() == -1 then
         local target = SF.characterUnderCursor and SF.characterUnderCursor(character)
         if target then
-            return { x = target:getX(), y = target:getY(), z = math.floor(z), aimed = true, target = target }
+            return { x = target:getX(), y = target:getY(), z = math.floor(z), aimed = aiming, target = target }
         end
-        local ok, wx, wy = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), SF.aimHeight(character))
-        if ok and wx and wy then
-            return { x = wx, y = wy, z = math.floor(z), aimed = true }
+        if aiming then
+            local ok, wx, wy = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), SF.aimHeight(character))
+            if ok and wx and wy then
+                return { x = wx, y = wy, z = math.floor(z), aimed = true }
+            end
         end
     end
     local dir = character:getForwardDirection()
@@ -467,11 +477,91 @@ end
 -- translation key saying why not, and its argument (the seconds left, the resource lacking). A block ability is
 -- refused ("only with the guard"): the guard raises it (SF.useGuardAbility, SF_Block.lua).
 function SF.useAbility(character, id)
-    return Abilities.use(character, id, false)
+    return Abilities.use(character, id, false, false)
 end
 
--- use(character, id, viaGuard): useAbility, and for the guard (viaGuard) a block ability's raise as well.
-function Abilities.use(character, id, viaGuard)
+function SF.useSneakAbility(character, id)
+    return Abilities.use(character, id, false, true)
+end
+
+-- Sneak abilities (class = "sneak"): picked on the Styles page's Sneak row, triggered once when entering sneak
+-- (won't repeat until exiting sneak and re-entering).
+local function sneakData(character)
+    local md = character:getModData()
+    md.SFAbilities = md.SFAbilities or {}
+    return md.SFAbilities
+end
+
+function SF.knownSneakAbilities(character)
+    local list = {}
+    for _, id in ipairs(order) do
+        local ab = abilities[id]
+        if ab and ab.class == "sneak" and SF.knowsAbility(character, id) then
+            list[#list + 1] = ab
+        end
+    end
+    return list
+end
+
+function SF.getSneakAbilityId(character)
+    local pick = character and sneakData(character).sneak or nil
+    if pick == "none" then return nil end
+    return pick
+end
+
+function SF.setSneakAbility(character, id)
+    if not character then return false end
+    if id == nil then
+        sneakData(character).sneak = "none"
+        return true
+    end
+    local ab = abilities[id]
+    if not ab or ab.class ~= "sneak" or not SF.knowsAbility(character, id) then
+        return false
+    end
+    sneakData(character).sneak = id
+    return true
+end
+
+function SF.sneakAbilityFor(character)
+    if not character then return nil end
+    local raw = sneakData(character).sneak
+    if raw == "none" then return nil end
+    if raw then
+        local ab = abilities[raw]
+        if ab and ab.class == "sneak" and SF.knowsAbility(character, raw) then
+            return ab
+        end
+    end
+    local known = SF.knownSneakAbilities(character)
+    local best
+    for _, ab in ipairs(known) do
+        if ab.auto ~= nil and (not best or ab.auto > best.auto) then
+            best = ab
+        end
+    end
+    return best or known[1]
+end
+
+local wasSneaking = {} -- playerNum -> bool
+function SF.sneakTick(character)
+    if not character or character:isDead() or not character:isLocalPlayer() then
+        return
+    end
+    local num = character:getPlayerNum()
+    local now = character.isSneaking and character:isSneaking() == true
+    local prev = wasSneaking[num] == true
+    wasSneaking[num] = now
+    if now and not prev then
+        local ab = SF.sneakAbilityFor(character)
+        if ab then
+            SF.useSneakAbility(character, ab.id)
+        end
+    end
+end
+
+-- use(character, id, viaGuard, viaSneak): useAbility, plus guard (viaGuard) and sneak (viaSneak) abilities.
+function Abilities.use(character, id, viaGuard, viaSneak)
     if not character or character:isDead() then
         return false, "UI_SF_Ability_Cannot"
     end
@@ -481,6 +571,9 @@ function Abilities.use(character, id, viaGuard)
     end
     if ability.class == "block" and (not viaGuard or not ability.aim) then
         return false, "UI_SF_Ability_GuardOnly"
+    end
+    if ability.class == "sneak" and not viaSneak then
+        return false, "UI_SF_Ability_Cannot"
     end
     -- A channelled ability (SF_Channels.lua) used again while it runs ends it, free.
     if Abilities.channelRelease and Abilities.channelRelease(character, id) then

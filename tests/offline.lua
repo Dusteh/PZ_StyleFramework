@@ -1809,6 +1809,10 @@ do
     SFChainEditor.instance.saveButton:click()
     check(table.concat(SF.getChain(p) or {}, ",") == "page_chain:c1,page_chain:c2,page_chain:c1,page_chain:c2",
         "editor: Default then Save makes the chain the held item's own four swings")
+    -- Built-in Default chain presets appear in the dropdown and apply on pick.
+    local presets = SF.getPresetChains()
+    check(#presets >= 5, "editor: built-in game Default chain presets registered (" .. #presets .. ")")
+    check(SF.getPresetChain("Default: Two-Handed") ~= nil, "editor: Default: Two-Handed preset resolves")
     SF.setChain(p, nil)
 
     -- The main view and both pickers draw; the detail lines wrap to the page.
@@ -2402,6 +2406,20 @@ do
     check(SF.getAbilitySlotId(p, 3) == "sft_zap", "picker: Save puts it in slot 3")
     check(page.view == "main", "picker: Save goes back to the sections")
     page:refresh(true)
+    -- Gamepad smoke test: Styles page and ability picker wire ISPanelJoypad rows and B/DirUp/DirDown handlers.
+    local joyWas = Joypad
+    Joypad = { AButton = 0, BButton = 1, XButton = 2, YButton = 3, LBumper = 4, RBumper = 5 }
+    local jd = {}
+    page:onGainJoypadFocus(jd)
+    check(type(page.joypadButtonsY) == "table" and #page.joypadButtonsY >= 1,
+        "gamepad: Styles page builds visible joypad button rows")
+    page:openAbilities(3)
+    ap:onGainJoypadFocus(jd)
+    ap:onJoypadDirDown(jd)
+    ap:onJoypadDirUp(jd)
+    ap:onJoypadDown(Joypad.BButton, jd)
+    check(page.view == "main", "gamepad: BButton in ability picker cancels back to Styles page")
+    Joypad = joyWas
     check(page.mainButtons.hk3.ability.title:find("UI_SFT_Zap", 1, true) ~= nil or
         page.mainButtons.hk3.ability.title:find("sft_zap", 1, true) ~= nil,
         "page: the HK row shows the slotted ability (" .. page.mainButtons.hk3.ability.title .. ")")
@@ -3866,6 +3884,76 @@ do
 
     instanceof, isClient, isServer, ZombRand, sendServerCommand, print, SandboxVars = was.instanceof, was.isClient,
         was.isServer, was.ZombRand, was.sendServerCommand, was.print, was.SandboxVars
+end
+
+-- Sneak abilities (class = "sneak") and cancelled server cooldowns ----------------------------------------------------
+
+do
+    local Abilities = SF._Abilities
+    local sneakFires = 0
+    SF.registerAbility{
+        id = "test_sneak_cloak", group = "UI_SF_Group_Combat", class = "sneak",
+        name = "Sneak Cloak", range = 1, cooldown = 0, cost = { endurance = 0 },
+        known = function() return true end,
+        aim = function(c) return c, {} end,
+        server = function() sneakFires = sneakFires + 1 end,
+    }
+    local function posPlayer(id)
+        local pl = Player(id)
+        function pl:getX() return 5 end
+        function pl:getY() return 5 end
+        function pl:getZ() return 0 end
+        function pl:isDead() return false end
+        function pl:isLocalPlayer() return true end
+        function pl:getOnlineID() return id end
+        return pl
+    end
+    local p = posPlayer(77)
+    p.sneaking = false
+    function p:isSneaking() return self.sneaking end
+    local list = SF.knownSneakAbilities(p)
+    local found = false
+    for _, ab in ipairs(list) do if ab.id == "test_sneak_cloak" then found = true end end
+    check(found, "sneak: registered sneak ability appears in SF.knownSneakAbilities")
+    SF.setSneakAbility(p, "test_sneak_cloak")
+    check(SF.getSneakAbilityId(p) == "test_sneak_cloak" and SF.sneakAbilityFor(p).id == "test_sneak_cloak",
+        "sneak: setSneakAbility / sneakAbilityFor returns the chosen sneak ability")
+    SF.sneakTick(p)
+    check(sneakFires == 0, "sneak: standing does not trigger sneak ability")
+    p.sneaking = true
+    SF.sneakTick(p)
+    check(sneakFires == 1, "sneak: entering sneak triggers sneak ability once")
+    SF.sneakTick(p)
+    SF.sneakTick(p)
+    check(sneakFires == 1, "sneak: staying in sneak does not repeat")
+    p.sneaking = false
+    SF.sneakTick(p)
+    p.sneaking = true
+    SF.sneakTick(p)
+    check(sneakFires == 2, "sneak: exiting and re-entering sneak triggers again")
+
+    -- A cancelled server handler (returns false) does not stamp server cooldown.
+    local cancelFlag = true
+    local ran = 0
+    SF.registerAbility{
+        id = "test_cancel_cd", group = "UI_SF_Group_Combat",
+        name = "Cancel CD", range = 1, cooldown = 20, cost = { endurance = 0 },
+        known = function() return true end,
+        aim = function(c) return c, {} end,
+        server = function()
+            ran = ran + 1
+            if cancelFlag then return false end
+        end,
+    }
+    local sp = posPlayer(78)
+    check(Abilities.serverCooldownReady(sp, SF.getAbility("test_cancel_cd")), "cooldown: ready before first call")
+    SF.useAbility(sp, "test_cancel_cd")
+    check(ran == 1 and Abilities.serverCooldownReady(sp, SF.getAbility("test_cancel_cd")),
+        "cooldown: cancelled server() does not stamp server cooldown")
+    cancelFlag = false
+    SF.useAbility(sp, "test_cancel_cd")
+    check(ran == 2 and not Abilities.serverCooldownReady(sp, SF.getAbility("test_cancel_cd")),
+        "cooldown: successful server() stamps server cooldown")
 end
 
 print = realPrint

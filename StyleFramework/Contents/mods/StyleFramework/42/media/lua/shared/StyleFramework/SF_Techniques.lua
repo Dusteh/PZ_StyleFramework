@@ -117,20 +117,29 @@ function Techniques.start(character, id)
 end
 
 function Techniques.stop(character, id)
-    local run = active[character and character:getPlayerNum()]
+    if not isLocal(character) then
+        return
+    end
+    local run = active[character:getPlayerNum()]
     if run and (id == nil or run.id == id) then
         active[character:getPlayerNum()] = nil
     end
 end
 
 function SF.activeTechnique(character)
-    local run = active[character and character:getPlayerNum()]
+    if not isLocal(character) then
+        return nil
+    end
+    local run = active[character:getPlayerNum()]
     return run and run.id or nil
 end
 
 -- The combo override SF.getCombo consults: the running technique's steps, while it lasts.
 function Techniques.combo(character)
-    local run = active[character and character:getPlayerNum()]
+    if not isLocal(character) then
+        return nil
+    end
+    local run = active[character:getPlayerNum()]
     if not run then
         return nil
     end
@@ -146,7 +155,10 @@ end
 
 -- A counted swing spends one step of the run.
 function Techniques.onSwing(character)
-    local run = active[character and character:getPlayerNum()]
+    if not isLocal(character) then
+        return
+    end
+    local run = active[character:getPlayerNum()]
     if not run then
         return
     end
@@ -159,8 +171,11 @@ end
 
 -- A hit during a run lands the technique's onHit on the world's side.
 function Techniques.onHit(character, target, weapon, damage)
-    local run = active[character and character:getPlayerNum()]
-    if not run or not target then
+    if not isLocal(character) or not target then
+        return
+    end
+    local run = active[character:getPlayerNum()]
+    if not run then
         return
     end
     SF.runEffect(character, Techniques.EFFECT_PREFIX .. run.id, target, { damage = damage })

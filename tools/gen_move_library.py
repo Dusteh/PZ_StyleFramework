@@ -79,6 +79,14 @@ SNEAK_POSES = [
     ("sf.sneak_heavy", "Heavy", "Bob_IdleSneak_2H_Heavy", "two"),
 ]
 
+# (id, node name, the game's clip, grip). The game's own aiming stances: one-handed, bat, heavy, spear.
+AIM_POSES = [
+    ("sf.aim_1h", "OneHand", "Bob_IdleAim1Hand", "one"),
+    ("sf.aim_bat", "Bat", "Bob_IdleAimBat", "two"),
+    ("sf.aim_heavy", "Heavy", "Bob_IdleAim2H_Heavy", "two"),
+    ("sf.aim_spear", "Spear", "Bob_IdleAimSpear", "two"),
+]
+
 POSE_NODE = """<?xml version="1.0" encoding="utf-8"?>
 <!-- Style Framework's {kind} pose "{id}" ({where}): our own node naming the clip ({clip}). It needs
      {needs}. Written by tools/gen_move_library.py. -->
@@ -116,6 +124,9 @@ POSE_KINDS = {
     "sneak": dict(Kind="Sneak", priority=100, needs='SFSneakPose "{id}" and sneaking true', conditions=(
         "\t<m_Conditions><m_Name>SFSneakPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
         "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n")),
+    "aim": dict(Kind="Aim", priority=85, needs='SFAimPose "{id}" and SFDodging false', conditions=(
+        "\t<m_Conditions><m_Name>SFAimPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
+        "\t<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
 }
 
 
@@ -224,13 +235,15 @@ def main():
     with open(LUA, "w", encoding="utf-8") as f:
         f.write("".join(lines))
     pose_lines = [POSE_LUA_HEADER]
-    for kind, poses in (("guard", POSES), ("rest", REST_POSES), ("sneak", SNEAK_POSES)):
+    for kind, poses in (("guard", POSES), ("rest", REST_POSES), ("sneak", SNEAK_POSES), ("aim", AIM_POSES)):
         k = POSE_KINDS[kind]
+        out_dir = os.path.join(MEDIA, "AnimSets", "player", "aim") if kind == "aim" else IDLE_DIR
+        where = "aiming" if kind == "aim" else "standing"
         for pose_id, name, clip, grip in poses:
-            os.makedirs(IDLE_DIR, exist_ok=True)
-            with open(os.path.join(IDLE_DIR, "SF" + k["Kind"] + name + ".xml"), "w", encoding="utf-8") as f:
+            os.makedirs(out_dir, exist_ok=True)
+            with open(os.path.join(out_dir, "SF" + k["Kind"] + name + ".xml"), "w", encoding="utf-8") as f:
                 f.write(POSE_NODE.format(kind=kind, Kind=k["Kind"], id=pose_id, node=name, suffix="", clip=clip,
-                                         where="standing", needs=k["needs"].format(id=pose_id),
+                                         where=where, needs=k["needs"].format(id=pose_id),
                                          priority=k["priority"], conditions=k["conditions"].format(id=pose_id),
                                          bones=""))
             if kind == "guard":

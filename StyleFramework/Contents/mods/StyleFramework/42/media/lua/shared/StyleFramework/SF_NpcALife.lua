@@ -85,24 +85,35 @@ SF.registerNpcKind("alife", {
     heal = function(npc, share)
         local A = ProjectALife
         local Health, Sim, Wounds = A and A.Health, A and A.ShellSimulation, A and A.Wounds
-        if type(Health) ~= "table" or type(Sim) ~= "table" or type(Wounds) ~= "table"
-                or type(Health.injuriesOf) ~= "function" or type(Sim.setHealth) ~= "function" then
-            return "unavailable"
+        if type(Health) ~= "table" or type(Sim) ~= "table"
+                or type(Sim.setHealth) ~= "function" then
+            return nil
         end
         local data = npc:getModData()
         local hours = type(Health.worldHours) == "function" and Health.worldHours() or 0
         if type(Health.refreshInjuries) == "function" then
             Health.refreshInjuries(data)
         end
-        local list = Health.injuriesOf(npc, data) or {}
+        local list = (type(Health.injuriesOf) == "function" and Health.injuriesOf(npc, data)) or {}
         local worst
+        local canBleed = type(Wounds) == "table" and type(Wounds.bleeding) == "function"
         for _, injury in ipairs(list) do
-            if Wounds.bleeding(injury, hours) and (not worst or (tonumber(injury.s) or 0) > (tonumber(worst.s) or 0)) then
-                worst = injury
+            local bleeding = canBleed and Wounds.bleeding(injury, hours)
+            local open = bleeding or (not injury.b and (tonumber(injury.s) or 0) > 0)
+            if open then
+                local better = not worst
+                    or (bleeding and not (canBleed and Wounds.bleeding(worst, hours)))
+                    or ((tonumber(injury.s) or 0) > (tonumber(worst.s) or 0))
+                if better then
+                    worst = injury
+                end
             end
         end
         if worst then
             worst.b = true
+            if tonumber(worst.s) and worst.s > 0 then
+                worst.s = math.max(0, worst.s - math.max(10, 40 * share))
+            end
             if type(Health.applyInjuries) == "function" then
                 Health.applyInjuries(data, list, hours)
             end
@@ -111,20 +122,29 @@ SF.registerNpcKind("alife", {
             end
         end
         local stillBleeding = false
-        for _, injury in ipairs(list) do
-            if Wounds.bleeding(injury, hours) then
-                stillBleeding = true
+        if canBleed then
+            for _, injury in ipairs(list) do
+                if Wounds.bleeding(injury, hours) then
+                    stillBleeding = true
+                end
             end
         end
         local bledOut = data.ProjectALifeBleedOutAtMs ~= nil
         if not stillBleeding then
             data.ProjectALifeBleedOutAtMs = nil
         end
-        local full = tonumber(Sim.maximumFor(npc)) or 0
-        local now = tonumber(Sim.trueHealth(npc)) or 0
+        local full = type(Sim.maximumFor) == "function" and tonumber(Sim.maximumFor(npc)) or 0
+        local now = type(Sim.trueHealth) == "function" and tonumber(Sim.trueHealth(npc)) or 0
         local raised = full > 0 and now > 0 and now < full
         if raised then
             Sim.setHealth(npc, math.min(full, now + full * share))
+        elseif npc.getHealth and npc.setHealth then
+            local h = tonumber(npc:getHealth()) or 0
+            local cap = full > 0 and full or 1.0
+            if h > 0 and h < cap then
+                npc:setHealth(math.min(cap, h + cap * share))
+                raised = true
+            end
         end
         if not worst and not raised and not (bledOut and not stillBleeding) then
             return "not_needed"
@@ -137,9 +157,21 @@ SF.registerNpcKind("alife", {
         if type(Sim) ~= "table" or type(Sim.setHealth) ~= "function" then
             return nil
         end
-        local full = tonumber(Sim.maximumFor(npc)) or 0
-        local before = tonumber(Sim.trueHealth(npc)) or 0
+        local full = type(Sim.maximumFor) == "function" and tonumber(Sim.maximumFor(npc)) or 0
+        local before = type(Sim.trueHealth) == "function" and tonumber(Sim.trueHealth(npc)) or 0
         if full <= 0 or before <= 0 then
+            if npc.getHealth and npc.setHealth then
+                local h = tonumber(npc:getHealth()) or 0
+                if h <= 0 then return nil end
+                local cap = full > 0 and full or math.max(1.0, h)
+                local to = h - cap * share
+                if to <= 0 then
+                    npc:Kill(attacker)
+                    return { dead = true }
+                end
+                npc:setHealth(to)
+                return {}
+            end
             return nil
         end
         local to = before - full * share
@@ -152,6 +184,31 @@ SF.registerNpcKind("alife", {
             pcall(Health.onEngineHit, npc, attacker, "Torso_Upper", nil, to, false, nil, false)
         end
         return {}
+    end,
+    status = function(npc, name, on)
+        if name == "fleeing" then
+            local Animations = animations()
+            if on then
+                if npc.setTarget then npc:setTarget(nil) end
+                if npc.setUseless then npc:setUseless(true) end
+                if Animations then
+                    pcall(Animations.apply, npc, "surrender", true)
+                end
+            else
+                if Animations and type(Animations.stopAct) == "function" then
+                    pcall(Animations.stopAct, npc)
+                end
+                if Animations and type(Animations.forget) == "function" then
+                    pcall(Animations.forget, npc)
+                end
+                if npc.setUseless and not npc:isDead() then npc:setUseless(false) end
+            end
+            return true
+        elseif name == "calm" then
+            if on and npc.setTarget then npc:setTarget(nil) end
+            return true
+        end
+        return false
     end,
     fighting = function(npc)
         local phase = npc:getVariableString("ALifeCombatPhase")

@@ -524,6 +524,47 @@ SF.DEFAULT_CHAINS = {
     heavy = { "sf.heavy_side", "sf.heavy_overhead", "sf.heavy_side_power", "sf.heavy_overhead_power" },
 }
 
+-- Built-in read-only preset chains shown in the chain editor's dropdown (game defaults + any registered by mods).
+local presetChains = {}
+local presetOrder = {}
+
+function SF.registerPresetChain(name, refs)
+    if type(name) ~= "string" or name == "" or type(refs) ~= "table" or #refs == 0 then
+        return false
+    end
+    if not presetChains[name] then
+        presetOrder[#presetOrder + 1] = name
+    end
+    presetChains[name] = copyRefs(refs)
+    return true
+end
+
+function SF.getPresetChain(name)
+    local refs = name and presetChains[name]
+    if not refs then return nil end
+    for i = 1, #refs do
+        if not SF.resolveMove(refs[i]) then return nil end
+    end
+    return copyRefs(refs)
+end
+
+function SF.getPresetChains()
+    local list = {}
+    for _, name in ipairs(presetOrder) do
+        local refs = SF.getPresetChain(name)
+        if refs then
+            list[#list + 1] = { name = name, chain = refs, preset = true }
+        end
+    end
+    return list
+end
+
+SF.registerPresetChain("Default: One-Handed", SF.DEFAULT_CHAINS.onehanded)
+SF.registerPresetChain("Default: Two-Handed", SF.DEFAULT_CHAINS.twohanded)
+SF.registerPresetChain("Default: Knife", SF.DEFAULT_CHAINS.knife)
+SF.registerPresetChain("Default: Spear", SF.DEFAULT_CHAINS.spear)
+SF.registerPresetChain("Default: Heavy", SF.DEFAULT_CHAINS.heavy)
+
 -- The kind of melee weapon an item is, as the game tells them apart (its swing animation and two-handedness):
 -- "knife", "heavy", "spear", "twohanded" or "onehanded"; nil for anything that isn't a melee weapon.
 function SF.weaponKind(item)
@@ -671,6 +712,7 @@ end
 definePoseKind("Guard", "guard", "guards")
 definePoseKind("Rest", "rest", "rests")
 definePoseKind("Sneak", "sneak", "sneaks")
+definePoseKind("Aim", "aim", "aims")
 
 -- The grip the held item rests in (not aiming, not guarding): its sneak pose's while the character sneaks, else its
 -- rest pose's, or nil (leave it as it is).

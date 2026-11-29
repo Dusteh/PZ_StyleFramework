@@ -106,11 +106,11 @@ local function startingChain(player)
 end
 
 -- options: { mode = "chain" } or { mode = "guard" | "rest" | "sneak", item = full type, itemName = shown name }.
-local POSE_MODES = { guard = "Guard", rest = "Rest", sneak = "Sneak" } -- a pose mode and its name in the API and text keys
+local POSE_MODES = { guard = "Guard", rest = "Rest", sneak = "Sneak", aim = "Aim" } -- a pose mode and its name in the API and text keys
 function SFChainEditor:new(x, y, playerNum, options, onDone)
     local slots = POSE_MODES[options.mode] and 1 or math.min(SLOT_ROWS, SF.maxChainLength())
     local height = PAD * 6 + FONT_HGT_SMALL * 2 + BUTTON_HGT * (slots + 1) + ROW_HGT * LIST_ROWS
-    if not POSE_MODES[options.mode] and options.mode ~= "technique" then
+    if not POSE_MODES[options.mode] then
         height = height + (BUTTON_HGT + PAD) * 2 -- the add/remove row, and the saved chains row
     end
     local o = ISPanelJoypad.new(self, x, y, WIDTH, height)
@@ -258,7 +258,7 @@ function SFChainEditor:createChildren()
         getText(pose and ("UI_SF_" .. pose .. "Default_tooltip") or "UI_SF_ChainOwn_tooltip"), SFChainEditor.onOwn)
     self.cancelButton = button(3, getText("UI_SF_ChainCancel"), getText("UI_SF_ChainCancel_tooltip"),
         SFChainEditor.onCancel)
-    if not pose and not self.technique then
+    if not pose then
         self:createSavedRow(y + BUTTON_HGT + PAD)
     end
     self:updateSlots()
@@ -287,58 +287,7 @@ function SFChainEditor:createSavedRow(y)
     self.saveAsButton = button(2, "UI_SF_SavedSaveAs", SFChainEditor.onSavedSaveAs)
     self.renameButton = button(3, "UI_SF_SavedRename", SFChainEditor.onSavedRename)
     self.deleteButton = button(4, "UI_SF_SavedDelete", SFChainEditor.onSavedDelete)
-    self:refreshSaved(self:player() and SF.getChainName(self:player()))
-end
-
--- The name picked in the list, or nil (none saved, or the unsaved entry picked).
-function SFChainEditor:savedName()
-    if not self.savedCombo or not self.savedHas then
-        return nil
-    end
-    if self.savedPlaceholder and self.savedCombo.selected == 1 then
-        return nil
-    end
-    return self.savedCombo:getSelectedText()
-end
-
--- Re-reads the saved chains into the list, keeping (or moving to) the name given.
-function SFChainEditor:refreshSaved(select)
-    if not self.savedCombo then
-        return
-    end
-    local player = self:player()
-    local keep = select
-    self.savedCombo:clear()
-    local saved = player and SF.getSavedChains(player) or {}
-    self.savedHas = #saved > 0
-    self.savedPlaceholder = false
-    if not self.savedHas then
-        self.savedCombo:addOption(getText("UI_SF_SavedNone"))
-    elseif not keep then
-        -- The chain in use isn't a saved one: say so first, picked.
-        self.savedPlaceholder = true
-        self.savedCombo:addOption(getText("UI_SF_SavedUnsaved"))
-    end
-    for _, entry in ipairs(saved) do
-        self.savedCombo:addOption(entry.name)
-    end
-    self.savedCombo.selected = 1
-    if keep then
-        self.savedCombo:select(keep)
-    end
-    self:updateSavedButtons()
-end
-
-function SFChainEditor:updateSavedButtons()
-    if not self.savedCombo then
-        return
-    end
-    local picked = self:savedName() ~= nil
-    local full = #self.chain >= 1 and #self.chain <= SF.maxChainLength()
-    self.updateButton:setEnable(picked and full)
-    self.renameButton:setEnable(picked)
-    self.deleteButton:setEnable(picked)
-    self.saveAsButton:setEnable(full)
+    self:refreshSaved(self:currentSavedName(self:player()))
 end
 
 local function sameRefs(a, b)
@@ -353,14 +302,107 @@ local function sameRefs(a, b)
     return true
 end
 
+-- The saved chain name currently in use (for primary chain: SF.getChainName; for a technique: matching saved chain).
+function SFChainEditor:currentSavedName(player)
+    if not player then
+        return nil
+    end
+    if not self.technique then
+        return SF.getChainName(player)
+    end
+    local saved = SF.getSavedChains(player) or {}
+    if self.techniqueSavedName then
+        for _, entry in ipairs(saved) do
+            if entry.name == self.techniqueSavedName then
+                return entry.name
+            end
+        end
+    end
+    for _, entry in ipairs(saved) do
+        if sameRefs(entry.moves, self.chain) then
+            self.techniqueSavedName = entry.name
+            return entry.name
+        end
+    end
+    return nil
+end
+
+-- The name picked in the list, or nil (none saved, or the unsaved entry picked).
+function SFChainEditor:savedName()
+    if not self.savedCombo or not self.savedHas then
+        return nil
+    end
+    if self.savedPlaceholder and self.savedCombo.selected == 1 then
+        return nil
+    end
+    return self.savedCombo:getSelectedText()
+end
+
+-- Re-reads the saved chains (and built-in Default presets) into the list, keeping (or moving to) the name given.
+function SFChainEditor:refreshSaved(select)
+    if not self.savedCombo then
+        return
+    end
+    local player = self:player()
+    local keep = select
+    self.savedCombo:clear()
+    local saved = player and SF.getSavedChains(player) or {}
+    local presets = SF.getPresetChains and SF.getPresetChains() or {}
+    self.presetNames = {}
+    for _, p in ipairs(presets) do
+        self.presetNames[p.name] = true
+    end
+    self.savedHas = (#saved + #presets) > 0
+    self.savedPlaceholder = false
+    if not self.savedHas then
+        self.savedCombo:addOption(getText("UI_SF_SavedNone"))
+    elseif not keep then
+        -- The chain in use isn't a saved one: say so first, picked.
+        self.savedPlaceholder = true
+        self.savedCombo:addOption(getText("UI_SF_SavedUnsaved"))
+    end
+    for _, entry in ipairs(saved) do
+        self.savedCombo:addOption(entry.name)
+    end
+    for _, entry in ipairs(presets) do
+        if not (player and SF.getSavedChain(player, entry.name)) then
+            self.savedCombo:addOption(entry.name)
+        end
+    end
+    self.savedCombo.selected = 1
+    if keep then
+        self.savedCombo:select(keep)
+    end
+    self:updateSavedButtons()
+end
+
+function SFChainEditor:isPresetSelected()
+    local name = self:savedName()
+    local player = self:player()
+    return name ~= nil and self.presetNames and self.presetNames[name] == true
+        and not (player and SF.getSavedChain(player, name))
+end
+
+function SFChainEditor:updateSavedButtons()
+    if not self.savedCombo then
+        return
+    end
+    local picked = self:savedName() ~= nil and not self:isPresetSelected()
+    local full = #self.chain >= 1 and #self.chain <= SF.maxChainLength()
+    self.updateButton:setEnable(picked and full)
+    self.renameButton:setEnable(picked)
+    self.deleteButton:setEnable(picked)
+    self.saveAsButton:setEnable(full)
+end
+
 local function sayBad(player, text)
     if player and HaloTextHelper and HaloTextHelper.addBadText then
         HaloTextHelper.addBadText(player, text)
     end
 end
 
--- Picking a saved chain uses it at once, and puts it in the swings. One with a move that isn't loaded can't be used:
--- the pick goes back to the chain in use.
+-- Picking a saved chain or built-in preset uses it at once, and puts it in the swings. One with a move that isn't
+-- loaded can't be used: the pick goes back to the chain in use.
 function SFChainEditor:onSavedPicked()
     local player = self:player()
     local name = self:savedName()
@@ -368,13 +410,27 @@ function SFChainEditor:onSavedPicked()
         self:updateSavedButtons()
         return
     end
-    local ok = SF.useSavedChain(player, name)
-    if not ok then
+    local isPreset = self:isPresetSelected()
+    local picked = isPreset and (SF.getPresetChain and SF.getPresetChain(name)) or SF.getSavedChain(player, name)
+    local ok
+    if isPreset then
+        if picked then
+            ok = self.technique and SF.setTechniqueChain(player, self.technique, picked)
+                or (not self.technique and pcall(SF.setChain, player, picked))
+        end
+    else
+        ok = self.technique and (picked and SF.setTechniqueChain(player, self.technique, picked))
+            or (not self.technique and SF.useSavedChain(player, name))
+    end
+    if not ok or not picked then
         sayBad(player, getText("UI_SF_SavedCantUse", name))
-        self:refreshSaved(SF.getChainName(player))
+        self:refreshSaved(self:currentSavedName(player))
         return
     end
-    self.chain = SF.getSavedChain(player, name)
+    if self.technique then
+        self.techniqueSavedName = isPreset and nil or name
+    end
+    self.chain = picked
     self.slot, self.top = 1, 1
     self:updateSlots()
     self:showMove(self.chain[1])
@@ -390,7 +446,12 @@ function SFChainEditor:onSavedUpdate()
     end
     local kept, problem = SF.saveChain(player, name, self.chain)
     if kept then
-        SF.useSavedChain(player, kept)
+        if self.technique then
+            SF.setTechniqueChain(player, self.technique, self.chain)
+            self.techniqueSavedName = kept
+        else
+            SF.useSavedChain(player, kept)
+        end
     else
         sayBad(player, tostring(problem))
     end
@@ -420,11 +481,16 @@ function SFChainEditor:onSavedSaveAs()
         end
         local kept, problem = SF.saveChain(player, name, self.chain)
         if kept then
-            SF.useSavedChain(player, kept)
+            if self.technique then
+                SF.setTechniqueChain(player, self.technique, self.chain)
+                self.techniqueSavedName = kept
+            else
+                SF.useSavedChain(player, kept)
+            end
         else
             sayBad(player, tostring(problem))
         end
-        self:refreshSaved(kept or SF.getChainName(player))
+        self:refreshSaved(kept or self:currentSavedName(player))
     end)
 end
 
@@ -439,10 +505,12 @@ function SFChainEditor:onSavedRename()
             return
         end
         local kept, problem = SF.renameChain(player, from, name)
-        if not kept then
+        if kept and self.technique and self.techniqueSavedName == from then
+            self.techniqueSavedName = kept
+        elseif not kept then
             sayBad(player, tostring(problem))
         end
-        self:refreshSaved(SF.getChainName(player))
+        self:refreshSaved(self:currentSavedName(player))
     end)
 end
 
@@ -460,7 +528,10 @@ function SFChainEditor:onSavedDelete()
                 if player then
                     SF.deleteChain(player, name)
                 end
-                self:refreshSaved(player and SF.getChainName(player))
+                if self.technique and self.techniqueSavedName == name then
+                    self.techniqueSavedName = nil
+                end
+                self:refreshSaved(self:currentSavedName(player))
             end
         end, self.playerNum)
     dialog:initialise()
@@ -579,6 +650,10 @@ function SFChainEditor:finish()
     if SFChainEditor.instance == self then
         SFChainEditor.instance = nil
     end
+    if self.prevJoypadFocus and setJoypadFocus and JoypadState and JoypadState.players
+            and JoypadState.players[(self.playerNum or 0) + 1] then
+        setJoypadFocus(self.playerNum, self.prevJoypadFocus)
+    end
     if self.onDone then
         self.onDone()
     end
@@ -678,6 +753,82 @@ function SFChainEditor:render()
     end
 end
 
+-- Gamepad navigation (ISPanelJoypad conventions; untested on hardware until reported).
+function SFChainEditor:onGainJoypadFocus(joypadData)
+    if ISPanelJoypad.onGainJoypadFocus then ISPanelJoypad.onGainJoypadFocus(self, joypadData) end
+    if self.clearJoypadButtonsList then
+        self:clearJoypadButtonsList()
+    else
+        self.joypadButtonsY = {}
+    end
+    local row = { self.saveButton, self.ownButton, self.cancelButton }
+    if self.insertNewListOfButtons then
+        self:insertNewListOfButtons(row)
+    else
+        self.joypadButtonsY[1] = row
+    end
+    self.joypadIndexY, self.joypadIndex = 1, 1
+    self.joypadButtons = self.joypadButtonsY[1] or {}
+    if self.joypadButtons[1] and self.joypadButtons[1].setJoypadFocused then
+        self.joypadButtons[1]:setJoypadFocused(true, joypadData)
+    end
+end
+
+local function stepEditorList(editor, delta)
+    local list = editor.list
+    local items = list and list.items
+    if not items or #items == 0 then return end
+    local count = #items
+    local cur = list.selected or 0
+    for step = 1, count do
+        local idx = ((cur - 1 + delta * step) % count) + 1
+        local row = items[idx] and items[idx].item
+        if row and row.kind == "move" and row.move then
+            list.selected = idx
+            if list.ensureVisible then list:ensureVisible(idx) end
+            editor:showMove(row.move.id)
+            return
+        end
+    end
+end
+
+function SFChainEditor:onJoypadDirUp(joypadData)
+    stepEditorList(self, -1)
+end
+
+function SFChainEditor:onJoypadDirDown(joypadData)
+    stepEditorList(self, 1)
+end
+
+function SFChainEditor:onJoypadDown(button, joypadData)
+    if Joypad and button == Joypad.BButton then
+        self:onCancel()
+        return
+    end
+    if Joypad and button == Joypad.YButton then
+        local idx = self.list and self.list.selected
+        local entry = idx and self.list.items and self.list.items[idx]
+        if entry and entry.item then
+            self:onPick(entry.item)
+        end
+        return
+    end
+    if Joypad and not self.pose and #self.chain > 1 then
+        if button == Joypad.LBumper then
+            self.slot = ((self.slot - 2) % #self.chain) + 1
+            self:updateSlots()
+            self:showMove(self.chain[self.slot])
+            return
+        elseif button == Joypad.RBumper then
+            self.slot = (self.slot % #self.chain) + 1
+            self:updateSlots()
+            self:showMove(self.chain[self.slot])
+            return
+        end
+    end
+    if ISPanelJoypad.onJoypadDown then ISPanelJoypad.onJoypadDown(self, button, joypadData) end
+end
+
 -- open(playerNum, options, onDone): shows the editor (options: { mode = "chain" }, or { mode = "guard" | "rest", item,
 -- itemName }), in place of any editor already open. onDone runs when it closes, however it closes.
 function SFChainEditor.open(playerNum, options, onDone)
@@ -692,6 +843,11 @@ function SFChainEditor.open(playerNum, options, onDone)
     editor:initialise()
     editor:addToUIManager()
     SFChainEditor.instance = editor
+    local jp = JoypadState and JoypadState.players and JoypadState.players[(playerNum or 0) + 1]
+    if jp and setJoypadFocus then
+        editor.prevJoypadFocus = jp.focus
+        setJoypadFocus(playerNum, editor)
+    end
     return editor
 end
 

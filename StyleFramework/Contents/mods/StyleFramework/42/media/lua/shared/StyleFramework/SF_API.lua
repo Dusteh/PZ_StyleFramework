@@ -109,7 +109,7 @@ SF.SLOTS = { "primary", "secondary", "both" }
 SF.VARIABLES = {
     active = "SFActive", primary = "SFPrimaryStyle", secondary = "SFSecondaryStyle", both = "SFBothStyle",
     move = "SFMove", heavy = "SFHeavy", guard = "SFGuard", guardPose = "SFGuardPose", guardWalking = "SFWalking",
-    restPose = "SFRestPose", sneakPose = "SFSneakPose",
+    restPose = "SFRestPose", sneakPose = "SFSneakPose", aimPose = "SFAimPose",
     primaryLayer = "SFPrimaryLayer", secondaryLayer = "SFSecondaryLayer", bothLayer = "SFBothLayer",
 }
 
@@ -461,6 +461,9 @@ local function choices(character)
     end
     if type(mine.sneaks) ~= "table" then
         mine.sneaks = {}
+    end
+    if type(mine.aims) ~= "table" then
+        mine.aims = {}
     end
     return mine
 end

@@ -1,8 +1,9 @@
 name=Style Framework
 id=StyleFramework
-description=A framework for combat styles: reads what a character holds and wears, picks the fighting style that fits, and drives its animations and actions. Other mods register styles with it. Work in progress.
+description=A combat style, stance, and ability framework for Project Zomboid Build 42. Customize melee attack chains with a 3D preview, pick aiming/guard/rest/sneak stances, dodge, block, and slot abilities from any compatible mod on shared hotkeys.
+description=<LINE><LINE>Includes built-in default weapon chains, saved chains, directional dodge, guard/block abilities, sneak abilities, channeled powers, and unified NPC support for Project A-Life, Echoes of Humanity, Bandits, and Knoxbound. MIT licensed.
 author=Dustin Hittenmiller
-modversion=0.1.0
+modversion=2.0.0
 versionMin=42.22.0
 poster=poster.png
 icon=icon.png

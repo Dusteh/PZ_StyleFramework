@@ -105,7 +105,7 @@ end
 -- moving), its rest pose (its sneak pose, SFSneakPose, while sneaking) while holding a melee weapon standing still, and not aiming, guarding or busy with an action ("" otherwise:
 -- the game's own walk, run, sneak and actions play). Running and sprinting keep the game's run: the guard-walk
 -- clips are walks.
-local shownGuard, shownRest, shownSneak, shownWalking = {}, {}, {}, {}
+local shownGuard, shownRest, shownSneak, shownAim, shownWalking = {}, {}, {}, {}, {}
 local function show(character, shown, variable, pose)
     local id = pose and pose.id or ""
     local num = character:getPlayerNum()
@@ -128,14 +128,18 @@ function SF.guardPoseTick(character)
         shownWalking[num] = walking
         character:setVariable(SF.VARIABLES.guardWalking, walking)
     end
-    local still = not guarding and not character:isAiming() and SF.isMeleeWeapon(weapon) and
-        not character:isPlayerMoving() and not character:getVariableBoolean("PerformingAction") and
-        character:getCharacterActions():isEmpty()
+    local busy = character:getVariableBoolean("PerformingAction") or not character:getCharacterActions():isEmpty()
+    local melee = SF.isMeleeWeapon(weapon)
+    local aiming = character:isAiming()
+    local still = not guarding and not aiming and melee and not walking and not busy
     local sneaking = character:isSneaking()
     show(character, shownRest, SF.VARIABLES.restPose,
         still and not sneaking and SF.getRestPose(character, weapon) or nil)
     show(character, shownSneak, SF.VARIABLES.sneakPose,
         still and sneaking and SF.getSneakPose(character, weapon) or nil)
+    local dodging = SF.isDodging and SF.isDodging(character) == true
+    show(character, shownAim, SF.VARIABLES.aimPose,
+        not guarding and not dodging and aiming and melee and not busy and SF.getAimPose(character, weapon) or nil)
 end
 
 -- The guard and rest poses a local player shows now ("" with none), for the relay.
@@ -154,6 +158,10 @@ end
 
 function SF.getShownSneakPose(character)
     return shownSneak[character:getPlayerNum()] or ""
+end
+
+function SF.getShownAimPose(character)
+    return shownAim[character:getPlayerNum()] or ""
 end
 
 SF.registerEffect(EFFECT, {

@@ -54,7 +54,7 @@ local COLOR = {
     warn = { r = 0.9, g = 0.6, b = 0.4 },
 }
 
-local POSE_NAMES = { guard = "Guard", rest = "Rest", sneak = "Sneak" }
+local POSE_NAMES = { guard = "Guard", rest = "Rest", sneak = "Sneak", aim = "Aim" }
 
 local function tr(text)
     if not text or text == "" then
@@ -94,6 +94,60 @@ local function drawRight(list, text, y, color)
     list:drawText(text, right, y, color.r, color.g, color.b, 1, UIFont.Small)
 end
 
+-- Gamepad helpers (implemented to PZ B42 ISPanelJoypad conventions; untested on hardware until reported).
+local function hasJoypad(playerNum)
+    return JoypadState and JoypadState.players and JoypadState.players[(playerNum or 0) + 1] ~= nil
+end
+
+local function focusJoypad(playerNum, panel)
+    if setJoypadFocus and hasJoypad(playerNum) then
+        setJoypadFocus(playerNum, panel)
+    end
+end
+
+local function moveListSelection(list, delta, isSelectable, onPick)
+    local items = list and list.items
+    if not items or #items == 0 then return end
+    local count = #items
+    local cur = list.selected or 0
+    for step = 1, count do
+        local idx = ((cur - 1 + delta * step) % count) + 1
+        local row = items[idx] and items[idx].item
+        if row and (not isSelectable or isSelectable(row)) then
+            list.selected = idx
+            if list.ensureVisible then list:ensureVisible(idx) end
+            if onPick then onPick(row) end
+            return
+        end
+    end
+end
+
+local function setJoypadRows(panel, rows)
+    if panel.clearJoypadButtonsList then
+        panel:clearJoypadButtonsList()
+    else
+        panel.joypadButtonsY = {}
+    end
+    for _, row in ipairs(rows) do
+        if #row > 0 then
+            if panel.insertNewListOfButtons then
+                panel:insertNewListOfButtons(row)
+            else
+                panel.joypadButtonsY[#panel.joypadButtonsY + 1] = row
+            end
+        end
+    end
+    local n = #(panel.joypadButtonsY or {})
+    if n == 0 then
+        panel.joypadIndexY, panel.joypadIndex, panel.joypadButtons = 1, 1, {}
+        return
+    end
+    local iy = math.max(1, math.min(panel.joypadIndexY or 1, n))
+    local row = panel.joypadButtonsY[iy] or {}
+    local ix = math.max(1, math.min(panel.joypadIndex or 1, math.max(1, #row)))
+    panel.joypadIndexY, panel.joypadIndex, panel.joypadButtons = iy, ix, row
+end
+
 -- The items held now that a layer accepts (a focus), and the layers the player knows for them.
 local function schoolLayers(player, loadout)
     local seen, list = {}, {}
@@ -120,20 +174,25 @@ local function readView(player)
     local pose, picked = SF.getGuardPose(player, weapon)
     local rest, restPicked = SF.getRestPose(player, weapon)
     local sneak, sneakPicked = SF.getSneakPose(player, weapon)
+    local aim, aimPicked = SF.getAimPose(player, weapon)
     local view = {
         loadout = loadout, slots = SF.describe(player, loadout), steps = steps or {}, source = source,
         own = SF.getChain(player) ~= nil, chainName = SF.getChainName(player), heavyStyle = heavyStyle,
         defaultChain = SF.defaultChain(player, weapon), next = next, weapon = weapon,
         guardKey = SF.itemKey(weapon),
         poses = { guard = { pose = pose, picked = picked }, rest = { pose = rest, picked = restPicked },
-            sneak = { pose = sneak, picked = sneakPicked } }, layers = schoolLayers(player, loadout),
+            sneak = { pose = sneak, picked = sneakPicked }, aim = { pose = aim, picked = aimPicked } }, layers = schoolLayers(player, loadout),
         chosen = SF.getChosenLayerId(player),
         blocks = SF.knownBlockAbilities(player), blockPick = SF.getGuardAbilityId(player),
         guardActive = SF.guardAbilityFor(player, SF.guardItem(player)),
+        sneaks = SF.knownSneakAbilities and SF.knownSneakAbilities(player) or {},
+        sneakPick = SF.getSneakAbilityId and SF.getSneakAbilityId(player) or nil,
+        sneakActive = SF.sneakAbilityFor and SF.sneakAbilityFor(player) or nil,
     }
     local parts = { loadout.signature, tostring(source), next and next.ref or "-", pose and pose.id or "-",
         tostring(picked), rest and rest.id or "-", tostring(restPicked),
-        sneak and sneak.id or "-", tostring(sneakPicked), tostring(view.chosen), tostring(view.own),
+        sneak and sneak.id or "-", tostring(sneakPicked), aim and aim.id or "-", tostring(aimPicked),
+        tostring(view.chosen), tostring(view.own),
         tostring(view.chainName), heavyStyle and heavyStyle.id or "-",
         view.defaultChain and table.concat(view.defaultChain, ",") or "-" }
     for _, step in ipairs(view.steps) do
@@ -145,6 +204,10 @@ local function readView(player)
     parts[#parts + 1] = "B" .. tostring(view.blockPick)
     for _, ability in ipairs(view.blocks) do
         parts[#parts + 1] = "B" .. ability.id
+    end
+    parts[#parts + 1] = "S" .. tostring(view.sneakPick)
+    for _, ability in ipairs(view.sneaks) do
+        parts[#parts + 1] = "S" .. ability.id
     end
     for slot = 1, SF.ABILITY_SLOTS do
         parts[#parts + 1] = tostring(SF.getAbilitySlotId(player, slot))
@@ -441,6 +504,50 @@ function SFAbilityPicker:render()
     end
 end
 
+function SFAbilityPicker:rebuildJoypadButtons()
+    local row = {}
+    if self.slot then
+        row = { self.saveButton, self.cancelButton }
+    else
+        for slot = 1, SF.ABILITY_SLOTS do
+            if self.slotButtons[slot] then row[#row + 1] = self.slotButtons[slot] end
+        end
+        if self.useButton then row[#row + 1] = self.useButton end
+    end
+    setJoypadRows(self, { row, { self.backButton } })
+end
+
+function SFAbilityPicker:onGainJoypadFocus(joypadData)
+    if ISPanelJoypad.onGainJoypadFocus then ISPanelJoypad.onGainJoypadFocus(self, joypadData) end
+    self:rebuildJoypadButtons()
+    self.joypadIndexY = 1
+    self.joypadIndex = 1
+    self.joypadButtons = self.joypadButtonsY[1] or {}
+    if self.joypadButtons[1] and self.joypadButtons[1].setJoypadFocused then
+        self.joypadButtons[1]:setJoypadFocused(true, joypadData)
+    end
+end
+
+function SFAbilityPicker:onJoypadDirUp(joypadData)
+    moveListSelection(self.list, -1, function(r) return r.kind == "ability" end, function(r) self:onSelect(r) end)
+end
+
+function SFAbilityPicker:onJoypadDirDown(joypadData)
+    moveListSelection(self.list, 1, function(r) return r.kind == "ability" end, function(r) self:onSelect(r) end)
+end
+
+function SFAbilityPicker:onJoypadDown(button, joypadData)
+    if Joypad and button == Joypad.BButton then
+        if self.slot then self:onCancel() else self:onBack() end
+        return
+    end
+    if Joypad and button == Joypad.XButton and not self.slot and self.useButton and self.useButton:isEnabled() then
+        self:onUse()
+        return
+    end
+    if ISPanelJoypad.onJoypadDown then ISPanelJoypad.onJoypadDown(self, button, joypadData) end
+end
+
 -- The school picker: the layers the held focus accepts, choose one or clear. A sub-view of the Styles page.
 local SFLayerPicker = ISPanelJoypad:derive("SFLayerPicker")
 
@@ -599,6 +706,36 @@ function SFLayerPicker:render()
     end
 end
 
+function SFLayerPicker:onGainJoypadFocus(joypadData)
+    if ISPanelJoypad.onGainJoypadFocus then ISPanelJoypad.onGainJoypadFocus(self, joypadData) end
+    setJoypadRows(self, { { self.chooseButton, self.clearButton }, { self.backButton } })
+    self.joypadIndexY, self.joypadIndex = 1, 1
+    self.joypadButtons = self.joypadButtonsY[1] or {}
+    if self.joypadButtons[1] and self.joypadButtons[1].setJoypadFocused then
+        self.joypadButtons[1]:setJoypadFocused(true, joypadData)
+    end
+end
+
+function SFLayerPicker:onJoypadDirUp(joypadData)
+    moveListSelection(self.list, -1, function(r) return r.id ~= nil end, function(r) self:onSelect(r) end)
+end
+
+function SFLayerPicker:onJoypadDirDown(joypadData)
+    moveListSelection(self.list, 1, function(r) return r.id ~= nil end, function(r) self:onSelect(r) end)
+end
+
+function SFLayerPicker:onJoypadDown(button, joypadData)
+    if Joypad and button == Joypad.BButton then
+        self:onBack()
+        return
+    end
+    if Joypad and button == Joypad.XButton and self.clearButton and self.clearButton:isEnabled() then
+        self:onClear()
+        return
+    end
+    if ISPanelJoypad.onJoypadDown then ISPanelJoypad.onJoypadDown(self, button, joypadData) end
+end
+
 -- The block picker: the block abilities the player knows, choose one for the guard or clear. A sub-view.
 local SFBlockPicker = ISPanelJoypad:derive("SFBlockPicker")
 
@@ -650,8 +787,11 @@ function SFBlockPicker:refresh(force)
     local yScroll = list:getYScroll()
     list:clear()
     list.selected = -1
-    for _, ability in ipairs(SF.knownBlockAbilities(player)) do
-        local item = list:addItem(tr(ability.name), { ability = ability, select = { kind = "block", id = ability.id } })
+    local isSneak = self.mode == "sneak"
+    local known = isSneak and (SF.knownSneakAbilities and SF.knownSneakAbilities(player) or {})
+        or SF.knownBlockAbilities(player)
+    for _, ability in ipairs(known) do
+        local item = list:addItem(tr(ability.name), { ability = ability, select = { kind = self.mode or "block", id = ability.id } })
         if sameSelection(item.item.select, self.selected) then
             list.selected = item.itemindex
         end
@@ -672,10 +812,15 @@ function SFBlockPicker:selectedAbility()
     return row and row.item and row.item.ability or nil
 end
 
+function SFBlockPicker:currentPick(player)
+    if not player then return nil end
+    return self.mode == "sneak" and (SF.getSneakAbilityId and SF.getSneakAbilityId(player)) or SF.getGuardAbilityId(player)
+end
+
 function SFBlockPicker:updateButtons()
     local player = self:player()
     local ability = self:selectedAbility()
-    local pick = player and SF.getGuardAbilityId(player)
+    local pick = self:currentPick(player)
     self.chooseButton:setEnable(ability ~= nil and pick ~= ability.id)
     self.clearButton:setEnable(ability ~= nil and pick == ability.id)
 end
@@ -690,7 +835,11 @@ end
 function SFBlockPicker:onChoose()
     local player, ability = self:player(), self:selectedAbility()
     if player and ability then
-        SF.setGuardAbility(player, ability.id)
+        if self.mode == "sneak" then
+            SF.setSneakAbility(player, ability.id)
+        else
+            SF.setGuardAbility(player, ability.id)
+        end
         self.page:refresh(true)
         self:refresh(true)
     end
@@ -699,7 +848,11 @@ end
 function SFBlockPicker:onClear()
     local player = self:player()
     if player then
-        SF.setGuardAbility(player, nil)
+        if self.mode == "sneak" then
+            SF.setSneakAbility(player, nil)
+        else
+            SF.setGuardAbility(player, nil)
+        end
         self.page:refresh(true)
         self:refresh(true)
     end
@@ -726,7 +879,7 @@ function SFBlockPicker.drawRow(list, y, item)
     end
     list:drawText(item.text, INDENT, textY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
     local player = picker and picker:player()
-    if row.ability and player and SF.getGuardAbilityId(player) == row.ability.id then
+    if row.ability and player and picker:currentPick(player) == row.ability.id then
         drawRight(list, getText("UI_SF_Status_Chosen"), textY, COLOR.active)
     end
     return y + item.height
@@ -758,6 +911,36 @@ function SFBlockPicker:render()
     end
 end
 
+function SFBlockPicker:onGainJoypadFocus(joypadData)
+    if ISPanelJoypad.onGainJoypadFocus then ISPanelJoypad.onGainJoypadFocus(self, joypadData) end
+    setJoypadRows(self, { { self.chooseButton, self.clearButton }, { self.backButton } })
+    self.joypadIndexY, self.joypadIndex = 1, 1
+    self.joypadButtons = self.joypadButtonsY[1] or {}
+    if self.joypadButtons[1] and self.joypadButtons[1].setJoypadFocused then
+        self.joypadButtons[1]:setJoypadFocused(true, joypadData)
+    end
+end
+
+function SFBlockPicker:onJoypadDirUp(joypadData)
+    moveListSelection(self.list, -1, function(r) return r.id ~= nil end, function(r) self:onSelect(r) end)
+end
+
+function SFBlockPicker:onJoypadDirDown(joypadData)
+    moveListSelection(self.list, 1, function(r) return r.id ~= nil end, function(r) self:onSelect(r) end)
+end
+
+function SFBlockPicker:onJoypadDown(button, joypadData)
+    if Joypad and button == Joypad.BButton then
+        self:onBack()
+        return
+    end
+    if Joypad and button == Joypad.XButton and self.clearButton and self.clearButton:isEnabled() then
+        self:onClear()
+        return
+    end
+    if ISPanelJoypad.onJoypadDown then ISPanelJoypad.onJoypadDown(self, button, joypadData) end
+end
+
 -- The Styles page itself: the per-input sections, plus the pickers as sub-views.
 local SFStylePage = ISPanelJoypad:derive("SFStylePage")
 
@@ -776,11 +959,16 @@ function SFStylePage:createChildren()
     ISPanelJoypad.createChildren(self)
     self.headerH = PAD + FONT_HGT_SMALL * 2 + PAD
     self.headings = {}
+    self.headingsByKey = {}
+    self.sectionOrder = {}
     self.mainButtons = {}
     local y = self.headerH
     local buttonW = math.floor((WIDTH - PAD * 3) / 2)
     local function section(key, headText, abilityClick, chainClick)
-        self.headings[#self.headings + 1] = { y = y, text = headText }
+        local h = { y = y, text = headText, hidden = false }
+        self.headings[#self.headings + 1] = h
+        self.headingsByKey[key] = h
+        self.sectionOrder[#self.sectionOrder + 1] = key
         local by = y + FONT_HGT_SMALL + 4
         local a = ISButton:new(PAD, by, buttonW, BUTTON_HGT, "", self, abilityClick)
         a:initialise()
@@ -792,11 +980,12 @@ function SFStylePage:createChildren()
         y = by + BUTTON_HGT + PAD
     end
     section("attack", getText("UI_SF_Sec_Attack"), SFStylePage.onAttackAbility, SFStylePage.onAttackChain)
+    section("aim", getText("UI_SF_Sec_Aim"), SFStylePage.onAimAbility, SFStylePage.onAimChain)
     section("guard", getText("UI_SF_Sec_Guard"), SFStylePage.onGuardAbility, SFStylePage.onGuardChain)
     section("sneak", getText("UI_SF_Sec_Sneak"), SFStylePage.onSneakAbility, SFStylePage.onSneakChain)
     section("rest", getText("UI_SF_Sec_Rest"), SFStylePage.onRestAbility, SFStylePage.onRestChain)
     for slot = 1, SF.ABILITY_SLOTS do
-        section("hk" .. slot, getText("UI_SF_Sec_HK", slot),
+        section("hk" .. slot, getText("UI_SF_Sec_HK", "SF HK " .. slot, getText("UI_SF_Abilities_Empty")),
             function(self) self:openAbilities(slot) end, function(self) self:openTechnique(slot) end)
     end
     self.mainHeight = y
@@ -839,27 +1028,38 @@ function SFStylePage:setView(view, slot, group)
     end
     self.abilityPicker:setVisible(view == "abilities")
     self.layerPicker:setVisible(view == "layers")
-    self.blockPicker:setVisible(view == "block")
+    self.blockPicker:setVisible(view == "block" or view == "sneak")
     if view == "abilities" then
         self.abilityPicker.slot = slot
         self.abilityPicker.group = group
         self.abilityPicker:refresh(true)
     elseif view == "layers" then
         self.layerPicker:refresh(true)
-    elseif view == "block" then
+    elseif view == "block" or view == "sneak" then
+        self.blockPicker.mode = view
         self.blockPicker:refresh(true)
     end
-    local h = self.mainHeight
-    if view == "abilities" then
-        h = self.abilityPicker.fullHeight
-    elseif view == "layers" then
-        h = self.layerPicker.fullHeight
-    elseif view == "block" then
-        h = self.blockPicker.fullHeight
+    if main then
+        self:updateMain()
+        focusJoypad(self.playerNum, self)
+    else
+        local h = self.mainHeight
+        local sub = nil
+        if view == "abilities" then
+            h = self.abilityPicker.fullHeight
+            sub = self.abilityPicker
+        elseif view == "layers" then
+            h = self.layerPicker.fullHeight
+            sub = self.layerPicker
+        elseif view == "block" or view == "sneak" then
+            h = self.blockPicker.fullHeight
+            sub = self.blockPicker
+        end
+        self.detailY = self.headerH + h + PAD
+        self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+        self:setHeight(self.fullHeight)
+        if sub then focusJoypad(self.playerNum, sub) end
     end
-    self.detailY = self.headerH + h + PAD
-    self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
-    self:setHeight(self.fullHeight)
 end
 
 function SFStylePage:openAbilities(slot, group)
@@ -872,6 +1072,10 @@ end
 
 function SFStylePage:openBlock()
     self:setView("block")
+end
+
+function SFStylePage:openSneak()
+    self:setView("sneak")
 end
 
 function SFStylePage:refresh(force)
@@ -895,51 +1099,125 @@ function SFStylePage:refresh(force)
     end
 end
 
--- The section buttons' titles and enablement, from what's held and chosen.
+-- The section buttons' titles, enablement, and dynamic visibility/layout (hides unused left/right buttons and
+-- collapses sections with nothing to pick, like School when not holding a focus or Aiming Stance with no melee weapon).
 function SFStylePage:updateMain()
     local view = self.viewData or {}
     local b = self.mainButtons
+    local main = self.view == "main"
+    local fullW = WIDTH - PAD * 2
+    local halfW = math.floor((WIDTH - PAD * 3) / 2)
+    local rowVis = {}
+
+    local hasLayers = #(view.layers or {}) > 0
     local chosenLayer = view.chosen and SF.getLayer(view.chosen)
     b.attack.ability:setTitle(chosenLayer and tr(chosenLayer.name) or getText("UI_SF_SchoolPick"))
-    b.attack.ability:setEnable(#(view.layers or {}) > 0)
+    b.attack.ability:setEnable(hasLayers)
     b.attack.ability:setTooltip(getText("UI_SF_SchoolPick_tooltip"))
     b.attack.chain:setTitle(chainButtonLabel(view))
     b.attack.chain:setEnable(true)
     b.attack.chain:setTooltip(getText("UI_SF_Chain_tooltip"))
-    for _, kind in ipairs({ "guard", "sneak", "rest" }) do
+    rowVis.attack = { left = hasLayers, right = true }
+
+    local hasMelee = SF.isMeleeWeapon and SF.isMeleeWeapon(view.weapon) == true
+    local hasAimPoses = SF.getAimPoses and #(SF.getAimPoses()) > 0
+    for _, kind in ipairs({ "aim", "guard", "sneak", "rest" }) do
         local shown = view.poses and view.poses[kind] or {}
+        local showLeft = false
+        local showRight = true
         if kind == "guard" then
+            showLeft = #(view.blocks or {}) > 0
             b.guard.ability:setTitle(view.guardActive and tr(view.guardActive.name) or getText("UI_SF_None"))
-            b.guard.ability:setEnable(#(view.blocks or {}) > 0)
+            b.guard.ability:setEnable(showLeft)
             b.guard.ability:setTooltip(getText("UI_SF_BlockPick_tooltip"))
-        else
-            b[kind].ability:setTitle(getText("UI_SF_None"))
-            b[kind].ability:setEnable(false)
-            b[kind].ability:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+        elseif kind == "sneak" then
+            showLeft = #(view.sneaks or {}) > 0
+            b.sneak.ability:setTitle(view.sneakActive and tr(view.sneakActive.name) or getText("UI_SF_None"))
+            b.sneak.ability:setEnable(showLeft)
+            b.sneak.ability:setTooltip(getText("UI_SF_BlockPick_tooltip"))
+        elseif kind == "aim" then
+            showRight = hasMelee and hasAimPoses
         end
         b[kind].chain:setTitle(shown.pose and tr(shown.pose.name) or getText("UI_SF_" .. POSE_NAMES[kind] .. "None"))
-        b[kind].chain:setEnable(true)
+        b[kind].chain:setEnable(showRight)
         b[kind].chain:setTooltip(getText("UI_SF_" .. POSE_NAMES[kind] .. "Pick_tooltip"))
+        rowVis[kind] = { left = showLeft, right = showRight }
     end
+
     local player = self:player()
     for slot = 1, SF.ABILITY_SLOTS do
+        local key = "hk" .. slot
         local id = player and SF.getAbilitySlotId(player, slot)
         local ability = player and SF.getAbilitySlot(player, slot)
         local what = ability and tr(ability.name)
             or (id and getText("UI_SF_Abilities_Unavailable") or getText("UI_SF_Abilities_Empty"))
-        b["hk" .. slot].ability:setTitle(what)
-        b["hk" .. slot].ability:setEnable(true)
-        b["hk" .. slot].ability:setTooltip(getText("UI_SF_AbilityPick_tooltip"))
-        if ability and ability.technique then
-            local chain = SF.getTechniqueChain(player, ability.id)
-            b["hk" .. slot].chain:setTitle(getText("UI_SF_TechniqueChain", chain and #chain or 0))
-            b["hk" .. slot].chain:setEnable(true)
-            b["hk" .. slot].chain:setTooltip(getText("UI_SF_TechniqueChain_tooltip"))
-        else
-            b["hk" .. slot].chain:setTitle(getText("UI_SF_None"))
-            b["hk" .. slot].chain:setEnable(false)
-            b["hk" .. slot].chain:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+        local hkHead = self.headingsByKey and self.headingsByKey[key]
+        if hkHead then
+            local keyName = SF.abilitySlotKeyName and SF.abilitySlotKeyName(slot) or ""
+            local label = keyName ~= "" and ("[" .. keyName .. "]") or ("SF HK " .. slot)
+            hkHead.text = getText("UI_SF_Sec_HK", label, what)
         end
+        b[key].ability:setTitle(what)
+        b[key].ability:setEnable(true)
+        b[key].ability:setTooltip(getText("UI_SF_AbilityPick_tooltip"))
+        local hasTech = ability ~= nil and ability.technique == true
+        if hasTech then
+            local chain = SF.getTechniqueChain(player, ability.id)
+            b[key].chain:setTitle(getText("UI_SF_TechniqueChain", chain and #chain or 0))
+            b[key].chain:setEnable(true)
+            b[key].chain:setTooltip(getText("UI_SF_TechniqueChain_tooltip"))
+        else
+            b[key].chain:setTitle(getText("UI_SF_None"))
+            b[key].chain:setEnable(false)
+            b[key].chain:setTooltip(getText("UI_SF_Placeholder_tooltip"))
+        end
+        rowVis[key] = { left = true, right = hasTech }
+    end
+
+    -- Pack visible rows cleanly with no dead gaps or disabled placeholder buttons.
+    local function placeBtn(btn, x, by, w)
+        if btn.setX then btn:setX(x) else btn.x = x end
+        if btn.setY then btn:setY(by) else btn.y = by end
+        if btn.setWidth then btn:setWidth(w) else btn.width = w end
+    end
+    local y = self.headerH
+    local joyRows = {}
+    for _, key in ipairs(self.sectionOrder or {}) do
+        local vis = rowVis[key] or { left = true, right = true }
+        local head = self.headingsByKey[key]
+        local pair = b[key]
+        local any = vis.left or vis.right
+        if head then
+            head.hidden = not any
+            head.y = y
+        end
+        if any then
+            local by = y + FONT_HGT_SMALL + 4
+            if vis.left and vis.right then
+                placeBtn(pair.ability, PAD, by, halfW)
+                placeBtn(pair.chain, PAD * 2 + halfW, by, halfW)
+                joyRows[#joyRows + 1] = { pair.ability, pair.chain }
+            elseif vis.left then
+                placeBtn(pair.ability, PAD, by, fullW)
+                joyRows[#joyRows + 1] = { pair.ability }
+            else
+                placeBtn(pair.chain, PAD, by, fullW)
+                joyRows[#joyRows + 1] = { pair.chain }
+            end
+            pair.ability:setVisible(main and vis.left)
+            pair.chain:setVisible(main and vis.right)
+            y = by + BUTTON_HGT + PAD
+        else
+            pair.ability:setVisible(false)
+            pair.chain:setVisible(false)
+        end
+    end
+    setJoypadRows(self, joyRows)
+    self.mainHeight = y - self.headerH
+    if main then
+        self.detailY = y + PAD
+        self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+        self:setHeight(self.fullHeight)
     end
 end
 
@@ -970,8 +1248,17 @@ function SFStylePage:onGuardAbility()
     self.mainSelected = { kind = "block" }
     self:openBlock()
 end
-function SFStylePage:onSneakAbility() end
+function SFStylePage:onSneakAbility()
+    self.mainSelected = { kind = "sneak" }
+    self:openSneak()
+end
 function SFStylePage:onRestAbility() end
+function SFStylePage:onAimAbility() end
+
+function SFStylePage:onAimChain()
+    self.mainSelected = { kind = "aim" }
+    self:openPose("aim")
+end
 
 function SFStylePage:onGuardChain()
     self.mainSelected = { kind = "guard" }
@@ -1090,7 +1377,9 @@ function SFStylePage:render()
     self:drawText(activeText, PAD, PAD + FONT_HGT_SMALL, c.r, c.g, c.b, 1, UIFont.Small)
     if self.view == "main" then
         for _, head in ipairs(self.headings) do
-            self:drawText(head.text, PAD, head.y, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1, UIFont.Small)
+            if not head.hidden then
+                self:drawText(head.text, PAD, head.y, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1, UIFont.Small)
+            end
         end
         for i, line in ipairs(self:detailLines()) do
             self:drawText(line.text, PAD, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
@@ -1105,6 +1394,42 @@ function SFStylePage:render()
     end
     self:setWidthAndParentWidth(math.max(self.width, WIDTH, tabsWidth + PAD))
     self:setHeightAndParentHeight(self.fullHeight)
+end
+
+function SFStylePage:onGainJoypadFocus(joypadData)
+    if ISPanelJoypad.onGainJoypadFocus then ISPanelJoypad.onGainJoypadFocus(self, joypadData) end
+    if self.view == "abilities" then
+        joypadData.focus = self.abilityPicker
+        return
+    elseif self.view == "layers" then
+        joypadData.focus = self.layerPicker
+        return
+    elseif self.view == "block" or self.view == "sneak" then
+        joypadData.focus = self.blockPicker
+        return
+    end
+    self:updateMain()
+    self.joypadIndexY = math.max(1, math.min(self.joypadIndexY or 1, #(self.joypadButtonsY or {})))
+    self.joypadButtons = (self.joypadButtonsY or {})[self.joypadIndexY] or {}
+    self.joypadIndex = math.max(1, math.min(self.joypadIndex or 1, math.max(1, #self.joypadButtons)))
+    local btn = self.joypadButtons[self.joypadIndex]
+    if btn and btn.setJoypadFocused then
+        btn:setJoypadFocused(true, joypadData)
+    end
+end
+
+function SFStylePage:onJoypadDown(button, joypadData)
+    if Joypad and (button == Joypad.BButton or button == Joypad.LBumper or button == Joypad.RBumper) then
+        if self.parent and self.parent.onJoypadDown then
+            self.parent:onJoypadDown(button, joypadData)
+            return
+        end
+        if button == Joypad.BButton then
+            focusJoypad(self.playerNum, nil)
+            return
+        end
+    end
+    if ISPanelJoypad.onJoypadDown then ISPanelJoypad.onJoypadDown(self, button, joypadData) end
 end
 
 return SFStylePage

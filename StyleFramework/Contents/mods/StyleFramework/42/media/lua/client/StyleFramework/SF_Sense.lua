@@ -7,26 +7,57 @@ local SF = require "StyleFramework/SF_Powers"
 
 local Sense = {}
 SF._Sense = Sense
-Sense.REFRESH_MS = 500 -- newcomers within the radius are outlined as they come
+Sense.REFRESH_MS = 250 -- re-applies outlines so the engine's aim/hover pass never clears them early
 
 local views = {} -- viewer -> { untilMs, radius, colour, outlined = { [c] = true }, nextMs }
+local viewCount = 0
 
 local function outline(viewer, c, colour, on)
     local num = viewer:getPlayerNum()
     if on then
+        if c.setOutlineHlBlink then
+            pcall(c.setOutlineHlBlink, c, num, false)
+            pcall(c.setOutlineHlBlink, c, false)
+        end
         c:setOutlineHighlightCol(num, colour[1], colour[2], colour[3], 1)
+        -- Always call setOutlineHighlight(num, true): in PZ B42, IsoMovingObject.renderlast() clears
+        -- isOutlineHighlight every render frame unless stamped for the current frame's UI render/update time.
+        c:setOutlineHighlight(num, true)
+    else
+        c:setOutlineHighlight(num, false)
     end
-    c:setOutlineHighlight(num, on)
+end
+
+local function keepSolid()
+    if viewCount == 0 then return end
+    for viewer, view in pairs(views) do
+        if viewer and not viewer:isDead() then
+            for c in pairs(view.outlined) do
+                if c and (not c.isDead or not c:isDead()) then
+                    pcall(outline, viewer, c, view.colour, true)
+                end
+            end
+        end
+    end
 end
 
 local function refresh(viewer, view)
     local list = SF.charactersInArea(viewer:getX(), viewer:getY(), viewer:getZ(), view.radius,
         { except = viewer, players = false, sight = false })
+    local seen = {}
     for _, c in ipairs(list) do
+        seen[c] = true
         if not view.outlined[c] then
             view.outlined[c] = true
             view.count = view.count + 1
-            pcall(outline, viewer, c, view.colour, true)
+        end
+        pcall(outline, viewer, c, view.colour, true)
+    end
+    for c in pairs(view.outlined) do
+        if not seen[c] then
+            view.outlined[c] = nil
+            view.count = math.max(0, view.count - 1)
+            pcall(outline, viewer, c, view.colour, false)
         end
     end
 end
@@ -37,6 +68,7 @@ function SF.sense(viewer, radius, ms, colour)
     if not view then
         view = { outlined = {}, count = 0 }
         views[viewer] = view
+        viewCount = viewCount + 1
     end
     view.untilMs = getTimestampMs() + ms
     view.radius, view.colour = radius, colour or { 1, 1, 1 }
@@ -55,10 +87,14 @@ local function finish(viewer, view)
     for c in pairs(view.outlined) do
         pcall(outline, viewer, c, view.colour, false)
     end
-    views[viewer] = nil
+    if views[viewer] then
+        views[viewer] = nil
+        viewCount = math.max(0, viewCount - 1)
+    end
 end
 
 Events.OnTick.Add(function()
+    if viewCount == 0 then return end
     local now = getTimestampMs()
     for viewer, view in pairs(views) do
         if now >= view.untilMs or viewer:isDead() then
@@ -66,8 +102,19 @@ Events.OnTick.Add(function()
         elseif now >= view.nextMs then
             view.nextMs = now + Sense.REFRESH_MS
             refresh(viewer, view)
+        else
+            for c in pairs(view.outlined) do
+                if c and (not c.isDead or not c:isDead()) then
+                    pcall(outline, viewer, c, view.colour, true)
+                end
+            end
         end
     end
 end)
+
+-- Re-stamp outlines every render frame so IsoMovingObject.renderlast() never clears them between ticks (zero flicker).
+if Events.OnPreUIDraw then
+    Events.OnPreUIDraw.Add(keepSolid)
+end
 
 return SF

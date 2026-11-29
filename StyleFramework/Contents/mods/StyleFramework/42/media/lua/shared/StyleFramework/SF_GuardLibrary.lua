@@ -14,3 +14,7 @@ SF.registerRestPose{ id = "sf.rest_heavy", name = "UI_SF_Rest_Heavy", group = "U
 SF.registerSneakPose{ id = "sf.sneak_1h", name = "UI_SF_Sneak_OneHand", group = "UI_SF_SneakGroup_Game", clip = "Bob_IdleSneak", grip = "one" }
 SF.registerSneakPose{ id = "sf.sneak_bat", name = "UI_SF_Sneak_Bat", group = "UI_SF_SneakGroup_Game", clip = "Bob_IdleSneak_Bat", grip = "two" }
 SF.registerSneakPose{ id = "sf.sneak_heavy", name = "UI_SF_Sneak_Heavy", group = "UI_SF_SneakGroup_Game", clip = "Bob_IdleSneak_2H_Heavy", grip = "two" }
+SF.registerAimPose{ id = "sf.aim_1h", name = "UI_SF_Aim_OneHand", group = "UI_SF_AimGroup_Game", clip = "Bob_IdleAim1Hand", grip = "one" }
+SF.registerAimPose{ id = "sf.aim_bat", name = "UI_SF_Aim_Bat", group = "UI_SF_AimGroup_Game", clip = "Bob_IdleAimBat", grip = "two" }
+SF.registerAimPose{ id = "sf.aim_heavy", name = "UI_SF_Aim_Heavy", group = "UI_SF_AimGroup_Game", clip = "Bob_IdleAim2H_Heavy", grip = "two" }
+SF.registerAimPose{ id = "sf.aim_spear", name = "UI_SF_Aim_Spear", group = "UI_SF_AimGroup_Game", clip = "Bob_IdleAimSpear", grip = "two" }

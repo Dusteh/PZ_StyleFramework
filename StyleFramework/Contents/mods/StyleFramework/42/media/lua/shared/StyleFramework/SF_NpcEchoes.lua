@@ -46,6 +46,8 @@ local function eohBodies()
     return bodies
 end
 
+local calmed = {} -- npc -> { banned, sneaking }
+
 SF.registerNpcKind("echoes", {
     is = function(character)
         return instanceof(character, "IsoSurvivor")
@@ -56,6 +58,70 @@ SF.registerNpcKind("echoes", {
     bodies = eohBodies,
     fighting = function(npc)
         return npc:isAiming() or npc:getAttackedBy() ~= nil
+    end,
+    heal = function(npc, share)
+        local healed = false
+        local bd = npc.getBodyDamage and npc:getBodyDamage()
+        if bd then
+            local parts = bd.getBodyParts and bd:getBodyParts()
+            if parts then
+                for i = 0, parts:size() - 1 do
+                    local part = parts:get(i)
+                    if part and part.getBleedingTime and part:getBleedingTime() > 0 then
+                        part:setBleedingTime(0)
+                        if part.setBandaged then part:setBandaged(true, 1) end
+                        healed = true
+                    end
+                end
+            end
+            local before = bd.getOverallBodyHealth and tonumber(bd:getOverallBodyHealth()) or 100
+            if before < 99.5 and bd.AddGeneralHealth then
+                bd:AddGeneralHealth(math.max(10, share * 100))
+                healed = true
+            end
+        end
+        if npc.getHealth and npc.setHealth then
+            local h = tonumber(npc:getHealth()) or 1
+            if h > 0 and h < 0.995 then
+                npc:setHealth(math.min(1.0, h + share))
+                healed = true
+            end
+        end
+        if not healed then return "not_needed" end
+        return {}
+    end,
+    status = function(npc, name, on)
+        if name == "calm" or name == "fleeing" then
+            if on then
+                if not calmed[npc] then
+                    calmed[npc] = {
+                        banned = npc.isBannedAttacking and npc:isBannedAttacking() or false,
+                        sneaking = npc.isSneaking and npc:isSneaking() or false,
+                    }
+                end
+                if npc.setAttackedBy then pcall(npc.setAttackedBy, npc, nil) end
+                if npc.setBannedAttacking then pcall(npc.setBannedAttacking, npc, true) end
+                if npc.setVariable then pcall(npc.setVariable, npc, "bAiming", false) end
+                if name == "fleeing" then
+                    if npc.setSneaking then pcall(npc.setSneaking, npc, true) end
+                    if npc.setVariable then pcall(npc.setVariable, npc, "PSFearCower", true) end
+                    local st = npc.getStats and npc:getStats()
+                    if st and CharacterStat and CharacterStat.PANIC and st.add then
+                        pcall(st.add, st, CharacterStat.PANIC, 100)
+                    end
+                end
+            else
+                local was = calmed[npc]
+                calmed[npc] = nil
+                if npc.setVariable then pcall(npc.setVariable, npc, "PSFearCower", false) end
+                if was and not npc:isDead() then
+                    if npc.setBannedAttacking then pcall(npc.setBannedAttacking, npc, was.banned) end
+                    if name == "fleeing" and npc.setSneaking then pcall(npc.setSneaking, npc, was.sneaking) end
+                end
+            end
+            return true
+        end
+        return false
     end,
 })
 

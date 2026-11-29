@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Style Framework's aim pose "sf.aim_heavy" (aiming): our own node naming the clip (Bob_IdleAim2H_Heavy). It needs
+     SFAimPose "sf.aim_heavy" and SFDodging false. Written by tools/gen_move_library.py. -->
+<animNode>
+	<m_Name>SFAimHeavy</m_Name>
+	<m_AnimName>Bob_IdleAim2H_Heavy</m_AnimName>
+	<m_Priority>260</m_Priority>
+	<m_ConditionPriority>85</m_ConditionPriority>
+	<m_Looped>true</m_Looped>
+	<m_BlendTime>0.2</m_BlendTime>
+	<m_BlendOutTime>0.2</m_BlendOutTime>
+	<m_Conditions><m_Name>SFAimPose</m_Name><m_Type>STRING</m_Type><m_Value>sf.aim_heavy</m_Value></m_Conditions>
+	<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>
+</animNode>

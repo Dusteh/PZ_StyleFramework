@@ -102,6 +102,14 @@ function SF.followChannel(caster, id, target, data)
     return true
 end
 
+function SF.isChannelAbility(id)
+    return defs[id] ~= nil
+end
+
+function SF.isHoldChannel(id)
+    return defs[id] ~= nil and defs[id].hold == true
+end
+
 function SF.isChanneling(caster, id)
     local a, b = here[caster], world[caster]
     return (a ~= nil and a[id] ~= nil) or (b ~= nil and b[id] ~= nil)

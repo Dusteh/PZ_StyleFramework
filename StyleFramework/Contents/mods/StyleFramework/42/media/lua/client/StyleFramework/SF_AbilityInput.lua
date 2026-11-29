@@ -2,6 +2,7 @@
 -- Abilities key opens the Styles tab's ability picker (SF_InfoTab.lua). A refusal says why over the player's head.
 -- Nothing is slotted for the player; when they come to know an ability, they're told once and pointed at the picker.
 local SF = require "StyleFramework/SF_Abilities"
+require "StyleFramework/SF_Channels"
 local SFO = require "StyleFramework/SF_Options"
 
 -- The key bound to a slot, as its name ("," say), or "" when unbound.
@@ -27,9 +28,9 @@ local function say(character, text, good)
     end)
 end
 
--- Says why an ability wasn't used, over the player's head.
+-- Says why an ability wasn't used, over the player's head. Cooldowns are shown by the overhead bar instead.
 function SF.reportAbility(character, ok, why, arg)
-    if ok then
+    if ok or why == "UI_SF_Ability_Recharging" then
         return
     end
     why = why or "UI_SF_Ability_Cannot"
@@ -43,11 +44,45 @@ function SF.useAbilityWithFeedback(character, id)
     return ok
 end
 
+local slotDown = {} -- slot -> true while the slot's key is physically held down
+local slotHold = {} -- slot -> true while hold-to-repeat is armed for a non-channeled ability
+local lastUsedSlot = nil -- preferred slot to display in the overhead cooldown bar
+
+-- Whether the local player is currently holding down a repeat-cast or hold-channel hotkey.
+function SF.isAbilityHeld(character, abilityId)
+    if not character or character ~= getSpecificPlayer(0) then
+        return false
+    end
+    for slot, down in pairs(slotDown) do
+        if down then
+            local ab = SF.getAbilitySlot(character, slot)
+            local active = slotHold[slot] or (ab and SF.isChanneling and SF.isChanneling(character, ab.id))
+            if active then
+                if not abilityId or (ab and ab.id == abilityId) then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function canRepeat(ability)
+    return ability ~= nil
+        and ability.holdRepeat ~= false
+        and not (SF.isChannelAbility and SF.isChannelAbility(ability.id))
+end
+
+local function chatFocused()
+    local chat = ISChat and ISChat.instance
+    local entry = chat and chat.textEntry
+    return entry ~= nil and type(entry.isFocused) == "function" and entry:isFocused() == true
+end
+
 Events.OnKeyPressed.Add(function(key)
     if key == Keyboard.KEY_NONE or isGamePaused() then
         return
     end
-    -- The keyboard drives player 0; controller players use the window's buttons.
     local character = getSpecificPlayer(0)
     if not character or character:isDead() then
         return
@@ -56,16 +91,107 @@ Events.OnKeyPressed.Add(function(key)
         if SF.toggleAbilities then
             SF.toggleAbilities(character)
         end
+    end
+end)
+
+-- Poll SF HK 1..3 via isKeyDown so casts fire on key-down (not release) and non-channeled abilities repeat smoothly
+-- while held until endurance runs out or the key is released.
+Events.OnTick.Add(function()
+    if isGamePaused() or not isKeyDown then
+        return
+    end
+    local character = getSpecificPlayer(0)
+    if not character or character:isDead() or chatFocused() then
+        for slot in pairs(slotDown) do
+            slotDown[slot] = nil
+            slotHold[slot] = nil
+        end
         return
     end
     for slot, option in ipairs(SFO.abilityKeys or {}) do
-        if key == option:getValue() then
+        local key = option and option:getValue() or Keyboard.KEY_NONE
+        local down = key ~= Keyboard.KEY_NONE and isKeyDown(key)
+        if not down then
+            if slotDown[slot] then
+                local ab = SF.getAbilitySlot(character, slot)
+                if ab and SF.isHoldChannel and SF.isHoldChannel(ab.id) and SF.isChanneling and SF.isChanneling(character, ab.id) then
+                    SF.stopChannel(character, ab.id, "released")
+                end
+            end
+            slotDown[slot] = nil
+            slotHold[slot] = nil
+        elseif not slotDown[slot] then
+            -- Fresh key-down: fire immediately and arm hold-to-repeat for non-channeled abilities.
+            slotDown[slot] = true
+            lastUsedSlot = slot
             local ok, why, arg = SF.useAbilitySlot(character, slot)
             SF.reportAbility(character, ok, why, arg)
-            return
+            local ability = SF.getAbilitySlot(character, slot)
+            slotHold[slot] = canRepeat(ability) and (ok or why == "UI_SF_Ability_Recharging") or nil
+        elseif slotHold[slot] then
+            -- Held down: silently wait through cooldown, then cast again until endurance runs out.
+            local ability = SF.getAbilitySlot(character, slot)
+            if not canRepeat(ability) then
+                slotHold[slot] = nil
+            elseif SF.abilityCooldownLeft(character, ability.id) <= 0 then
+                lastUsedSlot = slot
+                local ok, why, arg = SF.useAbilitySlot(character, slot)
+                if not ok and why ~= "UI_SF_Ability_Recharging" then
+                    SF.reportAbility(character, ok, why, arg)
+                    slotHold[slot] = nil
+                end
+            end
         end
     end
 end)
+
+-- Overhead cooldown bar: drawn above the local player's head while a slotted ability is recharging.
+local BAR_LIFT = 0.72 -- floors above the player's feet (just above the head)
+local BAR_W, BAR_H = 56, 7
+
+local function activeCooldownAbility(character)
+    if lastUsedSlot then
+        local ab = SF.getAbilitySlot(character, lastUsedSlot)
+        if ab and SF.abilityCooldownLeft(character, ab.id) > 0 then
+            return ab
+        end
+    end
+    for slot = 1, SF.ABILITY_SLOTS do
+        local ab = SF.getAbilitySlot(character, slot)
+        if ab and SF.abilityCooldownLeft(character, ab.id) > 0 then
+            return ab
+        end
+    end
+    return nil
+end
+
+if Events and Events.OnPreUIDraw then
+    Events.OnPreUIDraw.Add(function()
+        local character = getSpecificPlayer and getSpecificPlayer(0)
+        if not character or character:isDead() or not IsoUtils or not getRenderer then
+            return
+        end
+        local ability = activeCooldownAbility(character)
+        if not ability then
+            return
+        end
+        local left = SF.abilityCooldownLeft(character, ability.id)
+        local total = SF.abilityCooldown(character, ability)
+        if left <= 0 or total <= 0 then
+            return
+        end
+        local frac = math.min(1, math.max(0, left / total))
+        local zoom = getCore():getZoom(0)
+        local sx = (IsoUtils.XToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0) - getCameraOffX()) / zoom
+        local sy = (IsoUtils.YToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0) - getCameraOffY()) / zoom
+        local w, h = BAR_W / zoom, BAR_H / zoom
+        local x, y = sx - w / 2, sy - h / 2
+        local c = ability.colour or { 0.75, 0.85, 1.0 }
+        local r = getRenderer()
+        r:render(nil, x - 1, y - 1, w + 2, h + 2, 0.05, 0.05, 0.08, 0.80, nil)
+        r:render(nil, x, y, w * frac, h, c[1], c[2], c[3], 0.95, nil)
+    end)
+end
 
 -- Newly known abilities: each one once per character (remembered in its modData), checked each game minute
 -- (reading a book takes far longer) and when a character is made.

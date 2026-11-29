@@ -14,7 +14,7 @@ local SF = require "StyleFramework/SF_API"
 local Relay = {}
 Relay.MODULE = "StyleFramework"
 
-local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "sneakPose", "primaryLayer", "secondaryLayer",
+local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "sneakPose", "aimPose", "primaryLayer", "secondaryLayer",
     "bothLayer", "guardAbility" }
 local MAX_LENGTH = 64
 local ID_PATTERN = "^[%w_%.%-]*$"
@@ -28,6 +28,7 @@ function Relay.snapshot(character)
         guardWalking = SF.getShownGuardWalking and SF.getShownGuardWalking(character) or false,
         restPose = SF.getShownRestPose and SF.getShownRestPose(character) or "",
         sneakPose = SF.getShownSneakPose and SF.getShownSneakPose(character) or "",
+        aimPose = SF.getShownAimPose and SF.getShownAimPose(character) or "",
         guardAbility = SF.getActiveGuardAbilityId and SF.getActiveGuardAbilityId(character) or "" }
     local layers = SF.getActiveLayers and SF.getActiveLayers(character) or {}
     for _, slot in ipairs(SF.SLOTS) do
@@ -94,6 +95,7 @@ function Relay.apply(character, state)
     character:setVariable(SF.VARIABLES.guardWalking, state.guardWalking == true)
     character:setVariable(SF.VARIABLES.restPose, state.restPose or "")
     character:setVariable(SF.VARIABLES.sneakPose, state.sneakPose or "")
+    character:setVariable(SF.VARIABLES.aimPose, state.aimPose or "")
     for _, slot in ipairs(SF.SLOTS) do
         character:setVariable(SF.VARIABLES[slot .. "Layer"], state[slot .. "Layer"])
     end

@@ -68,6 +68,7 @@ Events.OnPlayerUpdate.Add(function(character)
         SF.setGuarding(character, guardHeld(character))
         SF.guardPoseTick(character)
         SF.gripTick(character)
+        if SF.sneakTick then SF.sneakTick(character) end
     end
 end)
 

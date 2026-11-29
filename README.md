@@ -253,8 +253,9 @@ School (on a focus)
 
 The page re-reads what's held and chosen every 20 frames while it's shown, and rebuilds its rows only when
 something changed, keeping the selection and the scroll. Names, groups and descriptions are translation keys or
-plain text. Gamepad navigation of the page isn't done yet. (Per-item style picks, `SF.choose`, stay in the API but
-aren't offered on the page: the chain is the player's.)
+plain text. Gamepad navigation (`ISPanelJoypad` on the Styles tab, sub-pickers, and chain editor) is implemented
+following Build 42 conventions, but remains untested on hardware until someone with a gamepad reports back. (Per-item
+style picks, `SF.choose`, stay in the API but aren't offered on the page: the chain is the player's.)
 
 ### Animation variables
 
@@ -271,6 +272,7 @@ The framework owns these, and only it sets them. Styles' AnimSets read them.
 | `SFHeavy` | true while heavy attacks are on |
 | `SFGuard` | true while the player holds their guard up (see [Guard](#guard)) |
 | `SFGuardPose` | while guarding, the guard pose of the held item, `""` with none |
+| `SFAimPose` | while aiming (not dodging), the aiming stance of the held melee weapon, `""` with none |
 | `SFRestPose` | holding a melee weapon, not aiming or guarding, its rest pose, `""` with none |
 | `SFSneakPose` | the same while sneaking, its sneak pose |
 | `SFPrimaryLayer`, `SFSecondaryLayer`, `SFBothLayer` | the layer of the item in that slot, `""` with none (see [Tags and layers](#tags-and-layers)) |
@@ -799,12 +801,13 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
 - **NPC Damage from Players** (sandbox, `StyleFramework.NpcDamageFromPlayers`, percent, default 100) scales what
   NPCs take from real players through Style Framework: `SF.damageNpc`'s share and `SF.hitNpc`'s damage
   (`SF.npcDamageScale(attacker)`; 0 leaves them unhurt). Zombies and NPC-on-NPC hits are untouched.
-  - **A-Life**: its own wound list (the worst bleeding injury bandaged, as its kits do), its bleed-out ended, and
-    its simulated health raised through `ShellSimulation.setHealth`, which syncs it. Server Lua only.
+  - **A-Life**: its own wound list (bandaging bleeding or open injuries and reducing severity, as its kits do), its
+    bleed-out ended, and its simulated health raised through `ShellSimulation.setHealth` (with a `getHealth()` fallback
+    for both heal and damage). `status("fleeing")` invokes A-Life's native `"surrender"` held animation. Server Lua.
   - **Bandits**: the body's health, up to the brain's full health. Bandits' health sync only ever lowers it, so
     every client sets the heal itself (`healShown`).
-  - **Knoxbound** (player bodies) and **Echoes** (survivors) heal like players, by their body damage. Echoes' is
-    unconfirmed: `NPCProbe.health()` shows whether its survivors' wounds live there.
+  - **Knoxbound** (player bodies) and **Echoes** (survivors) heal like players, by their body damage (`SF_NpcEchoes`
+    also implements `heal` and `status` for `"calm"` and `"fleeing"` with `PSFearCower = true`).
 - `SF.characterAt(x, y, z, radius, wants)` finds the living character nearest a point (any kind, from the
   squares' moving objects), and an [effect](#effects) aimed at an NPC that isn't a zombie body or a real player
   travels by its NPC id (kind `npc`) and is found again near its point.
@@ -826,28 +829,35 @@ has the full call in its header.
   replace the slot row (Save puts the selected ability in that slot, or takes it out if already there). A mod can open
   it on its own group (`SF.toggleAbilities(character, group)`).
 - **The Styles tab is the one page.** `client/StyleFramework/SF_StylePage.lua` shows a section per input — Attack,
-  Guard, Sneak, Rest and SF HK 1..3 — each with the ability it fires and the animation chain it plays. Attack's ability
-  is the school (on a focus only); its chain is the player's attack chain. Guard, sneak and rest chains are the item's
-  poses (a chain of one step for now); their ability buttons are placeholders until the block pick and techniques land.
-  The SF HK rows are the shared slots; their ability button opens the picker on that slot, their chain buttons are
-  placeholders until techniques land. The chain buttons open the chain editor. The old Abilities tab and window are
-  gone; `SF.openAbilitiesTab(character)` and `SF.toggleAbilities` open the picker, so mods that called them keep
-  working. A group names its book with `SF.registerAbilityGroup(group, { book = "UI_Key" })` (Awakened's is the
-  Spellbook), used as the picker's heading when opened on that group.
+  Aiming Stance, Guard, Sneak, Rest and `[Key] — Active <Ability>` for SF HK 1..3 — each with the ability it fires and
+  the animation chain or pose it plays. Sections and buttons that don't apply to what the player currently holds are
+  hidden automatically (School appears only when holding a focus; Aiming Stance appears only when holding a melee
+  weapon; empty placeholder buttons are omitted). Guard, aiming stance (`SF.registerAimPose`, `SF.getAimPose`,
+  `SF.setAimPose`, priority 85 with `SFDodging = false` so standing Dodge at priority 95 is never blocked), sneak, and
+  rest pickers open the chain editor. Sneak also supports `class = "sneak"` abilities (`SF.knownSneakAbilities`,
+  `SF.setSneakAbility`, `SF.sneakAbilityFor`), which fire on the `isSneaking()` false→true edge and auto-select the
+  first known sneak ability unless cleared. The SF HK rows are the shared slots; their ability button opens the picker
+  on that slot. The old Abilities tab and window are gone; `SF.openAbilitiesTab(character)` and `SF.toggleAbilities`
+  open the picker, so mods that called them keep working. A group names its book with `SF.registerAbilityGroup(group,
+  { book = "UI_Key" })` (Awakened's is the Spellbook), used as the picker's heading when opened on that group.
 - **A slot remembers.** A slot whose ability is unavailable (its mod off, or the ability forgotten) shows
   "unavailable" and keeps the ability's id, so it works again when the ability does.
 - **Registering:** `SF.registerAbility{ id, group, name, description, colour, learn or known, range, cost, cooldown,
   inVehicle, projectile, aim, server, show }`. With `class = "block"` it's the guard's instead
-  ([Block abilities](#block-abilities)): never slotted or listed here. `learn` names a recipe an item teaches (`LearnedRecipes`: the game saves and syncs
-  it); `known` is any other test.
+  ([Block abilities](#block-abilities)), and with `class = "sneak"` it's the sneak slot's: neither can be slotted in
+  HK 1–3. `learn` names a recipe an item teaches (`LearnedRecipes`: the game saves and syncs
+  it); `known` is any other test. If `server()` returns `false` (cancelled), the server does not stamp cooldown.
 - **Projectiles aim like weapons.** An ability with `projectile = true` follows the aim cursor while the player
   holds the aim (right mouse; on a controller its aim turns the character, and the shot goes the way they face).
-  With the cursor over a character's body (zombie, NPC or player: `SF.characterUnderCursor` reads the cursor at
-  several heights, so a chest counts, not just the floor at its feet) it aims at that character (`point.target`);
-  otherwise at the floor under the aim reticle, read as the game reads it, at the character's chest height
-  (`SF.aimHeight`: `getAimOriginPosZ`): the reticle's ground circle, not a tile further up-screen;
-  without the aim held it flies straight ahead, its range. `SF.abilityAimPoint(character, range)` works it out and is passed
-  to `aim` as its third argument (`{ x, y, z, aimed }`).
+  `SF.abilityAimPoint(character, range)` also checks `SF.characterUnderCursor` even when RMB aim is not held, so
+  cursor-targeted abilities can lock onto a character directly under the mouse. With the cursor over a character's body
+  (zombie, NPC or player: `SF.characterUnderCursor` reads the cursor at several heights, so a chest counts, not just
+  the floor at its feet) it aims at that character (`point.target`); otherwise at the floor under the aim reticle, read
+  as the game reads it, at the character's chest height (`SF.aimHeight`: `getAimOriginPosZ`): the reticle's ground
+  circle, not a tile further up-screen; without the aim held it flies straight ahead, its range. `SF.abilityAimPoint`
+  is passed to `aim` as its third argument (`{ x, y, z, aimed, target }`).
+- **Sense outlines (`SF.sense`):** solid, non-blinking highlights (`setOutlineHlBlink(playerIndex, false)`) held for
+  the full duration without resetting every tick.
 - **Costs are resources.** `cost = { endurance = 0.05, mymod_mana = 10 }`, or a function of the character and heavy
   mode. `SF.registerResource(id, { name, get, spend, serverSpend, format })` adds one; `endurance` is built in. A
   resource the server keeps gives `serverSpend`, which takes it there and can refuse the ability.
@@ -986,7 +996,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (758 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (767 checks: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   the Styles page's pickers (school, ability, block), the dodge and techniques,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
