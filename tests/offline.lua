@@ -2741,7 +2741,7 @@ end
 
 -- Photon Sword's style (photon_sword's PS_Style.lua, the framework's first user outside this repo): it registers on
 -- the framework and fights an ignited blade in both hands. Skipped when the photon_sword repo isn't beside this one.
-local psMod = here .. "/../photon_sword/PhotonSword/Contents/mods/PhotonSword/42/media/"
+local psMod = here .. "/../photon_sword/PhotonSword/Contents/mods/PhotonSwordSF/42/media/"
 local psStyleFile = io.open(psMod .. "lua/shared/PhotonSword/PS_Style.lua")
 if psStyleFile then psStyleFile:close() else print("SKIP: Photon Sword's style (../photon_sword not found)") end
 if psStyleFile then
