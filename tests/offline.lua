@@ -3956,6 +3956,93 @@ do
         "cooldown: successful server() stamps server cooldown")
 end
 
+-- Fast Travel: multi-slot anchor CRUD, maxAnchors limit, 3s cast -> teleport + stamina drain + fatigue, cancel on walk.
+do
+    local SF = require "StyleFramework/SF_FastTravel"
+    local FT = SF._FastTravel
+    FT.reset()
+
+    local statWas = CharacterStat
+    CharacterStat = CharacterStat or { ENDURANCE = "ENDURANCE", FATIGUE = "FATIGUE" }
+    local events = {}
+    local maxLimit = 3
+    SF.registerFastTravel("sft_recall", {
+        name = "Test Recall",
+        maxAnchors = function() return maxLimit end,
+        castSeconds = 3.0,
+        drainEndurance = true,
+        fatigue = 0.75,
+        cooldown = 10,
+        onStart = function() events[#events + 1] = "onStart" end,
+        onComplete = function(_, from, to) events[#events + 1] = string.format("onComplete:%d,%d", math.floor(to.x), math.floor(to.y)) end,
+        onCancel = function(_, why) events[#events + 1] = "onCancel:" .. tostring(why) end,
+        showStart = function() events[#events + 1] = "showStart" end,
+        showComplete = function() events[#events + 1] = "showComplete" end,
+        showCancel = function(_, why) events[#events + 1] = "showCancel:" .. tostring(why) end,
+    })
+
+    local p = Player(55)
+    p.x, p.y, p.z = 100.5, 200.5, 0
+    p.stats = { ENDURANCE = 0.9, FATIGUE = 0.1 }
+    function p:isDead() return false end
+    function p:isLocalPlayer() return true end
+    function p:getX() return self.x end
+    function p:getY() return self.y end
+    function p:getZ() return self.z end
+    function p:teleportTo(x, y, z) self.x, self.y, self.z = x, y, z end
+    function p:isPlayerMoving() return self.moving == true end
+    function p:getVehicle() return self.vehicle end
+    function p:getStats()
+        return {
+            get = function(_, k) return p.stats[k] or 0 end,
+            set = function(_, k, v) p.stats[k] = v end,
+            remove = function(_, k, v) p.stats[k] = math.max(0, (p.stats[k] or 0) - v) end,
+        }
+    end
+
+    local a1 = SF.saveTravelAnchor(p, "sft_recall", "Base")
+    p.x, p.y = 300.5, 400.5
+    local a2 = SF.saveTravelAnchor(p, "sft_recall", "Outpost")
+    p.x, p.y = 500.5, 600.5
+    local a3 = SF.saveTravelAnchor(p, "sft_recall", "Lake")
+    local a4, err4 = SF.saveTravelAnchor(p, "sft_recall", "Overflow")
+    check(a1 and a2 and a3 and #SF.getTravelAnchors(p, "sft_recall") == 3,
+        "fast travel: saves up to maxAnchors (3)")
+    check(a4 == nil and err4 == "limit_reached", "fast travel: enforces maxAnchors limit")
+
+    local renamed = SF.updateTravelAnchor(p, "sft_recall", a2.id, { name = "North Outpost" })
+    check(renamed and SF.getTravelAnchor(p, "sft_recall", a2.id).name == "North Outpost",
+        "fast travel: renames saved anchor")
+    check(SF.removeTravelAnchor(p, "sft_recall", a3.id) and #SF.getTravelAnchors(p, "sft_recall") == 2,
+        "fast travel: removes saved anchor")
+
+    -- Start fast travel to Base (100.5, 200.5) from (500.5, 600.5)
+    local okStart = SF.startFastTravel(p, "sft_recall", a1.id)
+    check(okStart and SF.isFastTraveling(p), "fast travel: starts 3s channeled cast")
+    clock = clock + 1500
+    FT.tick(clock)
+    check(SF.isFastTraveling(p) and math.floor(p.x) == 500, "fast travel: does not teleport before castSeconds")
+    clock = clock + 1600
+    FT.tick(clock)
+    check(not SF.isFastTraveling(p) and math.floor(p.x) == 100 and math.floor(p.y) == 200,
+        "fast travel: teleports to saved anchor when cast completes")
+    check(p.stats.ENDURANCE == 0 and p.stats.FATIGUE == 0.75,
+        "fast travel: drains all stamina (0) and sets fatigue to tired (0.75)")
+    check(SF.getFastTravelCooldown(p, "sft_recall") > 0, "fast travel: applies cooldown after arrival")
+
+    -- Walking cancels an active cast without teleporting or draining stamina.
+    clock = clock + 11000
+    p.stats.ENDURANCE, p.stats.FATIGUE = 1.0, 0.05
+    SF.startFastTravel(p, "sft_recall", a2.id)
+    p.moving = true
+    FT.tick(clock + 200)
+    check(not SF.isFastTraveling(p) and math.floor(p.x) == 100 and p.stats.ENDURANCE == 1.0,
+        "fast travel: walking cancels cast without teleporting or spending stamina")
+    p.moving = false
+    FT.reset()
+    CharacterStat = statWas
+end
+
 print = realPrint
 print(string.format("%d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)

@@ -688,3 +688,24 @@ function SFTest.bodies()
     end
     Events.OnTick.Add(tick)
 end
+
+-- Fast travel API & UI smoke test (run from debug console: SFTest.fastTravel()).
+function SFTest.fastTravel()
+    local SF = require "StyleFramework/SF_FastTravel"
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    if not SF.getFastTravel("sf_devkit_ft") then
+        SF.registerFastTravel("sf_devkit_ft", { name = "DevKit Travel", maxAnchors = 3, castSeconds = 1.0 })
+    end
+    local a = SF.saveTravelAnchor(p, "sf_devkit_ft", "DevKit Spot")
+    local ok = a ~= nil and SF.getTravelAnchor(p, "sf_devkit_ft", a.id) ~= nil
+    if a then
+        SF.updateTravelAnchor(p, "sf_devkit_ft", a.id, { name = "Renamed Spot" })
+        ok = ok and SF.getTravelAnchor(p, "sf_devkit_ft", a.id).name == "Renamed Spot"
+        SF.removeTravelAnchor(p, "sf_devkit_ft", a.id)
+    end
+    local win = SF.openFastTravelUI and SF.openFastTravelUI(p, "sf_devkit_ft")
+    if win then win:close() end
+    print("[SFTest] fastTravel " .. (ok and "PASS" or "FAIL"))
+    return ok
+end

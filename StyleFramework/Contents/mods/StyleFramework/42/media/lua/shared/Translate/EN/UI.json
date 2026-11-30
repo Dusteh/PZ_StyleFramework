@@ -241,5 +241,16 @@
     "UI_SF_TechniqueTitle": "%1's chain",
     "UI_SF_TechniqueChain": "Chain (%1)",
     "UI_SF_TechniqueChain_tooltip": "Edit the moves this technique plays, in order. Its effect lands on their hits.",
-    "UI_SF_Detail_Technique": "A technique: your swings play its chain while it runs; its effect lands on their hits."
+    "UI_SF_Detail_Technique": "A technique: your swings play its chain while it runs; its effect lands on their hits.",
+    "UI_SF_FT_Title": "Fast Travel",
+    "UI_SF_FT_Locations": "Saved Locations",
+    "UI_SF_FT_SaveHere": "Save Here",
+    "UI_SF_FT_Rename": "Rename",
+    "UI_SF_FT_Delete": "Delete",
+    "UI_SF_FT_Travel": "Travel",
+    "UI_SF_FT_SavePrompt": "Name this location:",
+    "UI_SF_FT_RenamePrompt": "Rename location:",
+    "UI_SF_FT_LimitReached": "Saved location limit reached.",
+    "UI_SF_FT_Cooldown": "Cooldown: %.0fs",
+    "UI_SF_FT_CostSummary": "Cast: %.1fs  •  Drains all stamina & causes tiredness"
 }
