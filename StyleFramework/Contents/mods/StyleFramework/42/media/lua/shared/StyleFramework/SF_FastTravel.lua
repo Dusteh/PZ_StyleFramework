@@ -178,7 +178,10 @@ function SF.getTravelAnchors(character, id)
     if not store or not store.list then return {} end
     local out = {}
     for i, a in ipairs(store.list) do
-        out[i] = { id = a.id, name = a.name, x = a.x, y = a.y, z = a.z, savedAt = a.savedAt }
+        out[i] = {
+            id = a.id, name = a.name, x = a.x, y = a.y, z = a.z,
+            savedAt = a.savedAt, exemptFromLimit = a.exemptFromLimit == true or nil, tag = a.tag,
+        }
     end
     return out
 end
@@ -188,22 +191,33 @@ function SF.getTravelAnchor(character, id, anchorId)
     if not store or not store.list then return nil end
     for _, a in ipairs(store.list) do
         if a.id == anchorId then
-            return { id = a.id, name = a.name, x = a.x, y = a.y, z = a.z, savedAt = a.savedAt }
+            return {
+                id = a.id, name = a.name, x = a.x, y = a.y, z = a.z,
+                savedAt = a.savedAt, exemptFromLimit = a.exemptFromLimit == true or nil, tag = a.tag,
+            }
         end
     end
     return nil
 end
 
-function SF.saveTravelAnchor(character, id, name, point)
+function SF.saveTravelAnchor(character, id, name, point, opts)
     local def = providers[id]
     if not def then return nil, "unknown_provider" end
     if not isAlive(character) then return nil, "dead" end
     if not def.allowInVehicle and isInVehicle(character) then return nil, "in_vehicle" end
 
     local store = anchorStore(character, id, true)
-    local maxN = SF.getMaxTravelAnchors(character, id)
-    if #store.list >= maxN then
-        return nil, "limit_reached"
+    local exempt = type(opts) == "table" and opts.exemptFromLimit == true or false
+    local tag = type(opts) == "table" and type(opts.tag) == "string" and opts.tag or nil
+    if not exempt then
+        local maxN = SF.getMaxTravelAnchors(character, id)
+        local counted = 0
+        for _, a in ipairs(store.list) do
+            if not a.exemptFromLimit then counted = counted + 1 end
+        end
+        if counted >= maxN then
+            return nil, "limit_reached"
+        end
     end
 
     local x = point and tonumber(point.x) or character:getX()
@@ -220,10 +234,42 @@ function SF.saveTravelAnchor(character, id, name, point)
         y = math.floor(y) + 0.5,
         z = math.floor(z),
         savedAt = nowMs(),
+        exemptFromLimit = exempt or nil,
+        tag = tag,
     }
     store.list[#store.list + 1] = anchor
-    log("fast_travel_anchor_saved", { provider = id, anchor = anchor.id, x = math.floor(anchor.x), y = math.floor(anchor.y), z = anchor.z })
-    return { id = anchor.id, name = anchor.name, x = anchor.x, y = anchor.y, z = anchor.z, savedAt = anchor.savedAt }, nil
+    log("fast_travel_anchor_saved", {
+        provider = id, anchor = anchor.id, x = math.floor(anchor.x), y = math.floor(anchor.y), z = anchor.z,
+        exempt = exempt and "true" or nil, tag = tag,
+    })
+    return {
+        id = anchor.id, name = anchor.name, x = anchor.x, y = anchor.y, z = anchor.z,
+        savedAt = anchor.savedAt, exemptFromLimit = anchor.exemptFromLimit, tag = anchor.tag,
+    }, nil
+end
+
+function SF.removeTravelAnchorsNear(character, id, x, y, z, radius, tag)
+    if not providers[id] then return 0 end
+    local store = anchorStore(character, id, false)
+    if not store or not store.list then return 0 end
+    local r = tonumber(radius) or 3
+    local r2 = r * r
+    local removed = 0
+    for i = #store.list, 1, -1 do
+        local a = store.list[i]
+        local tagOk = (tag == nil) or (a.tag == tag)
+        local zOk = (z == nil) or (math.floor(a.z) == math.floor(z))
+        if tagOk and zOk then
+            local dx = (a.x or 0) - x
+            local dy = (a.y or 0) - y
+            if (dx * dx + dy * dy) <= r2 then
+                table.remove(store.list, i)
+                removed = removed + 1
+                log("fast_travel_anchor_removed", { provider = id, anchor = a.id, reason = "near_removed" })
+            end
+        end
+    end
+    return removed
 end
 
 function SF.updateTravelAnchor(character, id, anchorId, fields)

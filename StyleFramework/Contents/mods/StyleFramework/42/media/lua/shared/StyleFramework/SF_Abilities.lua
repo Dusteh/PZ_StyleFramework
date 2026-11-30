@@ -213,25 +213,30 @@ function SF.registerAbility(def)
         range = ability.range,
         waitForServer = true,
         server = function(caster, target, point, data)
-            if not caster or not SF.knowsAbility(caster, ability.id) then
-                log("ability_refused", { ability = ability.id, reason = "unknown" })
-                return false
-            end
-            if not Abilities.serverCooldownReady(caster, ability) then
-                log("ability_refused", { ability = ability.id, reason = "cooldown" })
-                return false
-            end
-            for resource, amount in pairs(SF.abilityCost(caster, ability, data and data.heavy == true)) do
-                local kept = resources[resource]
-                if kept and kept.serverSpend and amount > 0 and call(kept.serverSpend, caster, amount) == false then
-                    log("ability_refused", { ability = ability.id, reason = "resource", resource = resource })
+            local isNpcCaster = SF.isNpc and SF.isNpc(caster)
+            if not isNpcCaster then
+                if not caster or not SF.knowsAbility(caster, ability.id) then
+                    log("ability_refused", { ability = ability.id, reason = "unknown" })
                     return false
+                end
+                if not Abilities.serverCooldownReady(caster, ability) then
+                    log("ability_refused", { ability = ability.id, reason = "cooldown" })
+                    return false
+                end
+                for resource, amount in pairs(SF.abilityCost(caster, ability, data and data.heavy == true)) do
+                    local kept = resources[resource]
+                    if kept and kept.serverSpend and amount > 0 and call(kept.serverSpend, caster, amount) == false then
+                        log("ability_refused", { ability = ability.id, reason = "resource", resource = resource })
+                        return false
+                    end
                 end
             end
             if ability.server and ability.server(caster, target, point, data) == false then
                 return false
             end
-            Abilities.stampServerCooldown(caster, ability)
+            if not isNpcCaster then
+                Abilities.stampServerCooldown(caster, ability)
+            end
             log("ability_used", { ability = ability.id, x = math.floor(point.x), y = math.floor(point.y) })
         end,
         show = ability.show,

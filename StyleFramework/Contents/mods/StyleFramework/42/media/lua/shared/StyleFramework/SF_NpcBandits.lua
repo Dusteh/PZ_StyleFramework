@@ -182,6 +182,54 @@ SF.registerNpcKind("bandits", {
         local brain = brainOf(npc)
         return brain and brainKey(brain) or nil
     end,
+    hostile = function(npc, other)
+        if instanceof(other, "IsoZombie") and not SF.isNpc(other) then
+            return true
+        end
+        local brain = brainOf(npc)
+        if not brain then return false end
+        if SF.isRealPlayer(other) then
+            return brain.hostileP == true
+        end
+        local otherBrain = brainOf(other)
+        if otherBrain then
+            return otherBrain.hostile ~= brain.hostile
+        end
+        return npc.getAttackedBy and npc:getAttackedBy() == other or false
+    end,
+    healthShare = function(npc)
+        local brain = brainOf(npc)
+        local maxH = brain and tonumber(brain.health) or 1
+        local cur = npc.getHealth and tonumber(npc:getHealth()) or maxH
+        return maxH > 0 and math.max(0, math.min(1, cur / maxH)) or 1
+    end,
+    faction = function(npc)
+        local brain = brainOf(npc)
+        if not brain or not brain.cid then return nil end
+        local name = tostring(brain.cid)
+        if type(BanditCustom) == "table" and type(BanditCustom.ClanGet) == "function" then
+            local ok, clan = pcall(BanditCustom.ClanGet, brain.cid)
+            if ok and type(clan) == "table" and type(clan.general) == "table" and type(clan.general.name) == "string" and clan.general.name ~= "" then
+                name = clan.general.name
+            end
+        end
+        return tostring(brain.cid), name
+    end,
+    factions = function()
+        local out = {}
+        if type(BanditCustom) ~= "table" or type(BanditCustom.ClanGetAllSorted) ~= "function" then
+            return out
+        end
+        pcall(BanditCustom.Load)
+        local ok, all = pcall(BanditCustom.ClanGetAllSorted)
+        if not ok or type(all) ~= "table" then return out end
+        for cid, clan in pairs(all) do
+            local name = (type(clan) == "table" and type(clan.general) == "table" and type(clan.general.name) == "string" and clan.general.name ~= "")
+                and clan.general.name or tostring(cid)
+            out[#out + 1] = { id = tostring(cid), name = name }
+        end
+        return out
+    end,
     fighting = fighting,
     heal = function(npc, share)
         local brain = brainOf(npc)
@@ -320,7 +368,8 @@ local function arm(brain)
     if melee == nil or melee == "Base.BareHands" then
         return
     end
-    local def = Npcs.weaponFor(brainKey(brain), melee)
+    local fKey = (brain.cid and SF.makeFactionKey) and SF.makeFactionKey("bandits", brain.cid) or nil
+    local def = Npcs.weaponFor(brainKey(brain), melee, fKey)
     brain.sfNpcWeapon = def and def.id or false
     if def then
         weapons.melee = def.type

@@ -9,5 +9,13 @@
     "Sandbox_StyleFramework_BlockChanceMax": "Guard Block: Chance, Skilled (%%)",
     "Sandbox_StyleFramework_BlockChanceMax_tooltip": "The chance a raised guard blocks a melee blow from in front at level 10 in the held weapon's skill.",
     "Sandbox_StyleFramework_BlockEndurance": "Guard Block: Endurance per Block (%%)",
-    "Sandbox_StyleFramework_BlockEndurance_tooltip": "Endurance each block takes. With less left, the guard doesn't block. 0 makes blocking free."
+    "Sandbox_StyleFramework_BlockEndurance_tooltip": "Endurance each block takes. With less left, the guard doesn't block. 0 makes blocking free.",
+    "Sandbox_StyleFramework_NpcAbilitiesEnabled": "NPC Abilities Enabled",
+    "Sandbox_StyleFramework_NpcAbilitiesEnabled_tooltip": "Allow NPCs (Echoes of Humanity, Project A-Life, Bandits, Knoxbound, and other registered NPC kinds) to use Style Framework abilities opted in by mods.",
+    "Sandbox_StyleFramework_NpcAbilityChanceMultiplier": "NPC Ability Chance Multiplier",
+    "Sandbox_StyleFramework_NpcAbilityChanceMultiplier_tooltip": "Scales the chance an NPC rolls abilities or caster kits from mods (1.0 is default, 0 disables new rolls).",
+    "Sandbox_StyleFramework_NpcAbilityCooldownMultiplier": "NPC Ability Cooldown Multiplier",
+    "Sandbox_StyleFramework_NpcAbilityCooldownMultiplier_tooltip": "Multiplies ability cooldowns when cast by NPCs (1.5 means NPCs wait 50%% longer between casts than players).",
+    "Sandbox_StyleFramework_NpcAbilitiesHurtPlayers": "Hostile NPC Abilities Can Target Players",
+    "Sandbox_StyleFramework_NpcAbilitiesHurtPlayers_tooltip": "When enabled, hostile NPCs may cast offensive and control abilities at players as well as zombies and rival NPCs."
 }

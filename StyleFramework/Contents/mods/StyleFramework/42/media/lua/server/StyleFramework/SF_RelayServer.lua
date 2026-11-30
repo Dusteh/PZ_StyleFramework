@@ -54,6 +54,31 @@ local function onClientCommand(module, command, player, args)
         runEffect(player, args)
     elseif command == "layer" then
         chooseLayer(player, args)
+    elseif command == "npcApplyList" then
+        if type(args) == "table" and type(args.list) == "string" and type(args.faction) == "string"
+                and (not isServer() or (player and player.isAccessLevel and player:isAccessLevel("admin"))) then
+            local SFNF = require "StyleFramework/SF_NpcFactions"
+            if SFNF._NpcFactions and SFNF._NpcFactions.applyChangeLocal then
+                SFNF._NpcFactions.applyChangeLocal(args.list, args.faction, args.on == true)
+            end
+        end
+    elseif command == "shrineSummonRequest" then
+        if type(args) == "table" and type(args.targetUsername) == "string" then
+            local plist = getOnlinePlayers and getOnlinePlayers()
+            if plist then
+                for i = 0, plist:size() - 1 do
+                    local tp = plist:get(i)
+                    if tp and tp:getUsername() == args.targetUsername then
+                        sendServerCommand(tp, Relay.MODULE, "shrineSummonOffer", {
+                            from = player:getUsername(),
+                            x = args.x, y = args.y, z = args.z,
+                            allowDecline = args.allowDecline ~= false,
+                        })
+                        break
+                    end
+                end
+            end
+        end
     elseif command == "hello" then
         for _, state in pairs(states) do
             sendServerCommand(player, Relay.MODULE, "state", state)

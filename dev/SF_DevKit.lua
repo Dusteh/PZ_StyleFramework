@@ -368,6 +368,42 @@ local function nearestNpc(p, radius)
 end
 SFDevKit.nearestNpc = nearestNpc
 
+function SFDevKit.npcAbilities(radius)
+    local SFNA = require "StyleFramework/SF_NpcAbilities"
+    local p = getSpecificPlayer(0)
+    if not p then return end
+    local count = 0
+    SFNA.forEachNpc(function(npc, kind)
+        if npc:DistTo(p) <= (radius or 25) then
+            count = count + 1
+            local list = SFNA.getNpcAbilities(npc)
+            say(string.format("npc %s (%s): %s", tostring(SFNA.npcId(npc)), tostring(kind),
+                #list > 0 and table.concat(list, ", ") or "none"))
+        end
+    end)
+    if count == 0 then say("no NPCs within " .. tostring(radius or 25) .. " tiles") end
+end
+
+function SFDevKit.npcCast(abilityId, heavy)
+    local SFNA = require "StyleFramework/SF_NpcAbilities"
+    local p = getSpecificPlayer(0)
+    local npc = p and nearestNpc(p, 20)
+    if not npc then say("no NPC within 20 tiles") return false end
+    local target = SFNA.npcTarget(npc, 14, true) or p
+    local ok, why = SFNA.npcUseAbility(npc, abilityId, target, {}, heavy == true)
+    say("npcCast " .. tostring(abilityId) .. ": " .. (ok and "ok" or tostring(why)))
+    return ok
+end
+
+function SFDevKit.factions(modId)
+    local SFNF = require "StyleFramework/SF_NpcFactions"
+    if SFNF.openNpcFactionsUI then
+        return SFNF.openNpcFactionsUI(getSpecificPlayer(0), modId)
+    end
+    say("SF_NpcFactionsUI not loaded")
+    return nil
+end
+
 function SFDevKit.spawnNpc()
     local S = ProjectALife and ProjectALife.DebugService
     if type(S) ~= "table" or type(S.rawSpawn) ~= "function" then return nil, "A-Life's DebugService isn't loaded" end

@@ -277,6 +277,9 @@ end
 -- isHeavyMode(character): whether heavy attacks are on. For a local player, its own state; for anyone else (on the
 -- server, or another client), the SFHeavy variable the relay set from that player's last state.
 function SF.isHeavyMode(character)
+    if SF._npcHeavy and character and SF._npcHeavy[character] then
+        return true
+    end
     local state = stateOf(character)
     if state then
         return state.heavy

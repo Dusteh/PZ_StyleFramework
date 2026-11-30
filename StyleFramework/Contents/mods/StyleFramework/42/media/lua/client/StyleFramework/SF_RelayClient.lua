@@ -56,22 +56,27 @@ local function onCreatePlayer(_, character)
     sendClientCommand(character, Relay.MODULE, "layer", { layer = SF.getChosenLayerId(character) or "" })
 end
 
--- Another player's effect: shown here (the caster's own client showed it already).
+-- Another player's (or NPC's) effect: shown here (a player caster's own client showed it already).
 local function showEffect(args)
     local message = Effects.clean(args)
-    if not message or not message.caster then
+    if not message or (not message.caster and message.casterKind ~= "npc") then
         return
     end
     local effect = SF.getEffect(message.effect)
     if not effect then
         return
     end
-    -- The caster's own client showed it already, unless the effect waits for the server's word.
-    local caster = getPlayerByOnlineID(message.caster)
-    if caster and caster:isLocalPlayer() and not effect.waitForServer then
-        return
-    end
     local point = { x = message.x, y = message.y, z = message.z }
+    local caster
+    if message.casterKind == "npc" then
+        caster = Effects.findTarget("npc", -1, point, message.casterNpc)
+    else
+        -- The caster's own client showed it already, unless the effect waits for the server's word.
+        caster = getPlayerByOnlineID(message.caster)
+        if caster and caster:isLocalPlayer() and not effect.waitForServer then
+            return
+        end
+    end
     local target = Effects.findTarget(message.kind, message.target, point, message.npc)
     Effects.call(effect, "show", caster, target, point, message.data)
 end

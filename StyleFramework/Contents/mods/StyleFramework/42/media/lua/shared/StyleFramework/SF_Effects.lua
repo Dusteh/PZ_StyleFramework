@@ -201,6 +201,13 @@ function Effects.clean(args)
         end
         out.caster = args.caster
     end
+    if args.casterKind == "npc" then
+        if type(args.casterNpc) ~= "string" or #args.casterNpc > 64 then
+            return nil
+        end
+        out.casterKind = "npc"
+        out.casterNpc = args.casterNpc
+    end
     return out
 end
 
@@ -297,6 +304,46 @@ function SF.runEffect(character, id, target, data)
             return false, "cancelled"
         end
         call(effect, "show", character, target, point, clean)
+    end
+    return true
+end
+
+-- Server/SP entry point for NPC-cast effects (SF_NpcAbilities.lua): runs server() and relays show() to all clients.
+function Effects.runNpcEffect(npc, id, target, point, data)
+    local effect = effects[id]
+    if not effect or not npc or (npc.isDead and npc:isDead()) then
+        return false, "no_effect_or_dead"
+    end
+    local clean = Effects.cleanData(data)
+    if not clean then
+        return false, "invalid_data"
+    end
+    local pt = point
+    if not pt then
+        if target then
+            pt = { x = target:getX(), y = target:getY(), z = target:getZ() }
+        elseif type(clean.x) == "number" and type(clean.y) == "number" then
+            pt = { x = clean.x, y = clean.y, z = clean.z or npc:getZ() }
+        else
+            pt = { x = npc:getX(), y = npc:getY(), z = npc:getZ() }
+        end
+    end
+    if not Effects.inRange(effect, npc, pt) then
+        return false, "out_of_range"
+    end
+    if call(effect, "server", npc, target, pt, clean) == false then
+        return false, "cancelled"
+    end
+    if isServer() then
+        local msg = Effects.message(id, target, pt, clean)
+        local npcId = SF.npcId and SF.npcId(npc) or nil
+        if npcId then
+            msg.casterKind = "npc"
+            msg.casterNpc = tostring(npcId)
+            sendServerCommand("StyleFramework", "effect", msg)
+        end
+    else
+        call(effect, "show", npc, target, pt, clean)
     end
     return true
 end

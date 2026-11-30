@@ -252,5 +252,14 @@
     "UI_SF_FT_RenamePrompt": "Rename location:",
     "UI_SF_FT_LimitReached": "Saved location limit reached.",
     "UI_SF_FT_Cooldown": "Cooldown: %.0fs",
-    "UI_SF_FT_CostSummary": "Cast: %.1fs  •  Drains all stamina & causes tiredness"
+    "UI_SF_FT_CostSummary": "Cast: %.1fs  •  Drains all stamina & causes tiredness",
+    "UI_SF_NF_Title": "Style Framework: NPC Faction Apply Lists",
+    "UI_SF_NF_Mods": "Mod Apply Lists",
+    "UI_SF_NF_Factions": "Loaded NPC Factions (click to toggle)",
+    "UI_SF_NF_ActiveCount": "%d selected",
+    "UI_SF_NF_Refresh": "Refresh",
+    "UI_SF_NF_AddCustom": "Add Faction ID",
+    "UI_SF_NF_Clear": "Clear List",
+    "UI_SF_NF_CustomPrompt": "Enter kind:factionId (e.g. echoes:sith or alife:alife_county_ems):",
+    "UI_SF_NF_NoMods": "No mod apply lists registered."
 }

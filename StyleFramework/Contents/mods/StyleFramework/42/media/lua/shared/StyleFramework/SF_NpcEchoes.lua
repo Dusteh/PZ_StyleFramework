@@ -59,6 +59,44 @@ SF.registerNpcKind("echoes", {
     fighting = function(npc)
         return npc:isAiming() or npc:getAttackedBy() ~= nil
     end,
+    hostile = function(npc, other)
+        if instanceof(other, "IsoZombie") and not SF.isNpc(other) then
+            return true
+        end
+        if npc.getAttackedBy and npc:getAttackedBy() == other then
+            return true
+        end
+        if other.getAttackedBy and other:getAttackedBy() == npc then
+            return true
+        end
+        return false
+    end,
+    faction = function(npc)
+        local md = npc.getModData and npc:getModData() or nil
+        if type(md) ~= "table" then return nil end
+        local fid = md["EchoesOfHumanity.Npc.FactionTag"] or md["EchoesOfHumanity.Npc.FactionId"]
+        if fid == nil or fid == "" then return nil end
+        local name = tostring(fid)
+        local fo = type(EchoesOfHumanity) == "table" and EchoesOfHumanity.FieldOperations or nil
+        if type(fo) == "table" and type(fo.contactFactions) == "table" and type(fo.contactFactions[fid]) == "table" then
+            name = fo.contactFactions[fid].name or fo.contactFactions[fid].displayName or name
+        end
+        return tostring(fid), name
+    end,
+    factions = function()
+        local out, seen = {}, {}
+        local fo = type(EchoesOfHumanity) == "table" and EchoesOfHumanity.FieldOperations or nil
+        if type(fo) == "table" and type(fo.contactFactions) == "table" then
+            for fid, info in pairs(fo.contactFactions) do
+                if fid ~= nil and tostring(fid) ~= "" and not seen[tostring(fid)] then
+                    seen[tostring(fid)] = true
+                    local label = (type(info) == "table" and (info.name or info.displayName)) or tostring(fid)
+                    out[#out + 1] = { id = tostring(fid), name = tostring(label) }
+                end
+            end
+        end
+        return out
+    end,
     heal = function(npc, share)
         local healed = false
         local bd = npc.getBodyDamage and npc:getBodyDamage()

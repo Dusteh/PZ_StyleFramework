@@ -40,6 +40,28 @@ SF.registerNpcKind("knoxbound", {
         end
         return list
     end,
+    fighting = function(npc)
+        return (npc.isAiming and npc:isAiming()) or (npc.getAttackedBy and npc:getAttackedBy() ~= nil) or false
+    end,
+    hostile = function(npc, other)
+        if instanceof(other, "IsoZombie") and not SF.isNpc(other) then
+            return true
+        end
+        if npc.getAttackedBy and npc:getAttackedBy() == other then
+            return true
+        end
+        if other.getAttackedBy and other:getAttackedBy() == npc then
+            return true
+        end
+        return false
+    end,
+    faction = function(npc)
+        local md = npc.getModData and npc:getModData() or nil
+        local kn = type(md) == "table" and md.KnoxboundNpc or nil
+        local fid = type(kn) == "table" and (kn.faction or kn.group or kn.factionId) or nil
+        if fid == nil or fid == "" then return nil end
+        return tostring(fid), tostring(fid)
+    end,
 })
 
 local installed = false

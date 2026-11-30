@@ -82,6 +82,63 @@ SF.registerNpcKind("alife", {
     id = function(npc)
         return npc:getModData().ProjectALifeUID
     end,
+    hostile = function(npc, other)
+        if instanceof(other, "IsoZombie") and not SF.isNpc(other) then
+            return true
+        end
+        if npc.getAttackedBy and npc:getAttackedBy() == other then
+            return true
+        end
+        if other.getAttackedBy and other:getAttackedBy() == npc then
+            return true
+        end
+        if npc.getTarget and npc:getTarget() == other then
+            return true
+        end
+        return false
+    end,
+    target = function(npc)
+        if npc.getTarget then
+            local t = npc:getTarget()
+            if t and not t:isDead() then return t end
+        end
+        return npc.getAttackedBy and npc:getAttackedBy() or nil
+    end,
+    faction = function(npc)
+        local md = npc.getModData and npc:getModData() or nil
+        local fid = type(md) == "table" and md.ProjectALifeFactionId or nil
+        if (fid == nil or fid == "") and npc.getVariableString then
+            fid = npc:getVariableString("ALifeFactionId")
+        end
+        if fid == nil or fid == "" then return nil end
+        return tostring(fid), tostring(fid)
+    end,
+    factions = function()
+        local out, seen = {}, {}
+        local A = rawget(_G, "ProjectALife")
+        local function add(id, name)
+            if id == nil or tostring(id) == "" or seen[tostring(id)] then return end
+            seen[tostring(id)] = true
+            out[#out + 1] = { id = tostring(id), name = (type(name) == "string" and name ~= "") and name or tostring(id) }
+        end
+        -- Check common Project A-Life faction catalogs if loaded.
+        local cat = type(A) == "table" and (A.FactionCatalog or A.Factions) or nil
+        if type(cat) == "table" then
+            if type(cat.all) == "function" then
+                local ok, list = pcall(cat.all)
+                if ok and type(list) == "table" then
+                    for k, v in pairs(list) do
+                        if type(v) == "table" then add(v.id or k, v.name or v.displayName or v.id or k) end
+                    end
+                end
+            elseif type(cat.factions) == "table" then
+                for k, v in pairs(cat.factions) do
+                    if type(v) == "table" then add(v.id or k, v.name or v.displayName or v.id or k) end
+                end
+            end
+        end
+        return out
+    end,
     heal = function(npc, share)
         local A = ProjectALife
         local Health, Sim, Wounds = A and A.Health, A and A.ShellSimulation, A and A.Wounds
@@ -256,7 +313,9 @@ local function arm(plan, actor)
     if type(weapons) ~= "table" or uid == nil or weapons.melee == nil or BARE[weapons.melee] then
         return
     end
-    local def = Npcs.weaponFor(uid, weapons.melee)
+    local fKey = (type(actor) == "table" and actor.factionId and SF.makeFactionKey)
+        and SF.makeFactionKey("alife", actor.factionId) or nil
+    local def = Npcs.weaponFor(uid, weapons.melee, fKey)
     if def then
         weapons.melee = def.type
         plan.sfNpcWeapon = def.id

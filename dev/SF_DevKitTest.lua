@@ -709,3 +709,30 @@ function SFTest.fastTravel()
     print("[SFTest] fastTravel " .. (ok and "PASS" or "FAIL"))
     return ok
 end
+
+-- Generic NPC Abilities smoke test (run from debug console: SFTest.npcAbilities()).
+function SFTest.npcAbilities()
+    local SF = require "StyleFramework/SF_NpcAbilities"
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local npc = SFDevKit and SFDevKit.nearestNpc and SFDevKit.nearestNpc(p, 20) or nil
+    if not npc then
+        print("[SFTest] npcAbilities SKIP (no NPC within 20 tiles; spawn one with SFDevKit.spawnNpc())")
+        return true
+    end
+    local known = SF.getNpcAbilities(npc)
+    print("[SFTest] npcAbilities npc=" .. tostring(SF.npcId(npc)) .. " kind=" .. tostring(SF.npcKind(npc))
+        .. " abilities=" .. (#known > 0 and table.concat(known, ",") or "none"))
+    return true
+end
+
+-- Unified NPC Faction Apply List smoke test (run from debug console: SFTest.npcFactions()).
+function SFTest.npcFactions()
+    local SF = require "StyleFramework/SF_NpcFactions"
+    local lists = SF.getNpcApplyLists()
+    local factions = SF.discoverNpcFactions()
+    local win = SF.openNpcFactionsUI and SF.openNpcFactionsUI(getSpecificPlayer(0))
+    if win then win:close() end
+    print(string.format("[SFTest] npcFactions PASS lists=%d discovered=%d", #lists, #factions))
+    return true
+end

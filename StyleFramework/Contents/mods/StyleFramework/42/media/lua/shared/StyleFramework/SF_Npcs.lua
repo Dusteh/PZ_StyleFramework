@@ -342,13 +342,21 @@ local function chanceOf(def)
 end
 
 -- The registered weapon an NPC (npcId) with melee (a full type) carries instead, or nil: one already of a
--- registered type keeps it, else the first to win its roll.
-function Npcs.weaponFor(npcId, melee)
+-- registered type keeps it, else a faction apply-list match wins immediately, else the first to win its roll.
+function Npcs.weaponFor(npcId, melee, factionKey)
     if melee and byType[melee] then
         return byType[melee]
     end
     if npcId == nil then
         return nil
+    end
+    if factionKey and SF.isFactionInApplyList then
+        for _, id in ipairs(weaponOrder) do
+            local def = weapons[id]
+            if def.applyList and SF.isFactionInApplyList(def.applyList, factionKey) then
+                return def
+            end
+        end
     end
     for _, id in ipairs(weaponOrder) do
         local def = weapons[id]
@@ -403,7 +411,8 @@ function SF.armNpcHolding(npc, npcId)
         if not isMelee(held) then
             return
         end
-        local def = Npcs.weaponFor(npcId, held:getFullType())
+        local factionKey = SF.npcFaction and SF.npcFaction(npc) or nil
+        local def = Npcs.weaponFor(npcId, held:getFullType(), factionKey)
         data.SFNpcWeapon = def and def.id or false
         chosen = data.SFNpcWeapon
         if def and SF.trace then
@@ -706,6 +715,100 @@ function SF.characterUnderCursor(character, wants)
                 if not bestD or d < bestD then
                     best, bestD = found, d
                 end
+            end
+        end
+    end
+    return best
+end
+
+-- Hostility, target discovery, and normalized health for NPC ability brains (SF_NpcAbilities.lua).
+function SF.npcHostile(npc, other)
+    if not npc or not other or npc == other then
+        return false
+    end
+    if other.isDead and other:isDead() then
+        return false
+    end
+    local ok, ans = Npcs.callKind(npc, "hostile", npc, other)
+    if ok and type(ans) == "boolean" then
+        return ans
+    end
+    -- Default fallback: regular zombies (non-NPC) and anyone currently attacking this NPC are hostile.
+    if instanceof(other, "IsoZombie") and not SF.isNpc(other) then
+        return true
+    end
+    if npc.getAttackedBy and npc:getAttackedBy() == other then
+        return true
+    end
+    if other.getAttackedBy and other:getAttackedBy() == npc then
+        return true
+    end
+    return false
+end
+
+function SF.npcHealthShare(npc)
+    if not npc then return 1 end
+    local ok, share = Npcs.callKind(npc, "healthShare", npc)
+    if ok and type(share) == "number" then
+        return math.max(0, math.min(1, share))
+    end
+    if npc.getBodyDamage then
+        local bd = npc:getBodyDamage()
+        if bd and bd.getOverallBodyHealth then
+            local oh = tonumber(bd:getOverallBodyHealth())
+            if oh then return math.max(0, math.min(1, oh / 100)) end
+        end
+    end
+    if npc.getHealth then
+        local h = tonumber(npc:getHealth())
+        if h then return math.max(0, math.min(1, h)) end
+    end
+    return 1
+end
+
+function SF.npcTarget(npc, maxRange, allowPlayers)
+    if not npc or (npc.isDead and npc:isDead()) then return nil end
+    local range = tonumber(maxRange) or 10
+    local rangeSq = range * range
+    local x, y, z = npc:getX(), npc:getY(), math.floor(npc:getZ())
+
+    local function eligible(other)
+        if not other or other == npc or (other.isDead and other:isDead()) then return false end
+        if allowPlayers == false and SF.isRealPlayer(other) then return false end
+        if math.floor(other:getZ()) ~= z then return false end
+        local dx, dy = other:getX() - x, other:getY() - y
+        if dx * dx + dy * dy > rangeSq then return false end
+        if not SF.npcHostile(npc, other) then return false end
+        if SF.clearLine and not SF.clearLine(x, y, other:getX(), other:getY(), z) then return false end
+        return true
+    end
+
+    local ok, direct = Npcs.callKind(npc, "target", npc)
+    if ok and eligible(direct) then
+        return direct
+    end
+
+    local best, bestD = nil, rangeSq + 1
+    local function consider(other)
+        if not eligible(other) then return end
+        local dx, dy = other:getX() - x, other:getY() - y
+        local d = dx * dx + dy * dy
+        if d < bestD then
+            best, bestD = other, d
+        end
+    end
+
+    SF.forEachBody(consider)
+    if allowPlayers ~= false then
+        if getOnlinePlayers then
+            local players = getOnlinePlayers()
+            for i = 0, (players and players:size() or 0) - 1 do
+                consider(players:get(i))
+            end
+        end
+        if getNumActivePlayers and getSpecificPlayer then
+            for i = 0, getNumActivePlayers() - 1 do
+                consider(getSpecificPlayer(i))
             end
         end
     end

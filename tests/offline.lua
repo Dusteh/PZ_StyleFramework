@@ -4043,6 +4043,293 @@ do
     CharacterStat = statWas
 end
 
+-- Generic NPC Abilities (SF_NpcAbilities.lua): deterministic standalone + kit loadouts, hostility, brain tick, MP relay.
+do
+    local SF = require "StyleFramework/SF_NpcAbilities"
+    local NA = SF._NpcAbilities
+    NA.reset()
+
+    local castLog = {}
+    SF.registerAbility{
+        id = "sft_npc_bolt", group = "UI_SF_Group_Combat", name = "NPC Bolt",
+        range = 10, cooldown = 4, cost = { endurance = 0 },
+        known = function() return true end,
+        aim = function(c) return c, {} end,
+        server = function(caster, target, point, data)
+            castLog[#castLog + 1] = { phase = "server", caster = caster, target = target, heavy = SF.isHeavyMode(caster) }
+        end,
+        show = function(caster, target, point, data)
+            castLog[#castLog + 1] = { phase = "show", caster = caster, target = target }
+        end,
+    }
+    SF.registerAbility{
+        id = "sft_npc_heal", group = "UI_SF_Group_Combat", name = "NPC Heal",
+        range = 2, cooldown = 8, cost = { endurance = 0 },
+        known = function() return true end,
+        aim = function(c) return c, {} end,
+        server = function(caster, target)
+            castLog[#castLog + 1] = { phase = "heal_server", caster = caster, target = target }
+        end,
+        show = function(caster)
+            castLog[#castLog + 1] = { phase = "heal_show", caster = caster }
+        end,
+    }
+
+    SF.enableNpcAbility("sft_npc_bolt", { role = "offense", chance = 0, range = 10, cooldown = 4, heavyChance = 100 })
+    SF.enableNpcAbility("sft_npc_heal", { role = "heal", chance = 100, range = 2, cooldown = 8 })
+    SF.registerNpcAbilityKit("sft_mage_kit", {
+        chance = 100,
+        minAbilities = 1,
+        maxAbilities = 1,
+        abilities = { "sft_npc_bolt" },
+    })
+
+    -- Register a stub NPC kind for deterministic offline testing.
+    local mockBodies = {}
+    SF.registerNpcKind("sft_mock_npc", {
+        is = function(c) return type(c) == "table" and c.isMockNpc == true end,
+        present = function() return true end,
+        id = function(c) return c.npcUid end,
+        bodies = function() return mockBodies end,
+        fighting = function(c) return c.isFighting == true end,
+        hostile = function(c, other) return other.isEnemy == true end,
+        healthShare = function(c) return c.hp or 1.0 end,
+    })
+
+    local npc = {
+        isMockNpc = true, npcUid = "mock_mage_1", isFighting = true, hp = 1.0,
+        x = 10, y = 10, z = 0, modData = {},
+        isDead = function() return false end,
+        getX = function(s) return s.x end,
+        getY = function(s) return s.y end,
+        getZ = function(s) return s.z end,
+        getModData = function(s) return s.modData end,
+        getAttackedBy = function() return nil end,
+        isPerformingAttackAnimation = function() return false end,
+    }
+    local foe = {
+        isEnemy = true, x = 14, y = 10, z = 0, modData = {},
+        isDead = function() return false end,
+        getX = function(s) return s.x end,
+        getY = function(s) return s.y end,
+        getZ = function(s) return s.z end,
+        getModData = function(s) return s.modData end,
+        getAttackedBy = function() return nil end,
+        isPerformingAttackAnimation = function() return false end,
+    }
+    mockBodies = { npc, foe }
+
+    local known = SF.getNpcAbilities(npc)
+    check(#known == 2, "npc abilities: combines standalone chance and archetype kit deterministically (" .. #known .. ")")
+    local known2 = SF.getNpcAbilities(npc)
+    check(known[1] == known2[1] and known[2] == known2[2], "npc abilities: loadout is deterministic across calls")
+
+    -- Brain tick fires offense ability at hostile target (and sets heavy mode).
+    local wasClearLine = SF.clearLine
+    SF.clearLine = function() return true end
+    local wasForEachBody = SF.forEachBody
+    SF.forEachBody = function(fn)
+        for _, b in ipairs(mockBodies) do fn(b) end
+    end
+
+    clock = clock + 1000
+    NA.tick(clock)
+    check(#castLog == 2 and castLog[1].phase == "server" and castLog[1].target == foe and castLog[1].heavy == true
+        and castLog[2].phase == "show",
+        "npc abilities: brain tick casts offense ability at hostile target with heavy mode and shows on client")
+
+    -- Immediate next tick respects global + ability cooldown.
+    clock = clock + 600
+    NA.tick(clock)
+    check(#castLog == 2, "npc abilities: cooldown prevents spamming on next tick")
+
+    -- When injured after global cooldown, NPC casts heal on itself.
+    npc.hp = 0.4
+    clock = clock + 3000
+    NA.tick(clock)
+    check(#castLog == 4 and castLog[3].phase == "heal_server" and castLog[3].target == npc,
+        "npc abilities: injured NPC casts heal ability on itself")
+
+    -- Respects NpcAbilitiesEnabled = false sandbox toggle.
+    local sbWas = SandboxVars
+    SandboxVars = { StyleFramework = { NpcAbilitiesEnabled = false } }
+    clock = clock + 20000
+    NA.tick(clock)
+    check(#castLog == 4, "npc abilities: respects NpcAbilitiesEnabled = false")
+    SandboxVars = sbWas
+
+    SF.clearLine = wasClearLine
+    SF.forEachBody = wasForEachBody
+    NA.reset()
+end
+
+-- Unified NPC Faction Apply Lists (SF_NpcFactions.lua): per-mod apply lists, faction discovery, guaranteed weapon & kit rolls.
+do
+    local SF = require "StyleFramework/SF_NpcAbilities"
+    local NF = SF._NpcFactions
+    NF.reset()
+
+    SF.registerNpcApplyList("sft_mod_a", { name = "Mod A", description = "Mod A gear and powers" })
+    SF.registerNpcApplyList("sft_mod_b", { name = "Mod B", description = "Mod B spells" })
+    check(#SF.getNpcApplyLists() >= 2 and SF.getNpcApplyList("sft_mod_a").name == "Mod A",
+        "npc factions: each mod registers its own apply list")
+
+    SF.addNpcWeapon("sft_faction_blade", {
+        type = "TestMod.FactionBlade",
+        applyList = "sft_mod_a",
+        chance = 0, -- 0% random chance: ONLY granted via apply list!
+    })
+    SF.registerNpcAbilityKit("sft_faction_kit", {
+        applyList = "sft_mod_b",
+        chance = 0, -- 0% random chance: ONLY granted via apply list!
+        minAbilities = 1,
+        maxAbilities = 1,
+        abilities = { "sft_npc_bolt" },
+    })
+
+    -- Register a mock NPC kind with faction() and factions() hooks.
+    SF.registerNpcKind("sft_fac_npc", {
+        is = function(c) return type(c) == "table" and c.isFacNpc == true end,
+        present = function() return true end,
+        id = function(c) return c.uid end,
+        faction = function(c) return c.facId, c.facName end,
+        factions = function() return { { id = "order_1", name = "The First Order" }, { id = "raiders", name = "Raiders" } } end,
+    })
+
+    local discovered = SF.discoverNpcFactions()
+    local foundOrder = false
+    for _, f in ipairs(discovered) do
+        if f.key == "sft_fac_npc:order_1" and f.name == "The First Order" then foundOrder = true end
+    end
+    check(foundOrder, "npc factions: discovers factions from loaded NPC kinds")
+
+    local npcOrder = { isFacNpc = true, uid = "fac_npc_1", facId = "order_1", facName = "The First Order" }
+    local fKey = SF.npcFaction(npcOrder)
+    check(fKey == "sft_fac_npc:order_1", "npc factions: resolves kind:factionId from NPC")
+
+    -- Before adding to apply list: 0% random chance -> neither weapon nor kit granted.
+    local beforeW = SF._Npcs.weaponFor(npcOrder.uid, "Base.Crowbar", fKey)
+    check(beforeW == nil or beforeW.id ~= "sft_faction_blade",
+        "npc factions: unlisted faction does not receive 0%-chance applyList weapon")
+    check(not SF.isNpcInApplyList("sft_mod_b", npcOrder),
+        "npc factions: unlisted faction is not in apply list")
+
+    -- Add faction to Mod A's apply list -> guaranteed weapon; Mod B stays independent!
+    SF.setNpcApplyListFaction("sft_mod_a", fKey, true)
+    local w = SF._Npcs.weaponFor(npcOrder.uid, "Base.Crowbar", fKey)
+    check(w ~= nil and w.id == "sft_faction_blade",
+        "npc factions: faction on Mod A's apply list is guaranteed Mod A's weapon")
+    check(not SF.isNpcInApplyList("sft_mod_b", npcOrder),
+        "npc factions: Mod A's list does not affect Mod B's list")
+
+    -- Add faction to Mod B's apply list -> guaranteed kit abilities!
+    SF.setNpcApplyListFaction("sft_mod_b", fKey, true)
+    local abils = SF.getNpcAbilities(npcOrder)
+    local hasBolt = false
+    for _, a in ipairs(abils) do if a == "sft_npc_bolt" then hasBolt = true end end
+    check(hasBolt, "npc factions: faction on Mod B's apply list is guaranteed Mod B's kit ability")
+
+    SF.clearNpcApplyList("sft_mod_a")
+    SF.clearNpcApplyList("sft_mod_b")
+    check(SF.countNpcApplyListFactions("sft_mod_a") == 0, "npc factions: clearNpcApplyList empties list")
+
+    -- Sandbox string option: merges comma/semicolon-separated kind:factionId or bare factionId entries (case-insensitive).
+    local sbVal = "SFT_FAC_NPC:ORDER_1, raiders ; "
+    SF.registerNpcApplyList("sft_mod_sb", {
+        name = "Mod SB",
+        sandbox = function() return sbVal end,
+    })
+    check(SF.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:order_1"),
+        "npc factions: sandbox string matches kind:factionId case-insensitively")
+    check(SF.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:raiders"),
+        "npc factions: sandbox string matches bare factionId across any kind")
+    check(not SF.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:other"),
+        "npc factions: sandbox string does not match unlisted faction")
+    check(SF.countNpcApplyListFactions("sft_mod_sb") == 2,
+        "npc factions: countNpcApplyListFactions includes sandbox entries")
+    sbVal = ""
+    check(SF.countNpcApplyListFactions("sft_mod_sb") == 0,
+        "npc factions: clearing sandbox string removes sandbox entries")
+
+    NF.reset()
+end
+
+-- Unified Shrine System (SF_Shrines.lua) & FastTravel exempt/near-remove helpers.
+do
+    local SF = require "StyleFramework/SF_Shrines"
+    local SH = SF._Shrines
+    SH.reset()
+
+    -- FastTravel exemptFromLimit + removeTravelAnchorsNear
+    SF.registerFastTravel("sft_shrine_ft", { maxAnchors = 1 })
+    local md = {}
+    local p = {
+        getModData = function() return md end,
+        getX = function() return 100 end,
+        getY = function() return 200 end,
+        getZ = function() return 0 end,
+        isDead = function() return false end,
+    }
+    local a1 = SF.saveTravelAnchor(p, "sft_shrine_ft", "Home", { x = 10, y = 20, z = 0 })
+    check(a1 ~= nil, "shrine ft: saves normal anchor up to maxAnchors=1")
+    local a2, why2 = SF.saveTravelAnchor(p, "sft_shrine_ft", "Second", { x = 30, y = 40, z = 0 })
+    check(a2 == nil and why2 == "limit_reached", "shrine ft: normal anchor respects maxAnchors")
+    local a3 = SF.saveTravelAnchor(p, "sft_shrine_ft", "Occult Altar", { x = 50, y = 60, z = -1 },
+        { exemptFromLimit = true, tag = "shrine" })
+    check(a3 ~= nil and a3.exemptFromLimit == true, "shrine ft: exemptFromLimit bypasses maxAnchors")
+    local removed = SF.removeTravelAnchorsNear(p, "sft_shrine_ft", 51, 60, -1, 3, "shrine")
+    check(removed == 1 and #SF.getTravelAnchors(p, "sft_shrine_ft") == 1,
+        "shrine ft: removeTravelAnchorsNear removes bound shrine anchor on pickup")
+
+    -- Shrine registration, action execution, pickup hook, and NPC summon roll
+    local pickedUp = false
+    SF.registerShrine("sft_altar", {
+        name = "Test Altar",
+        spritePrefix = "sft_altar_01_",
+        actions = {
+            {
+                id = "bless",
+                name = "Bless",
+                kind = "instant",
+                execute = function() return true, "Blessed" end,
+            },
+        },
+        onPickup = function() pickedUp = true end,
+    })
+    check(SF.getShrineForSprite("sft_altar_01_3") ~= nil and SF.getShrineForSprite("other_0") == nil,
+        "shrines: spritePrefix matches shrine sprites")
+    local okAct, msgAct = SF.executeShrineAction(p, "sft_altar", "bless", nil, nil)
+    check(okAct and msgAct == "Blessed", "shrines: executeShrineAction invokes action handler")
+    SH.notifyPickup(p, 50, 60, -1, "sft_altar_01_0")
+    check(pickedUp, "shrines: notifyPickup triggers onPickup hook")
+
+    -- NPC summon roll (succeeds when roll < chance, fails when roll >= chance)
+    local npcX, npcY, npcZ = 0, 0, 0
+    local mockNpc = {
+        isDead = function() return false end,
+        teleportTo = function(_, x, y, z) npcX, npcY, npcZ = x, y, z end,
+    }
+    local target = { id = "npc:1", kind = "npc", name = "Jane Doe", ref = mockNpc }
+    local okFail = SF.summonCharacter(p, target, { npcSuccessChance = 60, rollFn = function() return 75 end })
+    check(not okFail and npcX == 0, "shrines: NPC summon fails when roll >= chance")
+    local okSum = SF.summonCharacter(p, target, { npcSuccessChance = 60, rollFn = function() return 30 end })
+    check(okSum and npcX == 101.5 and npcY == 200.5, "shrines: NPC summon teleports NPC when roll < chance")
+
+    -- Consume-on-read (single-use Holos / Tomes destroyed after reading)
+    local removedItem, saidMsg = nil, nil
+    SF.registerConsumeOnRead("TestMod.Holo", "Burned out")
+    local mockCont = { Remove = function(_, it) removedItem = it end }
+    local mockHolo = { getFullType = function() return "TestMod.HoloPush" end, getContainer = function() return mockCont end }
+    local mockBook = { getFullType = function() return "Base.Book" end, getContainer = function() return mockCont end }
+    local mockReader = { Say = function(_, m) saidMsg = m end }
+    check(not SH.checkConsumeOnRead(mockReader, mockBook) and removedItem == nil,
+        "shrines: consume-on-read ignores non-matching books")
+    check(SH.checkConsumeOnRead(mockReader, mockHolo) and removedItem == mockHolo and saidMsg == "Burned out",
+        "shrines: consume-on-read destroys matching holo/tome after reading")
+
+    SH.reset()
+end
+
 print = realPrint
 print(string.format("%d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)
