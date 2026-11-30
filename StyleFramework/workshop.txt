@@ -1,4 +1,5 @@
 version=1
+id=3848095872
 title=Style Framework
 description=[h1]Style Framework (v2.0.0)[/h1]
 description=A combat style, stance, and ability framework for Project Zomboid Build 42. Build custom melee attack chains with a live 3D preview, pick aiming, guard, rest, and sneaking stances, dodge and block attacks, and bind abilities from any compatible mod to one shared set of hotkeys.
