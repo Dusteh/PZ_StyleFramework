@@ -92,7 +92,7 @@ end
 function SF_NpcFactionsWindow:onAddCustomClick()
     local modal = ISTextBox:new(
         self:getX() + 120, self:getY() + 140, 360, 145,
-        tr("UI_SF_NF_CustomPrompt", "Enter kind:factionId (e.g. echoes:sith or alife:alife_county_ems):"),
+        tr("UI_SF_NF_CustomPrompt", "Enter kind:factionId (e.g. echoes:[KS] or alife:alife_kettle):"),
         "echoes:",
         self,
         self.onAddCustomConfirm,

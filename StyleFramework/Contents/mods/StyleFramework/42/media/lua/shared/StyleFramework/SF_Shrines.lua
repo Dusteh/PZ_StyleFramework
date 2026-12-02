@@ -554,13 +554,13 @@ end
 
 -- Consume-on-Read Registry (destroys single-use Holos / Tomes after finishing ISReadABook) -----------------------
 
-local consumeRules = {} -- { { match = fn_or_prefix, message = str }, ... }
+local consumeRules = {} -- { { match = fn_or_prefix, message = str, onConsumed = fn }, ... }
 
-function SF.registerConsumeOnRead(matchFnOrPrefix, message)
+function SF.registerConsumeOnRead(matchFnOrPrefix, message, onConsumed)
     if type(matchFnOrPrefix) ~= "function" and type(matchFnOrPrefix) ~= "string" then
         error("StyleFramework.registerConsumeOnRead: expected function or fullType prefix string", 2)
     end
-    consumeRules[#consumeRules + 1] = { match = matchFnOrPrefix, message = message }
+    consumeRules[#consumeRules + 1] = { match = matchFnOrPrefix, message = message, onConsumed = onConsumed }
     return true
 end
 
@@ -585,6 +585,10 @@ function SH.checkConsumeOnRead(character, item)
             end
             if rule.message and character.Say then
                 character:Say(rule.message)
+            end
+            if type(rule.onConsumed) == "function" then
+                local ok, err = pcall(rule.onConsumed, character, item)
+                if not ok then log("consume_on_read_callback_failed", { item = ft, error = tostring(err) }) end
             end
             log("item_consumed_on_read", { item = ft })
             return true

@@ -38,6 +38,19 @@ local Match = require "StyleFramework/SF_Match"
 
 SFTest = {}
 
+local function openTestLog(append)
+    if getModStorage then
+        local okS, storage = pcall(getModStorage)
+        if okS and storage then
+            local fn = append and storage.appender or storage.writer
+            local okW, w = pcall(fn, storage, "StyleFrameworkTests.log")
+            if okW and w then return w end
+        end
+    end
+    local ok, w = pcall(getFileWriter, "StyleFrameworkTests.log", true, append and true or false)
+    return ok and w or nil
+end
+
 function SFTest.run()
     local lines, fails, checks = {}, 0, 0
     local function check(ok, message)
@@ -309,12 +322,12 @@ function SFTest.run()
     end
 
     lines[#lines + 1] = string.format("%d checks, %d failed", checks, fails)
-    local writer = getFileWriter("StyleFrameworkTests.log", true, false)
+    local writer = openTestLog(false)
     for _, line in ipairs(lines) do
         print("[SFTest] " .. line)
-        writer:write(line .. "\n")
+        if writer then writer:write(line .. "\n") end
     end
-    writer:close()
+    if writer then writer:close() end
     return fails == 0
 end
 
@@ -381,8 +394,8 @@ function SFTest.powers()
             local summary = string.format("Style Framework powers: %d checks, %d failed", checks, fails)
             lines[#lines + 1] = summary
             print("[SFTest] " .. summary)
-            local ok, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
-            if ok and writer then
+            local writer = openTestLog(true)
+            if writer then
                 for _, line in ipairs(lines) do writer:write(line .. "\n") end
                 writer:close()
             end
@@ -436,8 +449,8 @@ function SFTest.channel()
         local summary = string.format("Style Framework channel: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
-        if okW and writer then
+        local writer = openTestLog(true)
+        if writer then
             for _, line in ipairs(lines) do writer:write(line .. "\n") end
             writer:close()
         end
@@ -495,8 +508,8 @@ function SFTest.minds()
         local summary = string.format("Style Framework minds: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
-        if okW and writer then
+        local writer = openTestLog(true)
+        if writer then
             for _, line in ipairs(lines) do writer:write(line .. "\n") end
             writer:close()
         end
@@ -545,8 +558,8 @@ function SFTest.spawns()
         end
         local summary = string.format("Style Framework spawns: %d checks, %d failed", checks, fails)
         line(summary)
-        local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
-        if okW and writer then
+        local writer = openTestLog(true)
+        if writer then
             for _, l in ipairs(lines) do writer:write(l .. "\n") end
             writer:close()
         end
@@ -622,8 +635,8 @@ function SFTest.guard()
     local summary = string.format("Style Framework guard: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
-    local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
-    if okW and writer then
+    local writer = openTestLog(true)
+    if writer then
         for _, l in ipairs(lines) do writer:write(l .. "\n") end
         writer:close()
     end
@@ -643,8 +656,8 @@ function SFTest.bodies()
         local summary = string.format("Style Framework bodies: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local okW, writer = pcall(getFileWriter, "StyleFrameworkTests.log", true, true)
-        if okW and writer then
+        local writer = openTestLog(true)
+        if writer then
             for _, l in ipairs(lines) do writer:write(l .. "\n") end
             writer:close()
         end
@@ -726,13 +739,28 @@ function SFTest.npcAbilities()
     return true
 end
 
--- Unified NPC Faction Apply List smoke test (run from debug console: SFTest.npcFactions()).
+-- Unified NPC Faction Apply List & Sandbox Faction Picker smoke test (run from debug console: SFTest.npcFactions()).
 function SFTest.npcFactions()
     local SF = require "StyleFramework/SF_NpcFactions"
     local lists = SF.getNpcApplyLists()
     local factions = SF.discoverNpcFactions()
     local win = SF.openNpcFactionsUI and SF.openNpcFactionsUI(getSpecificPlayer(0))
     if win then win:close() end
-    print(string.format("[SFTest] npcFactions PASS lists=%d discovered=%d", #lists, #factions))
-    return true
+    local pickerOk = false
+    if SF_SandboxFactionPicker then
+        local picker = SF_SandboxFactionPicker:new(0, 0, 280, nil, { name = "SFTest.NpcApplyFactions", text = "" }, "")
+        picker:initialise()
+        picker:instantiate()
+        if #picker.availableKeys > 0 then
+            local k = picker.availableKeys[1]
+            picker:addFaction(k)
+            local added = picker:getText() == k
+            picker:removeFaction(k)
+            pickerOk = added and picker:getText() == ""
+        else
+            pickerOk = true
+        end
+    end
+    print(string.format("[SFTest] npcFactions PASS lists=%d discovered=%d picker=%s", #lists, #factions, tostring(pickerOk)))
+    return pickerOk
 end

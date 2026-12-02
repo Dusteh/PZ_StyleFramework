@@ -811,6 +811,16 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
 - `SF.characterAt(x, y, z, radius, wants)` finds the living character nearest a point (any kind, from the
   squares' moving objects), and an [effect](#effects) aimed at an NPC that isn't a zombie body or a real player
   travels by its NPC id (kind `npc`) and is found again near its point.
+- **NPC Faction Apply Lists** (`SF_NpcFactions.lua`, `client/.../SF_SandboxFactionPicker.lua`): per-mod apply lists
+  let any mod (`SF.registerNpcApplyList(id, { name, description, colour, sandboxOption })`) guarantee its registered NPC
+  equipment (`applyList` on `SF.addNpcWeapon`) and ability kits (`applyList` on `SF.registerNpcAbilityKit`) for members
+  of chosen NPC factions across loaded NPC mods (Echoes of Humanity, Project A-Life, Bandits, Knoxbound — soft
+  compatibility, inert unless the NPC mod is loaded). In Sandbox Settings (new game and admin panel), any option
+  registered via `sandboxOption` renders as a pre-populated faction picker dropdown with a list of selected factions and
+  per-row Remove buttons, plus a `+` button for custom `kind:factionId` entries.
+  - **Echoes of Humanity special Force factions:** EoH's Java-registered Force factions aren't in its Lua
+    `contactFactions` table, so if you want to add them to a mod's apply list via `+` (or in the sandbox string), use
+    `echoes:jedi` (**The Jedi**) and `echoes:sith` (**The Sith**).
 - The adapters install at `OnGameStart` (single player, clients) or `OnServerStarted`, and log
   `[StyleFramework] npc_mod_patched mod=<kind> missing=...` with any patch whose target wasn't found.
 

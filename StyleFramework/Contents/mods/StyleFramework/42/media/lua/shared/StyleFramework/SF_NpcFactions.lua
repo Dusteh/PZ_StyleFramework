@@ -9,14 +9,18 @@
 --       name = "My Mod",
 --       description = "Selected factions' NPCs carry My Mod gear and powers.",
 --       colour = { 0.4, 0.85, 1.0 },
+--       sandboxOption = "MyMod.NpcApplyFactions", -- optional: renders a pre-populated faction picker in Sandbox Settings
 --   })
 --
---   SF.discoverNpcFactions()                          -- { { key, kind, kindLabel, id, name }, ... }
---   SF.npcFaction(npc)                                -- key ("kind:factionId"), factionId, kind
---   SF.setNpcApplyListFaction(listId, key, enabled)   -- toggles faction in list (persisted in ModData + MP relay)
---   SF.getNpcApplyListFactions(listId)                -- { [key] = true }
---   SF.isNpcInApplyList(listId, npc)                  -- boolean
---   SF.isFactionInApplyList(listId, kind, factionId)  -- boolean
+--   SF.registerSandboxFactionOption(optionName, listId) -- marks a sandbox string option to use the faction picker UI
+--   SF.isSandboxFactionOption(optionName)               -- boolean
+--   SF.discoverNpcFactions()                            -- { { key, kind, kindLabel, id, name }, ... }
+--   SF.npcFaction(npc)                                  -- key ("kind:factionId"), factionId, kind
+--   SF.setNpcApplyListFaction(listId, key, enabled)     -- toggles faction in list (persisted in ModData + MP relay)
+--   SF.getNpcApplyListFactions(listId)                  -- { [key] = true }
+--   SF.isNpcInApplyList(listId, npc)                    -- boolean
+--   SF.isFactionInApplyList(listId, kind, factionId)    -- boolean
+--   SF.parseNpcFactionList(raw) / SF.formatNpcFactionList(keys) / SF.resolveNpcFactionLabel(key, discovered)
 --
 -- Prepared for multiplayer (client -> server -> clients via StyleFramework relay) but untested in real multiplayer.
 local SF = require "StyleFramework/SF_Npcs"
@@ -39,6 +43,7 @@ local lists = {}      -- listId -> def
 local listOrder = {}  -- ordered listIds
 local fallbackStore = {} -- used in offline tests when ModData is nil
 local customFactions = {} -- key -> { key, kind, kindLabel, id, name }
+local sandboxOptions = {} -- sandboxOptionName ("Mod.Option") -> listId or true
 
 local function store()
     if ModData and ModData.getOrCreate then
@@ -70,19 +75,61 @@ end
 
 -- Registration ---------------------------------------------------------------------------------------------------
 
+function SF.registerSandboxFactionOption(optionName, listId)
+    if type(optionName) ~= "string" or optionName == "" then
+        return false
+    end
+    sandboxOptions[optionName] = listId or true
+    return true
+end
+
+function SF.isSandboxFactionOption(optionName)
+    if type(optionName) ~= "string" or optionName == "" then
+        return false
+    end
+    return sandboxOptions[optionName] ~= nil
+end
+
+function SF.getSandboxFactionOptions()
+    local out = {}
+    for k, v in pairs(sandboxOptions) do
+        out[k] = v
+    end
+    return out
+end
+
+local function sandboxReaderFor(optionName)
+    local page, field = optionName:match("^([^%.]+)%.(.+)$")
+    if not page or not field then return nil end
+    return function()
+        local sv = rawget(_G, "SandboxVars")
+        local tbl = type(sv) == "table" and sv[page] or nil
+        return type(tbl) == "table" and tbl[field] or ""
+    end
+end
+
 function SF.registerNpcApplyList(id, def)
     if type(id) ~= "string" or not id:find("^[%w_%.:%-]+$") or #id > 64 then
         error("StyleFramework.registerNpcApplyList: id must be letters, digits, _ . : - (at most 64)", 2)
     end
     def = type(def) == "table" and def or {}
     local isNew = lists[id] == nil
+    local sandboxOption = type(def.sandboxOption) == "string" and def.sandboxOption ~= "" and def.sandboxOption or nil
+    local sandboxFn = def.sandbox
+    if type(sandboxFn) ~= "function" and sandboxOption then
+        sandboxFn = sandboxReaderFor(sandboxOption)
+    end
     lists[id] = {
         id = id,
         name = def.name or id,
         description = def.description or "",
         colour = def.colour or { 0.55, 0.75, 1.0 },
-        sandbox = def.sandbox, -- optional function() -> comma-separated faction keys or bare faction IDs
+        sandbox = sandboxFn, -- optional function() -> comma-separated faction keys or bare faction IDs
+        sandboxOption = sandboxOption, -- optional "ModPage.OptionName" for the Sandbox Settings faction picker
     }
+    if sandboxOption then
+        SF.registerSandboxFactionOption(sandboxOption, id)
+    end
     if isNew then
         listOrder[#listOrder + 1] = id
     end
@@ -202,6 +249,61 @@ function SF.discoverNpcFactions()
     return out
 end
 
+-- Parse / format comma- or semicolon-separated faction lists for Sandbox Settings UI & runtime.
+function SF.parseNpcFactionList(raw)
+    local out, seen = {}, {}
+    if type(raw) ~= "string" or raw == "" then
+        return out
+    end
+    for token in raw:gmatch("[^,;]+") do
+        local t = token:gsub("^%s+", ""):gsub("%s+$", "")
+        if t ~= "" then
+            local low = t:lower()
+            if not seen[low] then
+                seen[low] = true
+                out[#out + 1] = t
+            end
+        end
+    end
+    return out
+end
+
+function SF.formatNpcFactionList(keys)
+    if type(keys) ~= "table" then return "" end
+    local out, seen = {}, {}
+    for _, k in ipairs(keys) do
+        local t = tostring(k or ""):gsub("^%s+", ""):gsub("%s+$", "")
+        if t ~= "" then
+            local low = t:lower()
+            if not seen[low] then
+                seen[low] = true
+                out[#out + 1] = t
+            end
+        end
+    end
+    return table.concat(out, ", ")
+end
+
+function SF.resolveNpcFactionLabel(key, discovered)
+    local raw = tostring(key or "")
+    local low = raw:lower()
+    for _, f in ipairs(discovered or {}) do
+        if f.key and f.key:lower() == low then
+            return string.format("[%s] %s", f.kindLabel, f.name)
+        end
+    end
+    for _, f in ipairs(discovered or {}) do
+        if f.id and f.id:lower() == low then
+            return string.format("[%s] %s", f.kindLabel, f.name)
+        end
+    end
+    local k, fid = raw:match("^([^:]+):(.+)$")
+    if k and fid then
+        return string.format("[%s] %s", KIND_LABELS[k] or k, fid)
+    end
+    return raw
+end
+
 -- Parse optional comma/semicolon-separated sandbox option string for a mod's apply list.
 local function sandboxEntriesFor(listId)
     local def = lists[listId]
@@ -209,15 +311,12 @@ local function sandboxEntriesFor(listId)
     local ok, raw = pcall(def.sandbox)
     if not ok or type(raw) ~= "string" or raw == "" then return nil end
     local exact, bare = {}, {}
-    for token in raw:gmatch("[^,;]+") do
-        local t = token:gsub("^%s+", ""):gsub("%s+$", "")
-        if t ~= "" then
-            local low = t:lower()
-            if low:find(":", 1, true) then
-                exact[low] = true
-            else
-                bare[low] = true
-            end
+    for _, t in ipairs(SF.parseNpcFactionList(raw)) do
+        local low = t:lower()
+        if low:find(":", 1, true) then
+            exact[low] = true
+        else
+            bare[low] = true
         end
     end
     return exact, bare

@@ -515,16 +515,29 @@ end
 
 local SUMMARY_FILE = "AllTests.log"
 
+local function openDevWriter(name, append)
+    if getModStorage then
+        local okS, storage = pcall(getModStorage)
+        if okS and storage then
+            local fn = append and storage.appender or storage.writer
+            local okW, w = pcall(fn, storage, name)
+            if okW and w then return w, "Zomboid/mod_storage/StyleFramework/" .. name end
+        end
+    end
+    local ok, w = pcall(getFileWriter, name, true, append and true or false)
+    return ok and w or nil, "Zomboid/Lua/" .. name
+end
+
 -- The summary where it can't be missed: a file, and a dialog that stays until it's closed.
 local function showSummary(lines, failed)
-    local ok, writer = pcall(getFileWriter, SUMMARY_FILE, true, false)
-    if ok and writer then
+    local writer, logPath = openDevWriter(SUMMARY_FILE, false)
+    if writer then
         for _, line in ipairs(lines) do writer:write(line .. "\n") end
         writer:close()
     end
     if ISModalDialog and getCore then
         local text = (failed and "Tests: some failed" or "Tests: all passed") .. "\n\n" .. table.concat(lines, "\n")
-            .. "\n\nLog: Zomboid/Lua/" .. SUMMARY_FILE
+            .. "\n\nLog: " .. logPath
         pcall(function()
             local w, h = 520, 110 + 20 * #lines
             local modal = ISModalDialog:new(getCore():getScreenWidth() / 2 - w / 2, getCore():getScreenHeight() / 2 - h / 2,
@@ -718,8 +731,8 @@ function SFDevKit.deathReport(player)
             end
         end
     end
-    local ok, writer = pcall(getFileWriter, DEATH_FILE, true, true)
-    if ok and writer then
+    local writer = openDevWriter(DEATH_FILE, true)
+    if writer then
         for _, line in ipairs(lines) do writer:write(line .. "\n") end
         writer:close()
     end

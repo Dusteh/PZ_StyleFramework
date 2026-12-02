@@ -111,7 +111,18 @@ SF.registerNpcKind("alife", {
             fid = npc:getVariableString("ALifeFactionId")
         end
         if fid == nil or fid == "" then return nil end
-        return tostring(fid), tostring(fid)
+        local idStr = tostring(fid)
+        local name = idStr
+        local A = rawget(_G, "ProjectALife")
+        local cat = type(A) == "table" and A.Catalog or nil
+        local cur = type(cat) == "table" and cat.current or nil
+        local rec = type(cur) == "table" and type(cur.factions) == "table" and cur.factions[idStr] or nil
+        if type(rec) == "table" then
+            name = (type(rec.general) == "table" and rec.general.name)
+                or (type(rec.about) == "table" and rec.about.title)
+                or rec.name or idStr
+        end
+        return idStr, tostring(name)
     end,
     factions = function()
         local out, seen = {}, {}
@@ -121,7 +132,37 @@ SF.registerNpcKind("alife", {
             seen[tostring(id)] = true
             out[#out + 1] = { id = tostring(id), name = (type(name) == "string" and name ~= "") and name or tostring(id) }
         end
-        -- Check common Project A-Life faction catalogs if loaded.
+        -- Primary: Project A-Life 42.20+ Catalog (ProjectALife.Catalog.current or Catalog.load()).
+        local catalog = type(A) == "table" and A.Catalog or nil
+        if type(catalog) == "table" then
+            local loaded = catalog.current
+            if type(loaded) ~= "table" and type(catalog.load) == "function" then
+                local ok, res = pcall(catalog.load)
+                if ok and type(res) == "table" then loaded = res end
+            end
+            if type(loaded) == "table" then
+                if type(loaded.factionOrder) == "table" then
+                    for _, f in ipairs(loaded.factionOrder) do
+                        if type(f) == "table" and f.id ~= nil then
+                            local label = (type(f.general) == "table" and f.general.name)
+                                or (type(f.about) == "table" and f.about.title)
+                                or f.name or f.id
+                            add(f.id, label)
+                        end
+                    end
+                elseif type(loaded.factions) == "table" then
+                    for k, f in pairs(loaded.factions) do
+                        if type(f) == "table" then
+                            local label = (type(f.general) == "table" and f.general.name)
+                                or (type(f.about) == "table" and f.about.title)
+                                or f.name or f.id or k
+                            add(f.id or k, label)
+                        end
+                    end
+                end
+            end
+        end
+        -- Fallback: legacy/test faction catalog shapes.
         local cat = type(A) == "table" and (A.FactionCatalog or A.Factions) or nil
         if type(cat) == "table" then
             if type(cat.all) == "function" then

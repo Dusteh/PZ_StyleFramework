@@ -260,6 +260,12 @@
     "UI_SF_NF_Refresh": "Refresh",
     "UI_SF_NF_AddCustom": "Add Faction ID",
     "UI_SF_NF_Clear": "Clear List",
-    "UI_SF_NF_CustomPrompt": "Enter kind:factionId (e.g. echoes:sith or alife:alife_county_ems):",
-    "UI_SF_NF_NoMods": "No mod apply lists registered."
+    "UI_SF_NF_CustomPrompt": "Enter kind:factionId (e.g. echoes:[KS] or alife:alife_kettle):",
+    "UI_SF_NF_NoMods": "No mod apply lists registered.",
+    "UI_SF_NF_SelectFaction": "Add known faction...",
+    "UI_SF_NF_NoFactionsFound": "No known NPC factions loaded",
+    "UI_SF_NF_AllSelected": "All known factions selected",
+    "UI_SF_NF_NoneSelected": "No factions selected",
+    "UI_SF_NF_Remove": "Remove",
+    "UI_SF_NF_AddCustomTooltip": "Add a custom faction ID (e.g. echoes:[KS] or alife:alife_kettle)"
 }

@@ -394,8 +394,19 @@ end, true)
 local run = nil
 
 local function writeLog(lines)
-    local ok, writer = pcall(getFileWriter, "NPCProbeResults.log", true, false)
-    if ok and writer then
+    local writer = nil
+    if getModStorage then
+        local okS, storage = pcall(getModStorage)
+        if okS and storage then
+            local okW, w = pcall(storage.writer, storage, "NPCProbeResults.log")
+            if okW and w then writer = w end
+        end
+    end
+    if not writer then
+        local ok, w = pcall(getFileWriter, "NPCProbeResults.log", true, false)
+        if ok then writer = w end
+    end
+    if writer then
         for _, line in ipairs(lines) do writer:write(line .. "\n") end
         writer:close()
     end

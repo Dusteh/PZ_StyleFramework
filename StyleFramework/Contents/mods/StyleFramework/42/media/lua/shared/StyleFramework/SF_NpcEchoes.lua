@@ -76,22 +76,34 @@ SF.registerNpcKind("echoes", {
         if type(md) ~= "table" then return nil end
         local fid = md["EchoesOfHumanity.Npc.FactionTag"] or md["EchoesOfHumanity.Npc.FactionId"]
         if fid == nil or fid == "" then return nil end
-        local name = tostring(fid)
+        local idStr = tostring(fid)
+        local name = idStr
         local fo = type(EchoesOfHumanity) == "table" and EchoesOfHumanity.FieldOperations or nil
-        if type(fo) == "table" and type(fo.contactFactions) == "table" and type(fo.contactFactions[fid]) == "table" then
-            name = fo.contactFactions[fid].name or fo.contactFactions[fid].displayName or name
+        if type(fo) == "table" and type(fo.contactFactions) == "table" then
+            local info = fo.contactFactions[fid]
+            if type(info) == "string" and info ~= "" then
+                name = info ~= idStr and (info .. " " .. idStr) or info
+            elseif type(info) == "table" then
+                name = info.name or info.displayName or name
+            end
         end
-        return tostring(fid), name
+        return idStr, name
     end,
     factions = function()
         local out, seen = {}, {}
         local fo = type(EchoesOfHumanity) == "table" and EchoesOfHumanity.FieldOperations or nil
         if type(fo) == "table" and type(fo.contactFactions) == "table" then
             for fid, info in pairs(fo.contactFactions) do
-                if fid ~= nil and tostring(fid) ~= "" and not seen[tostring(fid)] then
-                    seen[tostring(fid)] = true
-                    local label = (type(info) == "table" and (info.name or info.displayName)) or tostring(fid)
-                    out[#out + 1] = { id = tostring(fid), name = tostring(label) }
+                local idStr = fid ~= nil and tostring(fid) or ""
+                if idStr ~= "" and not seen[idStr] then
+                    seen[idStr] = true
+                    local label = idStr
+                    if type(info) == "string" and info ~= "" then
+                        label = info ~= idStr and (info .. " " .. idStr) or info
+                    elseif type(info) == "table" then
+                        label = info.name or info.displayName or idStr
+                    end
+                    out[#out + 1] = { id = idStr, name = tostring(label) }
                 end
             end
         end

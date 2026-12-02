@@ -7,7 +7,7 @@
   "authors": ["Dustin Hittenmiller"],
   "environment": "CLIENT",
   "minimumLoaderVersion": "0.6.11",
-  "supportedPZBuilds": ["42.22.*"],
+  "supportedPZBuilds": ["42.*.*"],
   "entrypoints": { "common": ["dusteh.styleframeworkpreview.FjlEntry"], "client": [], "server": [] },
   "depends": { "fjl": ">=0.6.11" },
   "optionalDepends": {},

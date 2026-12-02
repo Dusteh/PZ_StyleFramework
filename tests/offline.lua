@@ -4251,6 +4251,158 @@ do
     check(SF.countNpcApplyListFactions("sft_mod_sb") == 0,
         "npc factions: clearing sandbox string removes sandbox entries")
 
+    -- Echoes string contactFactions & Project A-Life Catalog.current discovery.
+    local prevEoH, prevALife = rawget(_G, "EchoesOfHumanity"), rawget(_G, "ProjectALife")
+    EchoesOfHumanity = {
+        FieldOperations = {
+            contactFactions = {
+                ["[KS]"] = "Command",
+                ["[RDR]"] = "Raiders",
+            },
+        },
+    }
+    ProjectALife = {
+        Catalog = {
+            current = {
+                factionOrder = {
+                    { id = "alife_kettle", about = { title = "Kettle Works Crew" } },
+                    { id = "alife_ems", general = { name = "County EMS" } },
+                },
+                factions = {
+                    alife_kettle = { id = "alife_kettle", about = { title = "Kettle Works Crew" } },
+                    alife_ems = { id = "alife_ems", general = { name = "County EMS" } },
+                },
+            },
+        },
+    }
+    local d2 = SF.discoverNpcFactions()
+    local foundKs, foundKettle = false, false
+    for _, f in ipairs(d2) do
+        if f.key == "echoes:[KS]" and f.name == "Command [KS]" then foundKs = true end
+        if f.key == "alife:alife_kettle" and f.name == "Kettle Works Crew" then foundKettle = true end
+    end
+    check(foundKs, "npc factions: discovers Echoes string contactFactions with friendly name")
+    check(foundKettle, "npc factions: discovers Project A-Life Catalog.current factions with title")
+
+    -- sandboxOption auto-registers sandbox option and synthesizes SandboxVars reader.
+    local prevSV = rawget(_G, "SandboxVars")
+    SandboxVars = { TestModSB = { NpcApplyFactions = "echoes:[KS], alife:alife_kettle" } }
+    SF.registerNpcApplyList("sft_mod_auto_sb", {
+        name = "Auto SB",
+        sandboxOption = "TestModSB.NpcApplyFactions",
+    })
+    check(SF.isSandboxFactionOption("TestModSB.NpcApplyFactions"),
+        "npc factions: registerNpcApplyList with sandboxOption registers sandbox faction option")
+    check(not SF.isSandboxFactionOption("TestModSB.OtherOption"),
+        "npc factions: unregistered sandbox option is not a sandbox faction option")
+    check(SF.isFactionInApplyList("sft_mod_auto_sb", "echoes:[KS]"),
+        "npc factions: sandboxOption synthesizes SandboxVars reader automatically")
+    check(SF.resolveNpcFactionLabel("echoes:[KS]", d2) == "[Echoes of Humanity] Command [KS]",
+        "npc factions: resolveNpcFactionLabel resolves known faction friendly label")
+    check(SF.formatNpcFactionList(SF.parseNpcFactionList(" echoes:[KS] ; ECHOES:[ks], alife:alife_kettle "))
+        == "echoes:[KS], alife:alife_kettle",
+        "npc factions: parse/format deduplicates and normalizes faction list")
+
+    -- Sandbox Faction Picker widget & screen hooks smoke test.
+    package.preload["ISUI/ISPanel"] = function() end
+    package.preload["ISUI/ISButton"] = function() end
+    package.preload["ISUI/ISTextBox"] = function() end
+    local prevISPanel = rawget(_G, "ISPanel")
+    local prevRowAt = ISScrollingListBox.rowAt
+    ISPanel = ISPanelJoypad
+    if not ISPanel.createChildren then function ISPanel:createChildren() end end
+    if not ISPanel.setWidth then function ISPanel:setWidth(w) self.width = w end end
+    if not ISPanel.getWidth then function ISPanel:getWidth() return self.width end end
+    if not ISPanel.getHeight then function ISPanel:getHeight() return self.height end end
+    if not ISPanel.getRight then function ISPanel:getRight() return (self.x or 0) + (self.width or 0) end end
+    if not ISPanel.getX then function ISPanel:getX() return self.x or 0 end end
+    if not ISPanel.getY then function ISPanel:getY() return self.y or 0 end end
+    if not ISPanel.setX then function ISPanel:setX(v) self.x = v end end
+    if not ISPanel.setY then function ISPanel:setY(v) self.y = v end end
+    if not ISPanel.addChild then
+        function ISPanel:addChild(c)
+            self.children = self.children or {}
+            self.children[#self.children + 1] = c
+            c.parent = self
+        end
+    end
+    if not ISPanel.removeChild then
+        function ISPanel:removeChild(c)
+            if not self.children then return end
+            for i = #self.children, 1, -1 do
+                if self.children[i] == c then table.remove(self.children, i) end
+            end
+        end
+    end
+    function ISScrollingListBox:derive(_)
+        local cls = {}
+        setmetatable(cls, { __index = ISScrollingListBox })
+        cls.__index = cls
+        return cls
+    end
+    local origListNew = ISScrollingListBox.new
+    ISScrollingListBox.new = function(cls, x, y, w, h)
+        local l = origListNew(cls, x, y, w, h)
+        l.itemheight = 22
+        l.rowAt = function(self, _, py)
+            return math.floor(py / self.itemheight) + 1
+        end
+        return setmetatable(l, { __index = function(t, k) return rawget(cls, k) or ISScrollingListBox[k] end })
+    end
+
+    local prevSandboxScreen = rawget(_G, "SandboxOptionsScreen")
+    local origCreated = 0
+    SandboxOptionsScreen = {
+        createControlForSetting = function(_, setting)
+            origCreated = origCreated + 1
+            return { Type = "ISTextEntryBox", setting = setting }
+        end,
+    }
+
+    require "StyleFramework/SF_SandboxFactionPicker"
+    SF._SandboxFactionPicker.install()
+
+    local ctrl = SandboxOptionsScreen:createControlForSetting({ name = "TestModSB.NpcApplyFactions", text = "" }, "tip")
+    check(ctrl and ctrl.sfFactionPicker == true,
+        "sandbox faction picker: SandboxOptionsScreen hook builds picker for registered option")
+    local plain = SandboxOptionsScreen:createControlForSetting({ name = "TestModSB.OtherOption", text = "" }, "tip")
+    check(plain and plain.Type == "ISTextEntryBox" and origCreated == 1,
+        "sandbox faction picker: SandboxOptionsScreen hook leaves unrelated options untouched")
+
+    ctrl:createChildren()
+    check(#ctrl.combo.options >= 3,
+        "sandbox faction picker: pre-populates dropdown with known factions")
+    check(ctrl:getText() == "", "sandbox faction picker: starts empty when setting text is empty")
+
+    -- Select first known faction from dropdown -> added to selected list & removed from dropdown.
+    local beforeOpts = #ctrl.combo.options
+    local firstKey = ctrl.availableKeys[1]
+    ctrl.combo.selected = 2
+    ctrl:onComboSelect(ctrl.combo)
+    check(ctrl:getText() == firstKey,
+        "sandbox faction picker: picking from dropdown adds faction to selected list")
+    check(#ctrl.selectedList.items == 1 and #ctrl.combo.options == beforeOpts - 1,
+        "sandbox faction picker: selected faction moves from dropdown to selected list")
+
+    -- Click Remove button on row 1 -> removed from selected list & restored to dropdown.
+    local btnX = ctrl.selectedList:removeButtonRect(0, ctrl.selectedList.itemheight)
+    ctrl.selectedList:onMouseDown(btnX + 5, 5)
+    check(ctrl:getText() == "" and #ctrl.selectedList.items == 0 and #ctrl.combo.options == beforeOpts,
+        "sandbox faction picker: clicking Remove button removes faction and restores it to dropdown")
+
+    -- setText restores saved sandbox values with friendly labels.
+    ctrl:setText("echoes:[KS], alife:alife_kettle")
+    check(#ctrl.selectedList.items == 2 and ctrl.selectedList.items[1].text == "[Echoes of Humanity] Command [KS]",
+        "sandbox faction picker: setText populates selected list with friendly labels")
+
+    -- Restore globals & stubs.
+    ISScrollingListBox.new = origListNew
+    ISScrollingListBox.rowAt = prevRowAt
+    ISPanel = prevISPanel
+    SandboxOptionsScreen = prevSandboxScreen
+    SandboxVars = prevSV
+    EchoesOfHumanity = prevEoH
+    ProjectALife = prevALife
     NF.reset()
 end
 
