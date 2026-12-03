@@ -486,18 +486,19 @@ end
 -- translation key saying why not, and its argument (the seconds left, the resource lacking). A block ability is
 -- refused ("only with the guard"): the guard raises it (SF.useGuardAbility, SF_Block.lua).
 function SF.useAbility(character, id)
-    local ok, result = Abilities.use(character, id, false, false)
+    local ok, why, arg = Abilities.use(character, id, false, false)
     if ok then
         pcall(function()
             local tracks = SF.findTracksForAbility(id)
             if tracks then
                 for _, trackId in ipairs(tracks) do
-                    SF.addProgressionPoints(character, trackId, 1)
+                    SF.addProgressionPoints(character, trackId)
                 end
             end
         end)
+        return true
     end
-    return ok, result
+    return ok, why, arg
 end
 
 function SF.useSneakAbility(character, id)
@@ -633,9 +634,6 @@ function Abilities.use(character, id, viaGuard, viaSneak)
     end
     data = data or {}
     data.heavy = heavy
-    if not data.enhancements then
-        data.enhancements = {}
-    end
     local sent, why = SF.runEffect(character, ability.effect, target or nil, data)
     if not sent then
         log("ability_not_sent", { ability = id, why = why })
