@@ -150,7 +150,8 @@ end
 
 -- The per-click gate: with heavy attacks on and Continuous heavy attacks off, a heavy fires only on a fresh click.
 -- While the button is held after one (clickConsumed), and no swing is playing, attacking is banned with the game's
--- own flag. Normal swings are never gated: holding the button runs through the chain, as the game's own swings do. We remember whether the game had banned attacking before we did, and only clear a ban
+-- own flag. Normal swings are never gated: holding the button runs through the chain, as the game's own
+-- swings do. We remember whether the game had banned attacking before we did, and only clear a ban
 -- we set: vanilla's timed actions and UI pages set and clear the same flag.
 local function updateBan(character, state)
     local gate = state.heavy and not state.continuous and state.button and not state.swinging and
@@ -219,6 +220,14 @@ local function settle(character, state)
     end
     if attacks and attacks.onSwing then
         SF._callStyle(style, "onSwing", attacks.onSwing, character, pending.slot, move, pending.weapon)
+        pcall(function()
+            local tracks = SF.findTracksForItem(pending.weapon)
+            if tracks then
+                for _, track in ipairs(tracks) do
+                    SF.addProgressionPoints(character, track)
+                end
+            end
+        end)
     end
 end
 
