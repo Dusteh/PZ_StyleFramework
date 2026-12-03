@@ -1,6 +1,7 @@
 -- Abilities: things a player casts or performs on a key, from any mod (spells, sword techniques...). Every mod's
--- abilities share one set of SF.ABILITY_SLOTS slots, each cast with its key (Options > Mods > Style Framework); the
--- player puts any ability they know in any slot, in the Styles tab's ability picker (SF_StylePage.lua). Nothing is slotted
+-- abilities share one set of SF.ABILITY_SLOTS slots, each cast with its key (Options > Mods > Style
+-- Framework); the player puts any ability they know in any slot, in the Styles tab's ability picker
+-- (SF_StylePage.lua). Nothing is slotted
 -- for them: a slot holds what the player put there, and keeps it while the ability is unavailable (its mod off, or
 -- forgotten), so it comes back when the ability does.
 --
@@ -178,10 +179,11 @@ function SF.registerAbility(def)
     end
     local ability = { id = def.id, group = def.group or "UI_SF_Abilities_Other", name = def.name or def.id,
         description = def.description, colour = def.colour or { 0.8, 0.8, 0.85 }, learn = def.learn,
-        known = def.known, range = def.range or (isTech and 2 or nil), cost = def.cost or {}, cooldown = def.cooldown or 0,
-        inVehicle = def.inVehicle == true, projectile = def.projectile == true,
-        aim = def.aim or (isTech and function(c) return c end or nil), server = def.server, show = def.show,
-        effect = Abilities.EFFECT_PREFIX .. def.id, class = isBlock and "block" or (isSneak and "sneak" or "slot"),
+        known = def.known, range = def.range or (isTech and 2 or nil), cost = def.cost or {},
+        cooldown = def.cooldown or 0, inVehicle = def.inVehicle == true, projectile = def.projectile == true,
+        aim = def.aim or (isTech and function(c) return c end or nil), server = def.server,
+        show = def.show, effect = Abilities.EFFECT_PREFIX .. def.id,
+        class = isBlock and "block" or (isSneak and "sneak" or "slot"),
         technique = isTech or nil, moves = def.moves, onHit = def.onHit }
     -- Fields the framework doesn't use (a mod's own) are kept on the ability untouched.
     for k, v in pairs(def) do
@@ -389,7 +391,8 @@ function SF.setAbilitySlot(character, slot, id)
     if type(slot) ~= "number" or slot < 1 or slot > SF.ABILITY_SLOTS or slot % 1 ~= 0 then
         return false
     end
-    if id ~= nil and (not SF.knowsAbility(character, id) or abilities[id].class == "block" or abilities[id].class == "sneak") then
+    if id ~= nil and (not SF.knowsAbility(character, id) or
+        abilities[id].class == "block" or abilities[id].class == "sneak") then
         return false
     end
     local slots = slotData(character)
@@ -466,7 +469,8 @@ function SF.abilityAimPoint(character, range)
             return { x = target:getX(), y = target:getY(), z = math.floor(z), aimed = aiming, target = target }
         end
         if aiming then
-            local ok, wx, wy = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), SF.aimHeight(character))
+            local ok, wx, wy = pcall(ISCoordConversion.ToWorld,
+                getMouseXScaled(), getMouseYScaled(), SF.aimHeight(character))
             if ok and wx and wy then
                 return { x = wx, y = wy, z = math.floor(z), aimed = true }
             end
@@ -482,7 +486,18 @@ end
 -- translation key saying why not, and its argument (the seconds left, the resource lacking). A block ability is
 -- refused ("only with the guard"): the guard raises it (SF.useGuardAbility, SF_Block.lua).
 function SF.useAbility(character, id)
-    return Abilities.use(character, id, false, false)
+    local ok, result = Abilities.use(character, id, false, false)
+    if ok then
+        pcall(function()
+            local tracks = SF.findTracksForAbility(id)
+            if tracks then
+                for _, trackId in ipairs(tracks) do
+                    SF.addProgressionPoints(character, trackId, 1)
+                end
+            end
+        end)
+    end
+    return ok, result
 end
 
 function SF.useSneakAbility(character, id)
@@ -618,6 +633,9 @@ function Abilities.use(character, id, viaGuard, viaSneak)
     end
     data = data or {}
     data.heavy = heavy
+    if not data.enhancements then
+        data.enhancements = {}
+    end
     local sent, why = SF.runEffect(character, ability.effect, target or nil, data)
     if not sent then
         log("ability_not_sent", { ability = id, why = why })
