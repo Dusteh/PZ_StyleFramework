@@ -1,0 +1,22 @@
+# Project toolchain & uniform verification tasks for pi-beads-harness
+# Note: lua5.1, luacheck, lua-language-server, and python3 are provided by the host/agent image.
+
+[tools]
+ruff = "latest"
+shellcheck = "latest"
+
+[tasks.lint]
+description = "Lint Lua, Python, and shell scripts"
+run = """
+luacheck --no-global --no-unused-args .
+ruff check .
+shellcheck deploy.sh release.sh
+"""
+
+[tasks.test]
+description = "Run offline Lua 5.1 unit tests"
+run = "lua5.1 tests/offline.lua"
+
+[tasks.verify]
+description = "Run full lint + test verification gate"
+depends = ["lint", "test"]
