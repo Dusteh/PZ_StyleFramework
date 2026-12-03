@@ -4554,16 +4554,20 @@ do
 
     local other_enh = "other_enh"
     SF_E.registerEnhancement({ id = other_enh, name = "Other", target = track_id })
-    local success3, err3 = SF_E.equipEnhancement(p_test, track_id, 1, other_enh)
+    -- Unlock slot 2
+    SF_E.addProgressionPoints(p_test, track_id, 10)
+    -- Equip other_enh in slot 2, so slot 1 = enh_id, slot 2 = other_enh.
+    local success3, err3 = SF_E.equipEnhancement(p_test, track_id, 2, other_enh)
     check(success3 and err3 == nil, "equip second enhancement in another slot")
-    local success4, err4 = SF_E.equipEnhancement(p_test, track_id, 1, enh_id)
+    -- Try to equip enh_id in slot 2. It's already in slot 1.
+    local success4, err4 = SF_E.equipEnhancement(p_test, track_id, 2, enh_id)
     check(not success4 and err4 == "Enhancement already equipped in this track", "reject duplicate enhancement in this track")
 
     SF_E.unequipEnhancement(p_test, track_id, 1)
-    check(not SF_E.hasEnhancement(p_test, track_id, other_enh), "unequip enhancement check")
+    check(SF_E.hasEnhancement(p_test, track_id, other_enh), "has enhancement check")
 
     -- 6. Test item tag track
-    local axe = { getFullType = function() return "Base.Axe" end, hasTag = function(self, tag) return tag.id == item_tag end }
+    local axe = { getFullType = function() return "Base.Axe" end, hasTag = function(self, tag) return tag == item_tag end }
     local axe_tracks = SF_E.findTracksForItem(axe)
     local found_tag_track = false
     for _, tid in ipairs(axe_tracks) do if tid == "item_tag_track" then found_tag_track = true end end
