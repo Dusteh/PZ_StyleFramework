@@ -4482,6 +4482,104 @@ do
     SH.reset()
 end
 
+-- SF_Enhancements tests --------------------------------------------------------------------------------------
+do
+    local SF_E = require "StyleFramework/SF_Enhancements"
+    local p_test = Player(99)
+    p_test.x, p_test.y, p_test.z = 50.5, 50.5, 0
+    p_test.stats = { ENDURANCE = 1.0, FATIGUE = 0.0 }
+    function p_test:isDead() return false end
+    function p_test:isLocalPlayer() return true end
+    function p_test:getX() return self.x end
+    function p_test:getY() return self.y end
+    function p_test:getZ() return self.z end
+    function p_test:getModData() return self.md end
+    function p_test:setVariable(name, value) self.vars[name] = value end
+    function p_test:getVariableBoolean(name) return self.vars[name] == true end
+    function p_test:isDoShove() return self.shove == true end
+    function p_test:isPlayerMoving() return self.moving == true end
+    function p_test:getVehicle() return self.vehicle end
+    function p_test:getStats()
+        return {
+            get = function(_, stat) return self.stats[stat] end,
+            add = function(_, stat, v) self.stats[stat] = self.stats[stat] + v end,
+            remove = function(_, stat, v) self.stats[stat] = self.stats[stat] - v end,
+        }
+    end
+    p_test.md = {}
+    p_test.stats.ENDURANCE = 1.0
+    p_test.stats.FATIGUE = 0.0
+    p_test.vars = {}
+    p_test.shove = false
+    p_test.moving = false
+    p_test.vehicle = nil
+
+    local track_id = "test_track"
+    local enh_id = "test_enh"
+    local item_tag = "test_tag"
+
+    -- 1. Registering progression tracks (ability-based and itemTag-based) and enhancements
+    SF_E.registerProgressionTrack({
+        id = track_id,
+        thresholds = { 10, 20, 30 }
+    })
+    SF_E.registerProgressionTrack({
+        id = "item_tag_track",
+        thresholds = { 5 },
+        itemTags = { item_tag }
+    })
+    SF_E.registerEnhancement({
+        id = enh_id,
+        name = "Test Enhancement",
+        target = track_id
+    })
+
+    -- 2. Adding progression points and unlocking slots at thresholds
+    local points, unlocked, newly = SF_E.addProgressionPoints(p_test, track_id, 15)
+    check(points == 15 and unlocked == 1 and newly == 1, "adding 15 points unlocks 1 slot (at 10 threshold)")
+
+    -- 3. Query helpers (getProgression, getEquippedEnhancements, hasEnhancement)
+    local prog = SF_E.getProgression(p_test, track_id)
+    check(prog.points == 15 and prog.unlockedSlots == 1 and prog.nextThreshold == 20, "progression data check")
+
+    -- 4. Equipping, replacing, and unequipping enhancements in unlocked slots
+    local success, err = SF_E.equipEnhancement(p_test, track_id, 1, enh_id)
+    check(success and err == nil, "equip enhancement in slot 1")
+    check(SF_E.hasEnhancement(p_test, track_id, enh_id), "has enhancement check")
+    check(#SF_E.getEquippedEnhancements(p_test, track_id) == 1, "get equipped enhancements check")
+
+    -- 5. Rejecting out-of-range/locked slots, mismatched targets, and duplicate enhancements in the same track
+    local success2, err2 = SF_E.equipEnhancement(p_test, track_id, 2, enh_id)
+    check(not success2 and err2 == "Slot not unlocked", "reject equip in locked slot")
+
+    local other_enh = "other_enh"
+    SF_E.registerEnhancement({ id = other_enh, name = "Other", target = track_id })
+    local success3, err3 = SF_E.equipEnhancement(p_test, track_id, 1, other_enh)
+    check(success3 and err3 == nil, "equip second enhancement in another slot")
+    local success4, err4 = SF_E.equipEnhancement(p_test, track_id, 1, enh_id)
+    check(not success4 and err4 == "Enhancement already equipped in this track", "reject duplicate enhancement in this track")
+
+    SF_E.unequipEnhancement(p_test, track_id, 1)
+    check(not SF_E.hasEnhancement(p_test, track_id, other_enh), "unequip enhancement check")
+
+    -- 6. Test item tag track
+    local axe = { getFullType = function() return "Base.Axe" end, hasTag = function(self, tag) return tag.id == item_tag end }
+    local axe_tracks = SF_E.findTracksForItem(axe)
+    local found_tag_track = false
+    for _, tid in ipairs(axe_tracks) do if tid == "item_tag_track" then found_tag_track = true end end
+    check(found_tag_track, "find tracks for item with tag")
+
+    -- 7. Test ability track
+    local ability_id_test = "test_ability_id"
+    SF_E.registerProgressionTrack({
+        id = "ability_track",
+        thresholds = { 1 },
+        ability = ability_id_test
+    })
+    local ability_tracks = SF_E.findTracksForAbility(ability_id_test)
+    check(#ability_tracks == 1 and ability_tracks[1] == "ability_track", "find tracks for ability")
+end
+
 print = realPrint
 print(string.format("%d checks, %d failed", checks, fails))
 os.exit(fails == 0 and 0 or 1)
