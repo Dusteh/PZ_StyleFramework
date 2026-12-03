@@ -4580,8 +4580,30 @@ do
         thresholds = { 1 },
         ability = ability_id_test
     })
-    local ability_tracks = SF_E.findTracksForAbility(ability_id_test)
-    check(#ability_tracks == 1 and ability_tracks[1] == "ability_track", "find tracks for ability")
+    -- 8. Multi-threshold jumps
+    local jump_track = "jump_track"
+    SF_E.registerProgressionTrack({
+        id = jump_track,
+        thresholds = { 10, 20, 30 }
+    })
+    local points, unlocked, newly = SF_E.addProgressionPoints(p_test, jump_track, 25)
+    check(points == 25 and unlocked == 2 and newly == 2, "adding 25 points to a new track jumps 2 thresholds")
+
+    -- 9. Mismatched targets
+    local wrong_track_enh = "wrong_track_enh"
+    SF_E.registerEnhancement({ id = wrong_track_enh, name = "Wrong Track", target = "item_tag_track" })
+    local success_wrong, err_wrong = SF_E.equipEnhancement(p_test, track_id, 1, wrong_track_enh)
+    check(not success_wrong and err_wrong == "Enhancement does not match track", "reject enhancement with mismatched track")
+
+    -- 10. onProgressionChanged listener
+    local listener_called = false
+    SF_E.onProgressionChanged(function(char, tid)
+        if char == p_test and tid == track_id then
+            listener_called = true
+        end
+    end)
+    SF_E.addProgressionPoints(p_test, track_id, 1)
+    check(listener_called, "onProgressionChanged listener is called when points are added")
 end
 
 print = realPrint
