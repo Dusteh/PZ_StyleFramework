@@ -79,6 +79,34 @@ local function onClientCommand(module, command, player, args)
                 end
             end
         end
+    elseif command == "equipEnhancement" then
+        local trackId = args.trackId
+        local slotIndex = args.slotIndex
+        local enhId = args.enhId
+        if type(trackId) == "string" and type(slotIndex) == "number" and type(enhId) == "string" then
+            local success, err = SF.equipEnhancement(player, trackId, slotIndex, enhId)
+            if success then
+                sendServerCommand(Relay.MODULE, "relayEnhancement", {
+                    trackId = trackId,
+                    slotIndex = slotIndex,
+                    enhId = enhId,
+                    player = player:getOnlineID()
+                })
+            end
+        end
+    elseif command == "unequipEnhancement" then
+        local trackId = args.trackId
+        local slotIndex = args.slotIndex
+        if type(trackId) == "string" and type(slotIndex) == "number" then
+            local success = SF.unequipEnhancement(player, trackId, slotIndex)
+            if success then
+                sendServerCommand(Relay.MODULE, "relayUnequipEnhancement", {
+                    trackId = trackId,
+                    slotIndex = slotIndex,
+                    player = player:getOnlineID()
+                })
+            end
+        end
     elseif command == "hello" then
         for _, state in pairs(states) do
             sendServerCommand(player, Relay.MODULE, "state", state)

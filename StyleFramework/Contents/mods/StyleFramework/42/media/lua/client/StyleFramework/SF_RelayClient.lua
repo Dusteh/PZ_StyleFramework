@@ -5,9 +5,11 @@ require "StyleFramework/SF_Guard"   -- and the guard
 require "StyleFramework/SF_Block"   -- and the guard's block ability
 require "StyleFramework/SF_Grip"    -- and the guard pose, and the grip effect
 local SF = require "StyleFramework/SF_Layers"
+require "StyleFramework/SF_Enhancements"
 require "StyleFramework/SF_Effects"
 local Effects = SF._Effects
 local Relay = require "StyleFramework/SF_Relay"
+local RelayClient = {}
 
 -- Effects and layer assignments go to the server (it checks them, and runs or stores them).
 Effects.setSender(function(character, message)
@@ -19,7 +21,7 @@ end)
 
 local sent = {}    -- local player num -> the last state sent
 local remote = {}  -- online id -> state
-local REAPPLY_EVERY = 30 -- ticks between setting remote states again (players stream in, characters are rebuilt)
+local REAPLY_EVERY = 30 -- ticks between setting remote states again (players stream in, characters are rebuilt)
 local ticks = 0
 
 local function isLocal(character)
@@ -89,6 +91,20 @@ local function onServerCommand(module, command, args)
         showEffect(args)
         return
     end
+    if command == "relayEnhancement" then
+        local character = getPlayerByOnlineID(args.player)
+        if character and not character:isLocalPlayer() then
+            SF.applyEnhancement(character, args.trackId, args.slotIndex, args.enhId)
+        end
+        return
+    end
+    if command == "relayUnequipEnhancement" then
+        local character = getPlayerByOnlineID(args.player)
+        if character and not character:isLocalPlayer() then
+            SF.applyEnhancement(character, args.trackId, args.slotIndex, nil)
+        end
+        return
+    end
     if command ~= "state" then
         return
     end
@@ -100,9 +116,26 @@ local function onServerCommand(module, command, args)
     applyRemote(state.id)
 end
 
+function RelayClient.sendEnhancementChange(character, trackId, slotIndex, enhId)
+    sendClientCommand(character, Relay.MODULE, "relayEnhancement", {
+        trackId = trackId,
+        slotIndex = slotIndex,
+        enhId = enhId,
+        player = character:getOnlineID()
+    })
+end
+
+function RelayClient.sendUnequipEnhancement(character, trackId, slotIndex)
+    sendClientCommand(character, Relay.MODULE, "relayUnequipEnhancement", {
+        trackId = trackId,
+        slotIndex = slotIndex,
+        player = character:getOnlineID()
+    })
+end
+
 local function onTick()
     ticks = ticks + 1
-    if ticks < REAPPLY_EVERY or not isClient() then
+    if ticks < REAPLY_EVERY or not isClient() then
         return
     end
     ticks = 0
@@ -115,3 +148,5 @@ Events.OnPlayerUpdate.Add(onPlayerUpdate)
 Events.OnCreatePlayer.Add(onCreatePlayer)
 Events.OnServerCommand.Add(onServerCommand)
 Events.OnTick.Add(onTick)
+
+return RelayClient
