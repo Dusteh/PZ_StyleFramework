@@ -220,6 +220,9 @@ local function settle(character, state)
     end
     if attacks and attacks.onSwing then
         SF._callStyle(style, "onSwing", attacks.onSwing, character, pending.slot, move, pending.weapon)
+    end
+
+    if pending.weapon then
         pcall(function()
             local tracks = SF.findTracksForItem(pending.weapon)
             if tracks then
