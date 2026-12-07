@@ -190,7 +190,7 @@ local function checkClause(clause, where)
     end
     -- Not next(clause): in the game's Kahlua it returned nil for a table with fields, so a pairs loop counts them.
     local empty = true
-    for _ in pairs(clause) do
+    for _ in pairs(clause) do -- luacheck: ignore 512
         empty = false
         break
     end
