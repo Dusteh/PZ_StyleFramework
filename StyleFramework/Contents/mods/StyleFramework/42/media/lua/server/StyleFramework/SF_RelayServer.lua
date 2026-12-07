@@ -84,7 +84,7 @@ local function onClientCommand(module, command, player, args)
         local slotIndex = args.slotIndex
         local enhId = args.enhId
         if type(trackId) == "string" and type(slotIndex) == "number" and type(enhId) == "string" then
-            local success, err = SF.equipEnhancement(player, trackId, slotIndex, enhId)
+            local success = SF.equipEnhancement(player, trackId, slotIndex, enhId)
             if success then
                 sendServerCommand(Relay.MODULE, "relayEnhancement", {
                     trackId = trackId,
