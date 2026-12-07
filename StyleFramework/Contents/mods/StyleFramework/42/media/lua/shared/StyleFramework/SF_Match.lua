@@ -70,6 +70,32 @@ local function anyOf(list, test)
     return false
 end
 
+local function typesMeet(types, item)
+    return anyOf(types, function(t) return item:getFullType() == t end)
+end
+
+local function tagsMeet(tags, item)
+    return anyOf(tags, function(id)
+        local tag = lookup("tag", id)
+        return tag ~= nil and item:hasTag(tag)
+    end)
+end
+
+-- Only weapons have categories: a non-weapon fails without asking.
+local function categoriesMeet(categories, item)
+    if not isWeapon(item) then
+        return false
+    end
+    return anyOf(categories, function(id)
+        local category = lookup("category", id)
+        return category ~= nil and item:isOfWeaponCategory(category)
+    end)
+end
+
+local function rangedMeets(ranged, item)
+    return (isWeapon(item) and item:isRanged() or false) == ranged
+end
+
 local function itemMeets(spec, item)
     if spec.empty == true then
         return item == nil
@@ -77,27 +103,16 @@ local function itemMeets(spec, item)
     if not item then
         return false
     end
-    if spec.types and not anyOf(spec.types, function(t) return item:getFullType() == t end) then
+    if spec.types and not typesMeet(spec.types, item) then
         return false
     end
-    if spec.tags and not anyOf(spec.tags, function(id)
-        local tag = lookup("tag", id)
-        return tag ~= nil and item:hasTag(tag)
-    end) then
+    if spec.tags and not tagsMeet(spec.tags, item) then
         return false
     end
-    if spec.categories then
-        if not isWeapon(item) then
-            return false
-        end
-        if not anyOf(spec.categories, function(id)
-            local category = lookup("category", id)
-            return category ~= nil and item:isOfWeaponCategory(category)
-        end) then
-            return false
-        end
+    if spec.categories and not categoriesMeet(spec.categories, item) then
+        return false
     end
-    if spec.ranged ~= nil and (isWeapon(item) and item:isRanged() or false) ~= spec.ranged then
+    if spec.ranged ~= nil and not rangedMeets(spec.ranged, item) then
         return false
     end
     if spec.test and not spec.test(item) then
@@ -146,42 +161,83 @@ local function clauseHolds(clause, loadout)
 end
 
 -- Validation: returns nil, or a message naming what's wrong.
+local function checkList(value, where, field)
+    if type(value) ~= "table" or #value == 0 then
+        return where .. "." .. field .. " must be a non-empty list"
+    end
+    for _, entry in ipairs(value) do
+        if type(entry) ~= "string" then
+            return where .. "." .. field .. " must list strings"
+        end
+    end
+    return nil
+end
+
+local function checkSpecField(field, value, where, allowLocation)
+    local kind = SPEC_FIELDS[field]
+    if field == "location" and allowLocation then
+        kind = "string"
+    end
+    if not kind then
+        return where .. " has an unknown field '" .. tostring(field) .. "'"
+    end
+    if kind == "list" then
+        return checkList(value, where, field)
+    elseif type(value) ~= kind then
+        return where .. "." .. field .. " must be a " .. kind
+    end
+    return nil
+end
+
+-- empty = true stands alone (beside a location), and a worn one needs that location.
+local function checkEmptySpec(spec, where, allowLocation)
+    for field in pairs(spec) do
+        if field ~= "empty" and field ~= "location" then
+            return where .. ": empty = true can't be combined with " .. field
+        end
+    end
+    if allowLocation and not spec.location then
+        return where .. ": empty = true needs a location"
+    end
+    return nil
+end
+
 local function checkSpec(spec, where, allowLocation)
     if type(spec) ~= "table" then
         return where .. " must be a table"
     end
     for field, value in pairs(spec) do
-        local kind = SPEC_FIELDS[field]
-        if field == "location" and allowLocation then
-            kind = "string"
-        end
-        if not kind then
-            return where .. " has an unknown field '" .. tostring(field) .. "'"
-        end
-        if kind == "list" then
-            if type(value) ~= "table" or #value == 0 then
-                return where .. "." .. field .. " must be a non-empty list"
-            end
-            for _, entry in ipairs(value) do
-                if type(entry) ~= "string" then
-                    return where .. "." .. field .. " must list strings"
-                end
-            end
-        elseif type(value) ~= kind then
-            return where .. "." .. field .. " must be a " .. kind
+        local problem = checkSpecField(field, value, where, allowLocation)
+        if problem then
+            return problem
         end
     end
     if spec.empty == true then
-        for field in pairs(spec) do
-            if field ~= "empty" and field ~= "location" then
-                return where .. ": empty = true can't be combined with " .. field
-            end
-        end
-        if allowLocation and not spec.location then
-            return where .. ": empty = true needs a location"
-        end
+        return checkEmptySpec(spec, where, allowLocation)
     end
     return nil
+end
+
+local function checkWorn(value, where)
+    local problem
+    local specs = type(value) == "table" and value[1] and value or { value }
+    for i, spec in ipairs(specs) do
+        problem = problem or checkSpec(spec, where .. ".worn" .. (value[1] and "[" .. i .. "]" or ""), true)
+    end
+    return problem
+end
+
+local function checkClauseField(field, value, where)
+    local kind = CLAUSE_FIELDS[field]
+    if not kind then
+        return where .. " has an unknown field '" .. tostring(field) .. "'"
+    end
+    if kind == "boolean" then
+        return type(value) ~= "boolean" and (where .. "." .. field .. " must be a boolean") or nil
+    elseif kind == "spec" then
+        return checkSpec(value, where .. "." .. field, false)
+    end
+    return checkWorn(value, where)
 end
 
 local function checkClause(clause, where)
@@ -198,21 +254,7 @@ local function checkClause(clause, where)
         return where .. " is empty; it would match everything"
     end
     for field, value in pairs(clause) do
-        local kind = CLAUSE_FIELDS[field]
-        if not kind then
-            return where .. " has an unknown field '" .. tostring(field) .. "'"
-        end
-        local problem
-        if kind == "boolean" then
-            problem = type(value) ~= "boolean" and (where .. "." .. field .. " must be a boolean") or nil
-        elseif kind == "spec" then
-            problem = checkSpec(value, where .. "." .. field, false)
-        else
-            local specs = type(value) == "table" and value[1] and value or { value }
-            for i, spec in ipairs(specs) do
-                problem = problem or checkSpec(spec, where .. ".worn" .. (value[1] and "[" .. i .. "]" or ""), true)
-            end
-        end
+        local problem = checkClauseField(field, value, where)
         if problem then
             return problem
         end
