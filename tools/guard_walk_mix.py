@@ -26,9 +26,9 @@ args = sys.argv[sys.argv.index("--") + 1:]
 blend, guard_path, action_name, modtools, walk_path = args
 sys.path.insert(0, modtools + "/blender")
 sys.path.insert(0, modtools + "/common")
-from pzanim import xfile  # noqa: E402
-from pzanim.rotations import matrix_quat, quat_matrix  # noqa: E402
-from pzblend import rig as pzrig  # noqa: E402
+from pzanim import xfile
+from pzanim.rotations import matrix_quat, quat_matrix
+from pzblend import rig as pzrig
 
 SPINE_BLEND = 0.5
 PROPS = {"Bip01_Prop1", "Bip01_Prop2"}
