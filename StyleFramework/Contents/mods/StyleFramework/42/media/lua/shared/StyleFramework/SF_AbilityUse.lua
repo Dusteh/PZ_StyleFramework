@@ -235,8 +235,10 @@ function onAbilities.use(character, id, viaGuard, viaSneak)
         return true
     end
     local key, arg = notReady(character, ability, id)
-    if key then
+    if arg then
         return false, key, arg
+    elseif key then
+        return false, key -- exactly 2 values, as before (the vehicle refusal has no argument)
     end
     local heavy = SF.isHeavyMode(character) == true
     local cost = SF.abilityCost(character, ability, heavy)

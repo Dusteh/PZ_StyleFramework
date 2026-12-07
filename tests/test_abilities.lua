@@ -123,6 +123,34 @@ local function useRefusals(p)
     p.vehicle = nil
 end
 
+-- How many values Abilities.use (and the public calls that tail-call it) return: exactly the old shapes.
+local function count(...) return select("#", ...) end
+
+local function useArity(seen, p, pool)
+    local use = SF._Abilities.use
+    require "StyleFramework/SF_Block"
+    SF.registerAbility({ id = "tab_guard", class = "block", known = function(c) return c.tabOwn == true end,
+        range = 3, aim = function() return nil end })
+    check(count(use(nil, "tab_zap")) == 2 and count(use(p, "tab_nothing")) == 2
+        and count(use(p, "tab_guard")) == 2 and count(use(p, "tab_sneak")) == 2,
+        "abilities.arity: cannot, unknown, guard-only and sneak refusals return 2 values")
+    p.vehicle = {}
+    check(count(use(p, "tab_zap")) == 2, "abilities.arity: the vehicle refusal returns 2 values")
+    check(count(SF.useSneakAbility(p, "tab_sneak")) == 2, "abilities.arity: useSneakAbility in a vehicle: 2 values")
+    check(count(SF.useGuardAbility(p, "tab_guard")) == 2, "abilities.arity: useGuardAbility in a vehicle: 2 values")
+    p.vehicle = nil
+    pool[63] = 1
+    check(count(use(p, "tab_zap")) == 3, "abilities.arity: not enough returns 3 values")
+    pool[63] = 5
+    seen.aim, seen.refuseKey = "refuse", "UI_TAB_NoRoom"
+    check(count(use(p, "tab_zap")) == 2, "abilities.arity: aim refusing returns 2 values")
+    seen.aim, seen.refuseKey = "ok", nil
+    seen.sendOk = false
+    check(count(use(p, "tab_zap")) == 2, "abilities.arity: not sent returns 2 values")
+    seen.sendOk = nil
+    check(count(use(p, "tab_ride")) == 1, "abilities.arity: used returns 1 value")
+end
+
 local function useAimAndSend(seen, p, pool)
     p.stats.ENDURANCE = 0.2
     local ok, why, arg = SF.useAbility(p, "tab_zap")
@@ -172,6 +200,7 @@ local function useSuccess(seen, p, pool)
     ok, why, left = SF.useAbility(p, "tab_zap")
     check(not ok and why == "UI_SF_Ability_Recharging" and left == "1.5",
         "abilities.use: recharging says how long (" .. tostring(left) .. ")")
+    check(count(SF._Abilities.use(p, "tab_zap")) == 3, "abilities.arity: recharging returns 3 values")
     check(SF.abilityCooldownLeft(Player(64), "tab_zap") == 0, "abilities.use: another local player's own cooldown")
     advanceClock(1500)
     check(SF.abilityCooldownLeft(p, "tab_zap") == 0, "abilities.use: ready again after its cooldown")
@@ -227,6 +256,7 @@ return function(T)
         costAndCooldown()
         local seen, p = useSetup(pool)
         useRefusals(p)
+        useArity(seen, p, pool)
         useAimAndSend(seen, p, pool)
         useSuccess(seen, p, pool)
         slotsAndSneak(seen, p)
