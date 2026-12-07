@@ -1,0 +1,16 @@
+REGRESSION START
+PASS run: 58 checks, 0 failed
+PASS powers: 12 checks, 0 failed
+PASS minds: 8 checks, 0 failed
+PASS channel: 9 checks, 0 failed
+PASS bodies: 7 checks, 0 failed
+PASS guard: 10 checks, 0 failed
+PASS spawns: 6 checks, 0 failed
+PASS enhancements: 6 checks, 0 failed
+PASS ui stylesPage (main view)
+PASS ui chainEditor (opened)
+PASS ui shrinePanel (opened)
+SKIP ui factionPicker: no sandbox options
+PASS ui abilityPicker (opened)
+REGRESSION: 120 checks, 0 failed
+REGRESSION DONE
