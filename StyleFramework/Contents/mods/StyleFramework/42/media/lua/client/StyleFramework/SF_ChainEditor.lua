@@ -165,103 +165,127 @@ function SFChainEditor:entries(player)
     return list
 end
 
-function SFChainEditor:createChildren()
-    ISPanelJoypad.createChildren(self)
-    local player = self:player()
-    self.moves = self:entries(player)
-    self.byId = {}
-    for _, entry in ipairs(self.moves) do
-        self.byId[entry.id] = entry
+-- The moves (or poses) offered, by id too, and the chain the swings start from.
+local function loadEntries(editor, player)
+    editor.moves = editor:entries(player)
+    editor.byId = {}
+    for _, entry in ipairs(editor.moves) do
+        editor.byId[entry.id] = entry
     end
-    if self.pose then
-        local pose = player and SF["get" .. self.pose .. "Pose"](player, self.itemKey)
-        self.chain = { pose and pose.id or nil }
-    elseif self.technique then
-        self.chain = player and SF.getTechniqueChain(player, self.technique) or {}
+    if editor.pose then
+        local pose = player and SF["get" .. editor.pose .. "Pose"](player, editor.itemKey)
+        editor.chain = { pose and pose.id or nil }
+    elseif editor.technique then
+        editor.chain = player and SF.getTechniqueChain(player, editor.technique) or {}
     else
-        self.chain = player and startingChain(player) or {}
+        editor.chain = player and startingChain(player) or {}
     end
+end
 
-    local y = PAD + FONT_HGT_SMALL * 2 + PAD
+-- The swing buttons, from y down; returns the y below them.
+local function createSlotButtons(editor, y)
     local top = y
-    self.slotButtons = {}
-    for i = 1, self.slotCount do
-        local b = ISButton:new(PAD, y, LIST_W, BUTTON_HGT, "", self, SFChainEditor.onSlot)
+    editor.slotButtons = {}
+    for i = 1, editor.slotCount do
+        local b = ISButton:new(PAD, y, LIST_W, BUTTON_HGT, "", editor, SFChainEditor.onSlot)
         b:initialise()
         b:instantiate()
         b.internal = i
-        self:addChild(b)
-        self.slotButtons[i] = b
+        editor:addChild(b)
+        editor.slotButtons[i] = b
         y = y + BUTTON_HGT
     end
-    self.slotsTop, self.slotsBottom = top, y
-    y = y + PAD
-    if not self.pose then
-        local w = math.floor((LIST_W - PAD * 2) / 3)
-        local function small(x, title, tooltip, onclick)
-            local b = ISButton:new(x, y, w, BUTTON_HGT, title, self, onclick)
-            b:initialise()
-            b:instantiate()
-            b:setTooltip(tooltip)
-            self:addChild(b)
-            return b
-        end
-        self.addButton = small(PAD, getText("UI_SF_ChainAdd"), getText("UI_SF_ChainAdd_tooltip"),
-            SFChainEditor.onAddSwing)
-        self.removeButton = small(PAD * 2 + w, getText("UI_SF_ChainRemove"), getText("UI_SF_ChainRemove_tooltip"),
-            SFChainEditor.onRemoveSwing)
-        self.countX, self.countY = PAD * 3 + w * 2, y + (BUTTON_HGT - FONT_HGT_SMALL) / 2
-        y = y + BUTTON_HGT + PAD
-    end
+    editor.slotsTop, editor.slotsBottom = top, y
+    return y
+end
 
-    self.list = ISScrollingListBox:new(PAD, y, LIST_W, ROW_HGT * LIST_ROWS)
-    self.list:initialise()
-    self.list:instantiate()
-    self.list.itemheight = ROW_HGT
-    self.list.font = UIFont.Small
-    self.list.drawBorder = true
-    self.list.doDrawItem = SFChainEditor.drawRow
-    self.list.editor = self
-    self.list:setOnMouseDownFunction(self, SFChainEditor.onPick)
-    self:addChild(self.list)
+local THIRD_W = math.floor((LIST_W - PAD * 2) / 3) -- a button a third of the list wide, with a PAD between
+
+-- A button with a tooltip, at box { x, y, width }.
+local function toolButton(editor, box, title, tooltip, onclick)
+    local b = ISButton:new(box[1], box[2], box[3], BUTTON_HGT, title, editor, onclick)
+    b:initialise()
+    b:instantiate()
+    b:setTooltip(tooltip)
+    editor:addChild(b)
+    return b
+end
+
+-- Add swing and Remove swing at y, and where the count goes beside them; returns the y below them.
+local function createSwingRow(editor, y)
+    local w = THIRD_W
+    editor.addButton = toolButton(editor, { PAD, y, w }, getText("UI_SF_ChainAdd"), getText("UI_SF_ChainAdd_tooltip"),
+        SFChainEditor.onAddSwing)
+    editor.removeButton = toolButton(editor, { PAD * 2 + w, y, w }, getText("UI_SF_ChainRemove"),
+        getText("UI_SF_ChainRemove_tooltip"), SFChainEditor.onRemoveSwing)
+    editor.countX, editor.countY = PAD * 3 + w * 2, y + (BUTTON_HGT - FONT_HGT_SMALL) / 2
+    return y + BUTTON_HGT + PAD
+end
+
+-- The list of moves at y, under a heading for each group.
+local function createList(editor, y)
+    local list = ISScrollingListBox:new(PAD, y, LIST_W, ROW_HGT * LIST_ROWS)
+    editor.list = list
+    list:initialise()
+    list:instantiate()
+    list.itemheight = ROW_HGT
+    list.font = UIFont.Small
+    list.drawBorder = true
+    list.doDrawItem = SFChainEditor.drawRow
+    list.editor = editor
+    list:setOnMouseDownFunction(editor, SFChainEditor.onPick)
+    editor:addChild(list)
     local group
-    for _, entry in ipairs(self.moves) do
+    for _, entry in ipairs(editor.moves) do
         local heading = tr(entry.group)
         if heading ~= group then
             group = heading
-            self.list:addItem(heading ~= "" and heading or getText("UI_SF_MoveGroup_Other"), { heading = true })
+            list:addItem(heading ~= "" and heading or getText("UI_SF_MoveGroup_Other"), { heading = true })
         end
-        self.list:addItem(tr(entry.name), { move = entry })
+        list:addItem(tr(entry.name), { move = entry })
     end
-    y = y + ROW_HGT * LIST_ROWS + PAD
+end
 
-    -- The preview, beside the swings and the list, as tall as both.
-    self.preview = SFMovePreview:new(PAD * 2 + LIST_W, top, PREVIEW_W, y - PAD - top)
-    self.preview:initialise()
-    self:addChild(self.preview)
-    self.preview:setup(player)
-    self.previewY = y
-    self:showMove(self.chain[1])
+-- The preview, beside the swings and the list (top to y, less a PAD), as tall as both; its caption at y.
+local function createPreview(editor, player, top, y)
+    editor.preview = SFMovePreview:new(PAD * 2 + LIST_W, top, PREVIEW_W, y - PAD - top)
+    editor.preview:initialise()
+    editor:addChild(editor.preview)
+    editor.preview:setup(player)
+    editor.previewY = y
+    editor:showMove(editor.chain[1])
+end
 
-    local buttonW = math.floor((LIST_W - PAD * 2) / 3)
-    local function button(i, title, tooltip, onclick)
-        local b = ISButton:new(PAD + (buttonW + PAD) * (i - 1), y, buttonW, BUTTON_HGT, title, self, onclick)
-        b:initialise()
-        b:instantiate()
-        b:setTooltip(tooltip)
-        self:addChild(b)
-        return b
+-- Save, Default and Cancel at y (their tooltips the pose's in a pose mode), and the saved chains row below.
+local function createBottomRow(editor, y)
+    local function at(i)
+        return { PAD + (THIRD_W + PAD) * (i - 1), y, THIRD_W }
     end
-    local pose = self.pose
-    self.saveButton = button(1, getText("UI_SF_ChainSave"),
+    local pose = editor.pose
+    editor.saveButton = toolButton(editor, at(1), getText("UI_SF_ChainSave"),
         getText(pose and ("UI_SF_" .. pose .. "Save_tooltip") or "UI_SF_ChainSave_tooltip"), SFChainEditor.onSave)
-    self.ownButton = button(2, getText("UI_SF_ChainOwn"),
+    editor.ownButton = toolButton(editor, at(2), getText("UI_SF_ChainOwn"),
         getText(pose and ("UI_SF_" .. pose .. "Default_tooltip") or "UI_SF_ChainOwn_tooltip"), SFChainEditor.onOwn)
-    self.cancelButton = button(3, getText("UI_SF_ChainCancel"), getText("UI_SF_ChainCancel_tooltip"),
+    editor.cancelButton = toolButton(editor, at(3), getText("UI_SF_ChainCancel"), getText("UI_SF_ChainCancel_tooltip"),
         SFChainEditor.onCancel)
     if not pose then
-        self:createSavedRow(y + BUTTON_HGT + PAD)
+        editor:createSavedRow(y + BUTTON_HGT + PAD)
     end
+end
+
+function SFChainEditor:createChildren()
+    ISPanelJoypad.createChildren(self)
+    local player = self:player()
+    loadEntries(self, player)
+    local top = PAD + FONT_HGT_SMALL * 2 + PAD
+    local y = createSlotButtons(self, top) + PAD
+    if not self.pose then
+        y = createSwingRow(self, y)
+    end
+    createList(self, y)
+    y = y + ROW_HGT * LIST_ROWS + PAD
+    createPreview(self, player, top, y)
+    createBottomRow(self, y)
     self:updateSlots()
 end
 
@@ -404,6 +428,22 @@ end
 
 -- Picking a saved chain or built-in preset uses it at once, and puts it in the swings. One with a move that isn't
 -- loaded can't be used: the pick goes back to the chain in use.
+-- The picked chain (preset or saved) put in use, the technique's or the player's: returns it, and whether it took.
+local function usePicked(editor, player, name, isPreset)
+    local picked = isPreset and (SF.getPresetChain and SF.getPresetChain(name)) or SF.getSavedChain(player, name)
+    local ok
+    if isPreset then
+        if picked then
+            ok = editor.technique and SF.setTechniqueChain(player, editor.technique, picked)
+                or (not editor.technique and pcall(SF.setChain, player, picked))
+        end
+    else
+        ok = editor.technique and (picked and SF.setTechniqueChain(player, editor.technique, picked))
+            or (not editor.technique and SF.useSavedChain(player, name))
+    end
+    return picked, ok
+end
+
 function SFChainEditor:onSavedPicked()
     local player = self:player()
     local name = self:savedName()
@@ -412,17 +452,7 @@ function SFChainEditor:onSavedPicked()
         return
     end
     local isPreset = self:isPresetSelected()
-    local picked = isPreset and (SF.getPresetChain and SF.getPresetChain(name)) or SF.getSavedChain(player, name)
-    local ok
-    if isPreset then
-        if picked then
-            ok = self.technique and SF.setTechniqueChain(player, self.technique, picked)
-                or (not self.technique and pcall(SF.setChain, player, picked))
-        end
-    else
-        ok = self.technique and (picked and SF.setTechniqueChain(player, self.technique, picked))
-            or (not self.technique and SF.useSavedChain(player, name))
-    end
+    local picked, ok = usePicked(self, player, name, isPreset)
     if not ok or not picked then
         sayBad(player, getText("UI_SF_SavedCantUse", name))
         self:refreshSaved(self:currentSavedName(player))
@@ -729,12 +759,27 @@ function SFChainEditor.drawRow(list, y, item, alt)
     return y + item.height
 end
 
+-- The title: the pose's (for the item), the technique's (for the ability), else the chain's.
+local function editorTitle(editor)
+    return editor.pose and getText("UI_SF_" .. editor.pose .. "Title", editor.itemName or tostring(editor.itemKey))
+        or editor.technique and getText("UI_SF_TechniqueTitle",
+            tr((SF.getAbility(editor.technique) or {}).name or editor.technique))
+        or getText("UI_SF_ChainTitle")
+end
+
+-- The preview's caption: the move's name, saying so when it has no clip to preview.
+local function previewCaption(editor)
+    local entry = editor.previewMove and editor.byId[editor.previewMove]
+    local caption = entry and tr(entry.name) or tostring(editor.previewMove or "")
+    if entry and not entry.clip then
+        caption = getText("UI_SF_ChainNoPreview", caption)
+    end
+    return caption
+end
+
 function SFChainEditor:render()
     ISPanelJoypad.render(self)
-    local title = self.pose and getText("UI_SF_" .. self.pose .. "Title", self.itemName or tostring(self.itemKey))
-        or self.technique and getText("UI_SF_TechniqueTitle",
-            tr((SF.getAbility(self.technique) or {}).name or self.technique))
-        or getText("UI_SF_ChainTitle")
+    local title = editorTitle(self)
     self:drawText(title, PAD, PAD, COLOR.title.r, COLOR.title.g, COLOR.title.b, 1, UIFont.Small)
     self:drawText(getText(self.pose and ("UI_SF_" .. self.pose .. "Help") or "UI_SF_ChainHelp"), PAD,
         PAD + FONT_HGT_SMALL, COLOR.dim.r, COLOR.dim.g, COLOR.dim.b, 1, UIFont.Small)
@@ -744,13 +789,8 @@ function SFChainEditor:render()
     end
     local p = self.preview
     if p then
-        local entry = self.previewMove and self.byId[self.previewMove]
-        local caption = entry and tr(entry.name) or tostring(self.previewMove or "")
-        if entry and not entry.clip then
-            caption = getText("UI_SF_ChainNoPreview", caption)
-        end
-        self:drawTextCentre(caption, p.x + p.width / 2, self.previewY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1,
-            UIFont.Small)
+        self:drawTextCentre(previewCaption(self), p.x + p.width / 2, self.previewY,
+            COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
     end
 end
 
@@ -801,31 +841,40 @@ function SFChainEditor:onJoypadDirDown(joypadData)
     stepEditorList(self, 1)
 end
 
+-- Y: the list's selected row goes in the selected swing.
+local function pickSelected(editor)
+    local idx = editor.list and editor.list.selected
+    local entry = idx and editor.list.items and editor.list.items[idx]
+    if entry and entry.item then
+        editor:onPick(entry.item)
+    end
+end
+
+-- LB and RB step the selected swing back and on (around the chain): -1, 1, or nil for another button.
+local function bumperStep(button)
+    if button == Joypad.LBumper then
+        return -1
+    elseif button == Joypad.RBumper then
+        return 1
+    end
+    return nil
+end
+
 function SFChainEditor:onJoypadDown(button, joypadData)
     if Joypad and button == Joypad.BButton then
         self:onCancel()
         return
     end
     if Joypad and button == Joypad.YButton then
-        local idx = self.list and self.list.selected
-        local entry = idx and self.list.items and self.list.items[idx]
-        if entry and entry.item then
-            self:onPick(entry.item)
-        end
+        pickSelected(self)
         return
     end
-    if Joypad and not self.pose and #self.chain > 1 then
-        if button == Joypad.LBumper then
-            self.slot = ((self.slot - 2) % #self.chain) + 1
-            self:updateSlots()
-            self:showMove(self.chain[self.slot])
-            return
-        elseif button == Joypad.RBumper then
-            self.slot = (self.slot % #self.chain) + 1
-            self:updateSlots()
-            self:showMove(self.chain[self.slot])
-            return
-        end
+    local step = Joypad and not self.pose and #self.chain > 1 and bumperStep(button)
+    if step then
+        self.slot = ((self.slot - 1 + step) % #self.chain) + 1
+        self:updateSlots()
+        self:showMove(self.chain[self.slot])
+        return
     end
     if ISPanelJoypad.onJoypadDown then ISPanelJoypad.onJoypadDown(self, button, joypadData) end
 end
