@@ -17,7 +17,9 @@ Events = setmetatable({ OnTick = { Add = function(fn) ticks[#ticks + 1] = fn end
 local SF = setmetatable({}, { __index = function() return function() return nil end end })
 local npcNear = false
 local banditNear = false
-local function body(kind) return { kind = kind, DistTo = function() return 3 end, isDead = function() return false end } end
+local function body(kind)
+    return { kind = kind, DistTo = function() return 3 end, isDead = function() return false end }
+end
 SF.forEachNpc = function(fn)
     if npcNear then fn(body("alife")) end
     if banditNear then fn(body("bandits")) end
