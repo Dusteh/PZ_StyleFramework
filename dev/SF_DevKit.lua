@@ -33,7 +33,8 @@
 --                                "awakened_ward"...); no id clears the pick (the guard then takes the best fit)
 --   SFDevKit.testAll()           every powers mod's in-game tests, one after another (Awakened's AWKTest, Photon
 --                                Sword's PSTest, not its A-Life duels): before each, one NPC of every loaded NPC mod
---                                spawned if none is within 7 tiles, so the NPC tests run; then each mod's hand-testing setup (spells and powers learned, tainted
+--                                spawned if none is within 7 tiles, so the NPC tests run; then each mod's
+--                                hand-testing setup (spells and powers learned, tainted
 --                                water, a sick and overheated body, lost health). A summary at the end.
 --                                Mods join with SFDevRuns[name] = { order, start(), busy(), counts(), after() }.
 local SF = require "StyleFramework/SF_Attacks"
@@ -340,7 +341,8 @@ function SFDevKit.spark(slot)
     local p = player()
     if SF.setAbilitySlot(p, slot or 1, "sf_dev_spark") then
         local key = SF.abilitySlotKeyName and SF.abilitySlotKeyName(slot or 1) or ""
-        say("Dev: Spark in slot " .. (slot or 1) .. (key ~= "" and (" [" .. key .. "]") or "") .. ", charge " .. SFDevKit.charge)
+        say("Dev: Spark in slot " .. (slot or 1) .. (key ~= "" and (" [" .. key .. "]") or "") .. ", charge " ..
+            SFDevKit.charge)
     end
 end
 
@@ -459,9 +461,9 @@ function SFDevKit.spawnNpc()
     local ok, ids = pcall(S.hostileProfileIds, 1, getTimestampMs(), nil, true, nil, 1)
     local profile = ok and type(ids) == "table" and ids[1] or nil
     if not profile then return nil, "no A-Life profile to spawn" end
-    local r = S.rawSpawn(p, { profileIds = { profile }, count = 1, x = math.floor(p:getX() + 3), y = math.floor(p:getY()),
-        z = math.floor(p:getZ()), mode = "idle", radius = 1, playerStance = "friendly", explicit = true,
-        requestId = "sfdevkit-" .. getTimestampMs() }, true)
+    local r = S.rawSpawn(p, { profileIds = { profile }, count = 1, x = math.floor(p:getX() + 3),
+        y = math.floor(p:getY()), z = math.floor(p:getZ()), mode = "idle", radius = 1,
+        playerStance = "friendly", explicit = true, requestId = "sfdevkit-" .. getTimestampMs() }, true)
     if type(r) ~= "table" or not r.ok then
         return nil, "A-Life refused: " .. tostring(type(r) == "table" and r.reason or r)
     end
@@ -503,7 +505,9 @@ spawners.bandits = function()
 end
 spawners.knoxbound = function()
     local director = Knoxbound and Knoxbound.Director
-    if type(director) ~= "table" or type(director.spawn) ~= "function" then return nil, "Knoxbound Survivors isn't loaded" end
+    if type(director) ~= "table" or type(director.spawn) ~= "function" then
+        return nil, "Knoxbound Survivors isn't loaded"
+    end
     local _, x, y, z = spotEast(3)
     local square = getCell():getGridSquare(x, y - 1, z)
     if not square then return nil, "no square to spawn on" end
@@ -513,7 +517,9 @@ spawners.knoxbound = function()
 end
 spawners.echoes = function()
     local api = EchoesOfHumanity and EchoesOfHumanity.NPC
-    if type(api) ~= "table" or type(api.spawnDefinition) ~= "function" then return nil, "Echoes of Humanity isn't loaded" end
+    if type(api) ~= "table" or type(api.spawnDefinition) ~= "function" then
+        return nil, "Echoes of Humanity isn't loaded"
+    end
     if not eohDefined then
         local r = api.registerDefinition({ id = EOH_DEF, displayName = "Test Civilian", role = "CIVILIAN" })
         local reason = type(r) ~= "boolean" and r and r.reason or nil
@@ -522,7 +528,7 @@ spawners.echoes = function()
         end
         eohDefined = true
     end
-    local p, x, y, z = spotEast(4)
+    local _, x, y, z = spotEast(4)
     local r = api.spawnDefinition({ definitionId = EOH_DEF, x = x, y = y, z = z, displayName = "Test Civilian" })
     if not (r and r.accepted) then return nil, "Echoes of Humanity refused: " .. tostring(r and r.reason) end
     return true
@@ -588,8 +594,8 @@ local function showSummary(lines, failed)
             .. "\n\nLog: " .. logPath
         pcall(function()
             local w, h = 520, 110 + 20 * #lines
-            local modal = ISModalDialog:new(getCore():getScreenWidth() / 2 - w / 2, getCore():getScreenHeight() / 2 - h / 2,
-                w, h, text, false, nil, nil, nil)
+            local modal = ISModalDialog:new(getCore():getScreenWidth() / 2 - w / 2,
+                getCore():getScreenHeight() / 2 - h / 2, w, h, text, false, nil, nil, nil)
             modal:initialise()
             modal:addToUIManager()
         end)
@@ -736,16 +742,17 @@ local function describe(c)
     return tostring(kind or "character")
 end
 
-function SFDevKit.deathReport(player)
+function SFDevKit.deathReport(victim)
     local lines, now = {}, getTimestampMs()
     local function add(s) lines[#lines + 1] = s say("death: " .. s) end
     local okDate, stamp = pcall(os.date, "%Y-%m-%d %H:%M:%S")
-    add("---- " .. (okDate and stamp or "") .. " " .. tostring(player:getUsername()))
+    add("---- " .. (okDate and stamp or "") .. " " .. tostring(victim:getUsername()))
     add("last damage (newest last):")
     for _, d in ipairs(damages) do
-        add(string.format("  %.1f s before: %s %.2f (health then %.1f)", (now - d.ms) / 1000, d.type, d.amount, d.health))
+        add(string.format("  %.1f s before: %s %.2f (health then %.1f)", (now - d.ms) / 1000, d.type, d.amount,
+            d.health))
     end
-    local body = player:getBodyDamage()
+    local body = victim:getBodyDamage()
     add(string.format("health %.1f, infected %s", body:getOverallBodyHealth(), tostring(body:IsInfected())))
     local parts = body:getBodyParts()
     for i = 0, parts:size() - 1 do
@@ -755,25 +762,25 @@ function SFDevKit.deathReport(player)
                 tostring(part:bleeding()), part:getBurnTime()))
         end
     end
-    local stats = player:getStats()
+    local stats = victim:getStats()
     for _, name in ipairs({ "FOOD_SICKNESS", "SICKNESS", "POISON", "TEMPERATURE", "ENDURANCE", "PANIC" }) do
         local stat = CharacterStat[name]
         if stat then add(string.format("  %s %.2f", name, stats:get(stat))) end
     end
-    add("on fire: " .. tostring(player:isOnFire()))
-    local by = player:getAttackedBy()
-    add("attacked by: " .. (by and (describe(by) .. string.format(" %.1f tiles", by:DistTo(player))) or "-"))
+    add("on fire: " .. tostring(victim:isOnFire()))
+    local by = victim:getAttackedBy()
+    add("attacked by: " .. (by and (describe(by) .. string.format(" %.1f tiles", by:DistTo(victim))) or "-"))
     add("within 15 tiles:")
-    local cell, px, py, pz = getCell(), player:getX(), player:getY(), math.floor(player:getZ())
+    local cell, px, py, pz = getCell(), victim:getX(), victim:getY(), math.floor(victim:getZ())
     for sx = math.floor(px) - 15, math.floor(px) + 15 do
         for sy = math.floor(py) - 15, math.floor(py) + 15 do
             local square = cell:getGridSquare(sx, sy, pz)
             local list = square and square:getMovingObjects()
             for i = 0, (list and list:size() or 0) - 1 do
                 local o = list:get(i)
-                if o ~= player and instanceof(o, "IsoGameCharacter") and not o:isDead() then
+                if o ~= victim and instanceof(o, "IsoGameCharacter") and not o:isDead() then
                     local held = o:getPrimaryHandItem()
-                    add(string.format("  %s %.1f tiles, holding %s", describe(o), o:DistTo(player),
+                    add(string.format("  %s %.1f tiles, holding %s", describe(o), o:DistTo(victim),
                         held and held:getFullType() or "-"))
                 end
             end
@@ -788,6 +795,6 @@ function SFDevKit.deathReport(player)
 end
 
 if Events.OnPlayerGetDamage then Events.OnPlayerGetDamage.Add(noteDamage) end
-Events.OnPlayerDeath.Add(function(player)
-    if player and player:isLocalPlayer() then pcall(SFDevKit.deathReport, player) end
+Events.OnPlayerDeath.Add(function(deadPlayer)
+    if deadPlayer and deadPlayer:isLocalPlayer() then pcall(SFDevKit.deathReport, deadPlayer) end
 end)
