@@ -130,21 +130,32 @@ end
 
 -- Registration ---------------------------------------------------------------------------------------------------
 
-function SF.registerFastTravel(id, def)
+-- v unless it is nil or false (as `v ~= nil and v or default`), else default.
+local function orDefault(v, default)
+    return v ~= nil and v or default
+end
+
+-- Raises registerFastTravel's errors at registerFastTravel's caller (level 3: this, registerFastTravel, caller).
+local function checkRegistration(id, def)
     if type(id) ~= "string" or not id:find("^[%w_%.:%-]+$") or #id > 64 then
-        error("StyleFramework.registerFastTravel: id must be letters, digits, _ . : - (at most 64)", 2)
+        error("StyleFramework.registerFastTravel: id must be letters, digits, _ . : - (at most 64)", 3)
     end
     if type(def) ~= "table" then
-        error("StyleFramework.registerFastTravel(" .. id .. "): expected definition table", 2)
+        error("StyleFramework.registerFastTravel(" .. id .. "): expected definition table", 3)
     end
+end
+
+function SF.registerFastTravel(id, def)
+    checkRegistration(id, def)
     providers[id] = {
         id = id,
         name = def.name or id,
         colour = def.colour or { 0.55, 0.75, 1.0 },
-        maxAnchors = def.maxAnchors ~= nil and def.maxAnchors or FT.DEFAULT_MAX_ANCHORS,
-        castSeconds = def.castSeconds ~= nil and def.castSeconds or FT.DEFAULT_CAST_SECONDS,
-        drainEndurance = def.drainEndurance ~= nil and def.drainEndurance or true,
-        fatigue = def.fatigue ~= nil and def.fatigue or FT.DEFAULT_FATIGUE,
+        maxAnchors = orDefault(def.maxAnchors, FT.DEFAULT_MAX_ANCHORS),
+        castSeconds = orDefault(def.castSeconds, FT.DEFAULT_CAST_SECONDS),
+        -- Always true (false falls back to true too): kept as it is, tracked as bug gm-dvk.
+        drainEndurance = orDefault(def.drainEndurance, true),
+        fatigue = orDefault(def.fatigue, FT.DEFAULT_FATIGUE),
         cooldown = def.cooldown or 0,
         still = def.still ~= false,
         allowInVehicle = def.allowInVehicle == true,
@@ -202,44 +213,70 @@ function SF.getTravelAnchor(character, id, anchorId)
     return nil
 end
 
-function SF.saveTravelAnchor(character, id, name, point, opts)
-    local def = providers[id]
-    if not def then return nil, "unknown_provider" end
-    if not isAlive(character) then return nil, "dead" end
-    if not def.allowInVehicle and isInVehicle(character) then return nil, "in_vehicle" end
+-- Why character can't save an anchor for def (checked in this order), or nil.
+local function saveRefusal(character, def)
+    if not def then return "unknown_provider" end
+    if not isAlive(character) then return "dead" end
+    if not def.allowInVehicle and isInVehicle(character) then return "in_vehicle" end
+    return nil
+end
 
-    local store = anchorStore(character, id, true)
-    local exempt = type(opts) == "table" and opts.exemptFromLimit == true or false
-    local tag = type(opts) == "table" and type(opts.tag) == "string" and opts.tag or nil
-    if not exempt then
-        local maxN = SF.getMaxTravelAnchors(character, id)
-        local counted = 0
-        for _, a in ipairs(store.list) do
-            if not a.exemptFromLimit then counted = counted + 1 end
-        end
-        if counted >= maxN then
-            return nil, "limit_reached"
-        end
+-- saveTravelAnchor's opts: exempt (only when exemptFromLimit is true) and tag (only a string).
+local function anchorOptions(opts)
+    if type(opts) ~= "table" then return false, nil end
+    return opts.exemptFromLimit == true, type(opts.tag) == "string" and opts.tag or nil
+end
+
+-- Whether list's counted (not exempt) anchors already reach character's limit for provider id.
+local function limitReached(character, id, list)
+    local maxN = SF.getMaxTravelAnchors(character, id)
+    local counted = 0
+    for _, a in ipairs(list) do
+        if not a.exemptFromLimit then counted = counted + 1 end
     end
+    return counted >= maxN
+end
 
+-- The point's numeric x, y, z, each falling back to the character's own.
+local function anchorPosition(character, point)
     local x = point and tonumber(point.x) or character:getX()
     local y = point and tonumber(point.y) or character:getY()
     local z = point and tonumber(point.z) or character:getZ()
-    if not x or not y or not z then return nil, "no_position" end
+    return x, y, z
+end
 
+-- Appends a new anchor at pos { x, y, z, exempt, tag } to store (taking the next sequence number), returning it.
+local function addAnchor(store, name, pos)
     local seq = store.nextSeq or (#store.list + 1)
     store.nextSeq = seq + 1
     local anchor = {
         id = "loc_" .. tostring(seq),
         name = sanitizeName(name, "Location " .. tostring(seq)),
-        x = math.floor(x) + 0.5,
-        y = math.floor(y) + 0.5,
-        z = math.floor(z),
+        x = math.floor(pos.x) + 0.5,
+        y = math.floor(pos.y) + 0.5,
+        z = math.floor(pos.z),
         savedAt = nowMs(),
-        exemptFromLimit = exempt or nil,
-        tag = tag,
+        exemptFromLimit = pos.exempt or nil,
+        tag = pos.tag,
     }
     store.list[#store.list + 1] = anchor
+    return anchor
+end
+
+function SF.saveTravelAnchor(character, id, name, point, opts)
+    local why = saveRefusal(character, providers[id])
+    if why then return nil, why end
+
+    local store = anchorStore(character, id, true)
+    local exempt, tag = anchorOptions(opts)
+    if not exempt and limitReached(character, id, store.list) then
+        return nil, "limit_reached"
+    end
+
+    local x, y, z = anchorPosition(character, point)
+    if not x or not y or not z then return nil, "no_position" end
+
+    local anchor = addAnchor(store, name, { x = x, y = y, z = z, exempt = exempt, tag = tag })
     log("fast_travel_anchor_saved", {
         provider = id, anchor = anchor.id, x = math.floor(anchor.x), y = math.floor(anchor.y), z = anchor.z,
         exempt = exempt and "true" or nil, tag = tag,
@@ -250,7 +287,9 @@ function SF.saveTravelAnchor(character, id, name, point, opts)
     }, nil
 end
 
-function SF.removeTravelAnchorsNear(character, id, x, y, z, radius, tag)
+-- removeTravelAnchorsNear(character, id, x, y, z, radius, tag): radius and tag come through ... (positional).
+function SF.removeTravelAnchorsNear(character, id, x, y, z, ...)
+    local radius, tag = ...
     if not providers[id] then return 0 end
     local store = anchorStore(character, id, false)
     if not store or not store.list then return 0 end
@@ -317,20 +356,18 @@ function SF.getFastTravelCooldown(character, id)
     return rem > 0 and rem or 0
 end
 
-local function applyTravelCost(caster, def)
-    if not caster or not caster.getStats then return end
-    local stats = caster:getStats()
-    if not stats or not CharacterStat then return end
-
-    if resolveBool(def.drainEndurance, true, caster) then
-        if stats.set and CharacterStat.ENDURANCE then
-            stats:set(CharacterStat.ENDURANCE, 0)
-        elseif stats.remove and stats.get and CharacterStat.ENDURANCE then
-            local cur = stats:get(CharacterStat.ENDURANCE) or 0
-            if cur > 0 then stats:remove(CharacterStat.ENDURANCE, cur) end
-        end
+-- Empties the endurance stat (set to 0, or remove what is left when stats has no set).
+local function drainAllEndurance(stats)
+    if stats.set and CharacterStat.ENDURANCE then
+        stats:set(CharacterStat.ENDURANCE, 0)
+    elseif stats.remove and stats.get and CharacterStat.ENDURANCE then
+        local cur = stats:get(CharacterStat.ENDURANCE) or 0
+        if cur > 0 then stats:remove(CharacterStat.ENDURANCE, cur) end
     end
+end
 
+-- Raises the caster's fatigue to def's (0..1), never lowering it.
+local function raiseFatigue(stats, caster, def)
     local targetFatigue = math.max(0, math.min(1, resolveNumber(def.fatigue, FT.DEFAULT_FATIGUE, caster)))
     if targetFatigue > 0 and CharacterStat.FATIGUE and stats.get and stats.set then
         local cur = stats:get(CharacterStat.FATIGUE) or 0
@@ -338,6 +375,17 @@ local function applyTravelCost(caster, def)
             stats:set(CharacterStat.FATIGUE, targetFatigue)
         end
     end
+end
+
+local function applyTravelCost(caster, def)
+    if not caster or not caster.getStats then return end
+    local stats = caster:getStats()
+    if not stats or not CharacterStat then return end
+
+    if resolveBool(def.drainEndurance, true, caster) then
+        drainAllEndurance(stats)
+    end
+    raiseFatigue(stats, caster, def)
 end
 
 local function executeTeleport(caster, to)
