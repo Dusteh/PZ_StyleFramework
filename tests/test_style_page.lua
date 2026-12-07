@@ -1,5 +1,6 @@
 -- The Styles page's ability picker (SF_AbilityPicker.lua): its rows, what each row draws (text, place, colour, in
 -- order) and its callbacks, pinned against the stubbed UI classes test_03_moves.lua puts in place (it runs first).
+-- Then the page's view table and key (readView, in SF_StyleView.lua) for representative states.
 
 -- A list that records every draw call, with what it was given.
 local function RecordingList(parent, width)
@@ -65,7 +66,8 @@ local function setup(T)
     function fake:setView(v) self.views[#self.views + 1] = v end
     fake.p = p
     ap.page = fake
-    return { SF = SF, p = p, ap = ap, fake = fake, check = T.check, alpha = SF.getAbility("spt_alpha"),
+    return { SF = SF, p = p, ap = ap, page = page, fake = fake, check = T.check, T = T,
+        alpha = SF.getAbility("spt_alpha"),
         beta = SF.getAbility("spt_beta") }
 end
 
@@ -243,10 +245,139 @@ local function module(k)
         "style page picker: SF_AbilityPicker.lua returns the page's picker class (" .. tostring(Picker) .. ")")
 end
 
+-- A view table as one stable string: sorted keys, items by full type, registered things (below the top) by id.
+local function dump(v, depth)
+    if type(v) == "string" then return string.format("%q", v) end
+    if type(v) == "function" then return "fn" end
+    if type(v) ~= "table" then return tostring(v) end
+    if v.getFullType then return "item:" .. v:getFullType() end
+    if depth > 1 and v.id ~= nil then return "#" .. tostring(v.id) end
+    if depth > 5 then return "{...}" end
+    local keys = {}
+    for key in pairs(v) do keys[#keys + 1] = key end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    local out = {}
+    for i, key in ipairs(keys) do out[i] = tostring(key) .. "=" .. dump(v[key], depth + 1) end
+    return "{" .. table.concat(out, ",") .. "}"
+end
+
+-- A view as text: SF.describe's slots (passed through as is) only by slot and whether live.
+local function viewText(view)
+    local copy, slots = {}, {}
+    for key, value in pairs(view) do copy[key] = value end
+    for i, s in ipairs(view.slots) do slots[i] = tostring(s.slot) .. ":" .. tostring(s.live) end
+    copy.slots = table.concat(slots, ",")
+    return dump(copy, 1)
+end
+
+-- The page's view (readView) and its key for the player as they are now.
+local function readNow(page)
+    page:refresh(true)
+    return viewText(page.viewData), page.key
+end
+
+local NO_POSES = "poses={aim={picked=false},guard={picked=false},rest={picked=false},sneak={picked=false}}"
+local EMPTY_HANDS = "loadout={aiming=false,emptyHanded=true,inVehicle=false,offHanded=false,oneHanded=false," ..
+    "signature=\"-,-,asv\",slots={both={live=true},primary={live=false},secondary={live=false}},sneaking=false," ..
+    "twoHanded=false,worn={}}"
+local BOTH_HANDS = "loadout={aiming=false,emptyHanded=false,inVehicle=false,offHanded=true,oneHanded=false," ..
+    "primary=item:Base.Spear,secondary=item:MyMod.Wand,signature=\"2,5,asv\",slots={both={live=false}," ..
+    "primary={item=item:Base.Spear,live=true},secondary={item=item:MyMod.Wand,live=true}},sneaking=false," ..
+    "twoHanded=false,worn={}}"
+local BLOCKS = "blocks={1=#sf_block,2=#sft_shield}"
+local SPEAR = "defaultChain={1=\"atk_spear:s1\",2=\"atk_spear:s2\",3=\"atk_spear:s3\",4=\"atk_spear:s1\"}," ..
+    "guardActive=#sf_block,guardKey=\"Base.Spear\",heavyStyle=#atk_spear,layers={1=#spt_fire,2=#spt_ice},"
+local SNEAKS = "sneakActive=#test_sneak_cloak,"
+local KEY_EMPTY = "-,-,asv|nil|-|-|false|-|false|-|false|-|false|nil|false|nil|-|-|Bnil|Bsf_block|Bsft_shield|" ..
+    "Snil|Stest_sneak_cloak|"
+local KEY_SPEAR = "|-|-|false|-|false|-|false|-|false|"
+local KEY_DEFAULT = "|nil|atk_spear|atk_spear:s1,atk_spear:s2,atk_spear:s3,atk_spear:s1|"
+
+local function step(i, move)
+    return i .. "={grip=\"two\",group=\"atk_spear\",move=\"" .. move .. "\",name=\"" .. move ..
+        "\",ref=\"atk_spear:" .. move .. "\",style=\"atk_spear\"}"
+end
+
+-- Nothing held or picked, then the hotkey slots filled.
+local function emptyViews(k, page)
+    local SF, p, check = k.SF, k.p, k.check
+    local want = "{" .. BLOCKS .. ",guardKey=\"empty\",layers={}," .. EMPTY_HANDS .. ",own=false," .. NO_POSES ..
+        ",slots=\"primary:false,secondary:false,both:true\"," .. SNEAKS .. "sneaks={1=#test_sneak_cloak},steps={}}"
+    local v, key = readNow(page)
+    check(v == want, "style page view: nothing held reads the empty view (" .. v .. ")")
+    check(key == KEY_EMPTY .. "nil|nil|nil", "style page view: nothing held, its key (" .. key .. ")")
+    for slot = 1, SF.ABILITY_SLOTS do SF.setAbilitySlot(p, slot, slot % 2 == 1 and "spt_alpha" or "spt_beta") end
+    v, key = readNow(page)
+    check(v == want, "style page view: hotkey slots don't change the view table (" .. v .. ")")
+    check(key == KEY_EMPTY .. "nil|spt_beta|spt_alpha", "style page view: the key ends with the slots (" .. key .. ")")
+end
+
+-- Both hands held (layers deduped, unknown left out), then a layer, block, sneak pick and own chain chosen.
+local function heldViews(k, page)
+    local SF, p, check = k.SF, k.p, k.check
+    SF.registerLayer{ id = "spt_fire", items = { "MyMod.Wand", "Base.Spear" }, name = "Fire" }
+    SF.registerLayer{ id = "spt_ice", items = { "MyMod.Wand" }, name = "Ice" }
+    SF.registerLayer{ id = "spt_hidden", items = { "MyMod.Wand" }, known = function() return false end }
+    p.primary, p.secondary = k.T.spear, k.T.wand
+    local v, key = readNow(page)
+    local want = "{" .. BLOCKS .. "," .. SPEAR .. BOTH_HANDS .. ",own=false," .. NO_POSES ..
+        ",slots=\"primary:true,secondary:true,both:false\"," .. SNEAKS .. "sneaks={1=#test_sneak_cloak}," ..
+        "source=\"atk_spear\",steps={" .. step(1, "s1") .. "," .. step(2, "s2") .. "," .. step(3, "s3") ..
+        "},weapon=item:Base.Spear}"
+    check(v == want, "style page view: both hands read the held view (" .. v .. ")")
+    check(key == "2,5,asv|atk_spear" .. KEY_SPEAR .. "nil|false" .. KEY_DEFAULT .. "atk_spear:s1|atk_spear:s2|" ..
+        "atk_spear:s3|Lspt_fire|Lspt_ice|Bnil|Bsf_block|Bsft_shield|Snil|Stest_sneak_cloak|nil|spt_beta|spt_alpha",
+        "style page view: both hands, its key (" .. key .. ")")
+    check(SF.chooseLayer(p, "spt_ice") and SF.setGuardAbility(p, "sf_block") and
+        SF.setSneakAbility(p, "test_sneak_cloak"), "style page view: the picks are taken")
+    SF.setChain(p, { "atk_spear:s2", "atk_spear:s1" })
+    v, key = readNow(page)
+    want = "{blockPick=\"sf_block\"," .. BLOCKS .. ",chosen=\"spt_ice\"," .. SPEAR .. BOTH_HANDS .. ",own=true," ..
+        NO_POSES .. ",slots=\"primary:true,secondary:true,both:false\"," .. SNEAKS ..
+        "sneakPick=\"test_sneak_cloak\",sneaks={1=#test_sneak_cloak},source=\"player\",steps={" .. step(1, "s2") ..
+        "," .. step(2, "s1") .. "},weapon=item:Base.Spear}"
+    check(v == want, "style page view: the picks and own chain show in the view (" .. v .. ")")
+    check(key == "2,5,asv|player" .. KEY_SPEAR .. "spt_ice|true" .. KEY_DEFAULT .. "atk_spear:s2|atk_spear:s1|" ..
+        "Lspt_fire|Lspt_ice|Bsf_block|Bsf_block|Bsft_shield|Stest_sneak_cloak|Stest_sneak_cloak|nil|spt_beta|" ..
+        "spt_alpha", "style page view: the picks, their key (" .. key .. ")")
+    return want, key
+end
+
+-- readView lives in SF_StyleView.lua and reads the same table and key the page does.
+local function viewModule(k, page, want, wantKey)
+    local ok, View = pcall(require, "StyleFramework/SF_StyleView")
+    local v, key
+    if ok and type(View) == "table" and View.readView then
+        local view
+        view, key = View.readView(k.p)
+        v = viewText(view)
+    end
+    k.check(v == want and key == wantKey and page.key == wantKey,
+        "style page view: SF_StyleView.readView reads the page's view (" .. tostring(View) .. ")")
+end
+
+local function cleanUp(k)
+    local SF, p = k.SF, k.p
+    SF.setChain(p, nil)
+    SF.chooseLayer(p, nil)
+    SF.setGuardAbility(p, nil)
+    SF.setSneakAbility(p, nil)
+    for slot = 1, SF.ABILITY_SLOTS do SF.setAbilitySlot(p, slot, nil) end
+    p.primary, p.secondary = nil, nil
+end
+
+local function readViews(k, page)
+    emptyViews(k, page)
+    local want, key = heldViews(k, page)
+    viewModule(k, page, want, key)
+    cleanUp(k)
+end
+
 return function(T)
     local k = setup(T)
     refreshRows(k)
     drawRows(k)
     callbacks(k)
     module(k)
+    readViews(k, k.page)
 end
