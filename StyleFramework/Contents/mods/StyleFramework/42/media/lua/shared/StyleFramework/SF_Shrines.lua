@@ -296,7 +296,9 @@ function SF.summonCharacter(requester, target, opts)
             return false, "The summoning failed (" .. target.name .. " resisted the call)."
         end
         teleportCharacterNear(npc, rx, ry, rz)
-        log("shrine_summon_succeeded", { target = target.name, kind = "npc", x = math.floor(rx), y = math.floor(ry), z = rz })
+        log("shrine_summon_succeeded", {
+            target = target.name, kind = "npc", x = math.floor(rx), y = math.floor(ry), z = rz,
+        })
         return true, target.name .. " has been summoned to the shrine!"
     end
 
@@ -418,7 +420,8 @@ local function ensureLight(x, y, z, lightCfg)
     local cell = getCell and getCell()
     if not (cell and cell.addLamppost and IsoLightSource and IsoLightSource.new) then return end
     local ok, ls = pcall(function()
-        return IsoLightSource.new(x, y, z, lightCfg.r or 0.5, lightCfg.g or 0.75, lightCfg.b or 0.9, lightCfg.radius or 5)
+        return IsoLightSource.new(x, y, z, lightCfg.r or 0.5, lightCfg.g or 0.75, lightCfg.b or 0.9,
+            lightCfg.radius or 5)
     end)
     if ok and ls then
         cell:addLamppost(ls)
@@ -568,7 +571,7 @@ function SH.checkConsumeOnRead(character, item)
     if not character or not item then return false end
     local ft = item.getFullType and item:getFullType() or ""
     for _, rule in ipairs(consumeRules) do
-        local matched = false
+        local matched
         if type(rule.match) == "string" then
             matched = ft:sub(1, #rule.match) == rule.match
         else
@@ -576,7 +579,8 @@ function SH.checkConsumeOnRead(character, item)
             matched = ok and res == true
         end
         if matched then
-            local cont = (item.getContainer and item:getContainer()) or (character.getInventory and character:getInventory())
+            local cont = (item.getContainer and item:getContainer())
+                or (character.getInventory and character:getInventory())
             if cont and cont.Remove then
                 cont:Remove(item)
                 if sendRemoveItemFromContainer then

@@ -404,14 +404,22 @@ SF.registerEffect(FT.START_EFFECT, {
             startedMs = nowMs(), castMs = data.castMs, data = data,
         }
         safeCall(def.onStart, "onStart", caster, from, to, data)
-        log("fast_travel_started", { provider = def.id, castMs = data.castMs, toX = math.floor(toX), toY = math.floor(toY) })
+        log("fast_travel_started", {
+            provider = def.id, castMs = data.castMs, toX = math.floor(toX), toY = math.floor(toY),
+        })
     end,
     show = function(caster, _, point, data)
         if not caster then return end
         local def = providers[data.provider]
         if not def then return end
-        local from = { x = tonumber(data.fromX) or point.x, y = tonumber(data.fromY) or point.y, z = tonumber(data.fromZ) or point.z }
-        local to = { x = tonumber(data.toX) or from.x, y = tonumber(data.toY) or from.y, z = tonumber(data.toZ) or from.z }
+        local from = {
+            x = tonumber(data.fromX) or point.x,
+            y = tonumber(data.fromY) or point.y,
+            z = tonumber(data.fromZ) or point.z,
+        }
+        local to = {
+            x = tonumber(data.toX) or from.x, y = tonumber(data.toY) or from.y, z = tonumber(data.toZ) or from.z,
+        }
         local castMs = tonumber(data.castMs) or math.floor(FT.DEFAULT_CAST_SECONDS * 1000)
         clientRuns[caster] = {
             id = def.id, def = def, from = from, to = to, name = tostring(data.name or ""),
@@ -514,7 +522,9 @@ local function finishWorldRun(caster, run, now)
     end
 
     safeCall(run.def.onComplete, "onComplete", caster, from, to, run.data)
-    log("fast_travel_completed", { provider = run.id, toX = math.floor(to.x), toY = math.floor(to.y), toZ = math.floor(to.z) })
+    log("fast_travel_completed", {
+        provider = run.id, toX = math.floor(to.x), toY = math.floor(to.y), toZ = math.floor(to.z),
+    })
 
     local payload = {
         provider = run.id,

@@ -22,7 +22,8 @@
 --
 -- From the ability: its server calls SF.startChannel(caster, id, target, data); its show, on the caster's client
 -- (caster:isLocalPlayer()), calls SF.followChannel(caster, id, target, data). Using the ability again while it runs
--- ends it (no cost, no cooldown). SF.isChanneling(caster, id) on either side. Why it ended: "released", "walked", "moved" (carried too far),
+-- ends it (no cost, no cooldown). SF.isChanneling(caster, id) on either side. Why it ended: "released", "walked",
+-- "moved" (carried too far),
 -- "spent", "time", "ended" (a tick's false), "gone" (caster or target dead).
 --
 -- Prepared for multiplayer but untested.
@@ -71,7 +72,7 @@ local function finish(runs, caster, id, why, side, extra)
     if not run then return end
     mine[id] = nil
     local any = false
-    for _ in pairs(mine) do any = true break end
+    for _ in pairs(mine) do any = true break end -- luacheck: ignore 512
     if not any then runs[caster] = nil end
     if side == "world" and run.def.stop then
         local ok, err = pcall(run.def.stop, caster, run.target, run.data, why)
@@ -213,8 +214,8 @@ end
 if Events and Events.OnTick then
     Events.OnTick.Add(function()
         local now = getTimestampMs()
-        for _ in pairs(world) do Channels.worldTick(now) break end
-        for _ in pairs(here) do Channels.clientTick(now) break end
+        for _ in pairs(world) do Channels.worldTick(now) break end -- luacheck: ignore 512
+        for _ in pairs(here) do Channels.clientTick(now) break end -- luacheck: ignore 512
     end)
 end
 
