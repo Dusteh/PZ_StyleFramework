@@ -302,9 +302,22 @@ local function tickWalk()
     check(SF.isFastTraveling(c), "fast travel: a provider with still = false never cancels on walking")
 end
 
+-- SF_FastTravelNet.lua loaded on its own (as the game loads every shared file) adds no handler and only returns
+-- its setup.
+local function standaloneNet()
+    local savedEvents, added = Events, 0
+    Events = setmetatable({}, { __index = function(_, name)
+        return { Add = function() added = added + 1 end, name = name }
+    end })
+    local ok, Net = pcall(dofile, T.shared .. "StyleFramework/SF_FastTravelNet.lua")
+    Events = savedEvents
+    check(ok and type(Net) == "table" and type(Net.setup) == "function" and added == 0,
+        "fast travel: SF_FastTravelNet.lua on its own adds no handler and returns its setup: " .. tostring(Net))
+end
+
 local function run(logs, net)
     local steps = { startRefusals, startSuccess, cancels, startServerMode, serverStart, showStart, cancelEffect,
-        completeEffect, tickInterrupts, tickComplete, tickWalk }
+        completeEffect, tickInterrupts, tickComplete, tickWalk, standaloneNet }
     for _, step in ipairs(steps) do
         FT.reset()
         step(logs, net)

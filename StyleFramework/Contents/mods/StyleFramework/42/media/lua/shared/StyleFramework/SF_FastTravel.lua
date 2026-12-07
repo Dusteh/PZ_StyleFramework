@@ -38,6 +38,7 @@
 --
 -- Prepared for multiplayer but untested.
 local SF = require "StyleFramework/SF_Effects"
+local Net = require "StyleFramework/SF_FastTravelNet"
 
 local FT = {}
 SF._FastTravel = FT
@@ -51,9 +52,10 @@ FT.DEFAULT_FATIGUE = 0.75
 FT.CANCEL_DIST_TILES = 0.45
 
 local providers = {}   -- id -> def
-local worldRuns = {}   -- caster -> { id, def, from, to, name, startedMs, castMs, data }
-local clientRuns = {}  -- caster -> { id, def, from, to, name, startedMs, castMs, data }
-local cooldowns = {}   -- caster -> providerId -> untilMs
+-- Shared with SF_FastTravelNet.lua (FT.reset replaces the tables):
+--   worldRuns, clientRuns: caster -> { id, def, from, to, name, startedMs, castMs, data }
+--   cooldowns: caster -> providerId -> untilMs
+local state = { worldRuns = {}, clientRuns = {}, cooldowns = {} }
 
 local function nowMs()
     if getTimestampMs then
@@ -308,7 +310,7 @@ end
 -- Cost, cooldown & teleport execution ----------------------------------------------------------------------------
 
 function SF.getFastTravelCooldown(character, id)
-    local byProv = cooldowns[character]
+    local byProv = state.cooldowns[character]
     local untilMs = byProv and byProv[id]
     if not untilMs then return 0 end
     local rem = (untilMs - nowMs()) / 1000
@@ -356,11 +358,11 @@ end
 -- State queries --------------------------------------------------------------------------------------------------
 
 function SF.isFastTraveling(character)
-    return (worldRuns[character] ~= nil) or (clientRuns[character] ~= nil)
+    return (state.worldRuns[character] ~= nil) or (state.clientRuns[character] ~= nil)
 end
 
 function SF.getFastTravelState(character)
-    local run = clientRuns[character] or worldRuns[character]
+    local run = state.clientRuns[character] or state.worldRuns[character]
     if not run then return nil end
     local elapsed = math.max(0, nowMs() - run.startedMs)
     local progress = run.castMs > 0 and math.min(1, elapsed / run.castMs) or 1
@@ -375,119 +377,38 @@ function SF.getFastTravelState(character)
     }
 end
 
--- Multiplayer effects (client -> server -> clients) --------------------------------------------------------------
-
-SF.registerEffect(FT.START_EFFECT, {
-    range = 5,
-    waitForServer = true,
-    server = function(caster, _, point, data)
-        local def = providers[data.provider]
-        if not def or not isAlive(caster) then return false end
-        if not def.allowInVehicle and isInVehicle(caster) then return false end
-        if worldRuns[caster] then return false end
-        if def.known then
-            local ok, known = safeCall(def.known, "known", caster)
-            if not ok or not known then return false end
-        end
-        if SF.getFastTravelCooldown(caster, def.id) > 0 then return false end
-        local toX, toY, toZ = tonumber(data.toX), tonumber(data.toY), tonumber(data.toZ)
-        if not toX or not toY or not toZ then return false end
-
-        local castSec = math.max(0.1, resolveNumber(def.castSeconds, FT.DEFAULT_CAST_SECONDS, caster))
-        data.castMs = math.floor(castSec * 1000)
-        data.fromX, data.fromY, data.fromZ = point.x, point.y, point.z
-
-        local from = { x = point.x, y = point.y, z = point.z }
-        local to = { x = toX, y = toY, z = toZ }
-        worldRuns[caster] = {
-            id = def.id, def = def, from = from, to = to, name = tostring(data.name or ""),
-            startedMs = nowMs(), castMs = data.castMs, data = data,
-        }
-        safeCall(def.onStart, "onStart", caster, from, to, data)
-        log("fast_travel_started", {
-            provider = def.id, castMs = data.castMs, toX = math.floor(toX), toY = math.floor(toY),
-        })
-    end,
-    show = function(caster, _, point, data)
-        if not caster then return end
-        local def = providers[data.provider]
-        if not def then return end
-        local from = {
-            x = tonumber(data.fromX) or point.x,
-            y = tonumber(data.fromY) or point.y,
-            z = tonumber(data.fromZ) or point.z,
-        }
-        local to = {
-            x = tonumber(data.toX) or from.x, y = tonumber(data.toY) or from.y, z = tonumber(data.toZ) or from.z,
-        }
-        local castMs = tonumber(data.castMs) or math.floor(FT.DEFAULT_CAST_SECONDS * 1000)
-        clientRuns[caster] = {
-            id = def.id, def = def, from = from, to = to, name = tostring(data.name or ""),
-            startedMs = nowMs(), castMs = castMs, data = data,
-        }
-        safeCall(def.showStart, "showStart", caster, from, to, data)
-    end,
-})
-
-SF.registerEffect(FT.CANCEL_EFFECT, {
-    range = 10,
-    waitForServer = true,
-    server = function(caster, _, _, data)
-        local run = worldRuns[caster]
-        if not run then return false end
-        worldRuns[caster] = nil
-        data.provider = run.id
-        safeCall(run.def.onCancel, "onCancel", caster, tostring(data.why or "cancelled"), data)
-        log("fast_travel_cancelled", { provider = run.id, why = tostring(data.why or "cancelled") })
-    end,
-    show = function(caster, _, _, data)
-        if not caster then return end
-        local run = clientRuns[caster]
-        clientRuns[caster] = nil
-        local def = (run and run.def) or providers[data.provider]
-        if def then
-            safeCall(def.showCancel, "showCancel", caster, tostring(data.why or "cancelled"), data)
-        end
-    end,
-})
-
-SF.registerEffect(FT.COMPLETE_EFFECT, {
-    range = 10,
-    server = function()
-        -- Always initiated from the world/server side in FT.tick; never accepted directly from clients.
-        return false
-    end,
-    show = function(caster, _, _, data)
-        if not caster then return end
-        clientRuns[caster] = nil
-        local def = providers[data.provider]
-        if not def then return end
-        local from = { x = tonumber(data.fromX) or 0, y = tonumber(data.fromY) or 0, z = tonumber(data.fromZ) or 0 }
-        local to = { x = tonumber(data.toX) or 0, y = tonumber(data.toY) or 0, z = tonumber(data.toZ) or 0 }
-        safeCall(def.showComplete, "showComplete", caster, from, to, data)
-    end,
-})
-
 -- Public triggers ------------------------------------------------------------------------------------------------
 
-function SF.startFastTravel(character, id, anchorOrId)
-    local def = providers[id]
-    if not def then return false, "unknown_provider" end
-    if not isAlive(character) then return false, "dead" end
-    if not def.allowInVehicle and isInVehicle(character) then return false, "in_vehicle" end
-    if SF.isFastTraveling(character) then return false, "already_traveling" end
-    if def.known then
-        local ok, known = safeCall(def.known, "known", character)
-        if not ok or not known then return false, "not_known" end
-    end
-    if SF.getFastTravelCooldown(character, id) > 0 then
-        return false, "cooldown"
-    end
+-- Whether character knows def (true when def has no known hook).
+local function knows(def, character)
+    if not def.known then return true end
+    local ok, known = safeCall(def.known, "known", character)
+    return ok and known
+end
 
+-- Why character can't start def's travel now (checked in this order), or nil.
+local function startRefusal(character, def, id)
+    if not def then return "unknown_provider" end
+    if not isAlive(character) then return "dead" end
+    if not def.allowInVehicle and isInVehicle(character) then return "in_vehicle" end
+    if SF.isFastTraveling(character) then return "already_traveling" end
+    if not knows(def, character) then return "not_known" end
+    if SF.getFastTravelCooldown(character, id) > 0 then return "cooldown" end
+    return nil
+end
+
+-- The anchor to travel to (a table, or a saved anchor's id) if it has a numeric x and y, or nil.
+local function travelAnchor(character, id, anchorOrId)
     local anchor = type(anchorOrId) == "table" and anchorOrId or SF.getTravelAnchor(character, id, anchorOrId)
-    if not anchor or not tonumber(anchor.x) or not tonumber(anchor.y) then
-        return false, "no_anchor"
-    end
+    if not anchor or not tonumber(anchor.x) or not tonumber(anchor.y) then return nil end
+    return anchor
+end
+
+function SF.startFastTravel(character, id, anchorOrId)
+    local why = startRefusal(character, providers[id], id)
+    if why then return false, why end
+    local anchor = travelAnchor(character, id, anchorOrId)
+    if not anchor then return false, "no_anchor" end
 
     local ok = SF.runEffect(character, FT.START_EFFECT, nil, {
         provider = id,
@@ -505,82 +426,12 @@ function SF.cancelFastTravel(character, why)
     return true
 end
 
--- World & client tick --------------------------------------------------------------------------------------------
+-- Multiplayer effects (client -> server -> clients) and the world & client tick ----------------------------------
 
-local function finishWorldRun(caster, run, now)
-    worldRuns[caster] = nil
-    local from = run.from
-    local to = run.to
-
-    executeTeleport(caster, to)
-    applyTravelCost(caster, run.def)
-
-    local cdSec = resolveNumber(run.def.cooldown, 0, caster)
-    if cdSec > 0 then
-        cooldowns[caster] = cooldowns[caster] or {}
-        cooldowns[caster][run.id] = now + math.floor(cdSec * 1000)
-    end
-
-    safeCall(run.def.onComplete, "onComplete", caster, from, to, run.data)
-    log("fast_travel_completed", {
-        provider = run.id, toX = math.floor(to.x), toY = math.floor(to.y), toZ = math.floor(to.z),
-    })
-
-    local payload = {
-        provider = run.id,
-        fromX = from.x, fromY = from.y, fromZ = from.z,
-        toX = to.x, toY = to.y, toZ = to.z,
-        name = run.name,
-    }
-    -- Broadcast completion to clients via SF_Effects' relay (works in both SP and MP).
-    if SF._Effects and SF._Effects.broadcast then
-        SF._Effects.broadcast(caster, FT.COMPLETE_EFFECT, nil, to, payload)
-    else
-        clientRuns[caster] = nil
-        safeCall(run.def.showComplete, "showComplete", caster, from, to, payload)
-    end
-end
-
-function FT.tick(overrideNow)
-    local now = overrideNow or nowMs()
-
-    -- World/server side: check completion or fatal interruptions.
-    for caster, run in pairs(worldRuns) do
-        if not isAlive(caster) or (not run.def.allowInVehicle and isInVehicle(caster)) then
-            worldRuns[caster] = nil
-            local why = not isAlive(caster) and "dead" or "in_vehicle"
-            safeCall(run.def.onCancel, "onCancel", caster, why, run.data)
-            if clientRuns[caster] then
-                clientRuns[caster] = nil
-                safeCall(run.def.showCancel, "showCancel", caster, why, run.data)
-            end
-        elseif (now - run.startedMs) >= run.castMs then
-            finishWorldRun(caster, run, now)
-        end
-    end
-
-    -- Local client side: cancel if the caster walks or moves off the casting spot.
-    for caster, run in pairs(clientRuns) do
-        if caster and caster.isLocalPlayer and caster:isLocalPlayer() and run.def.still then
-            local dx = (caster:getX() or 0) - run.from.x
-            local dy = (caster:getY() or 0) - run.from.y
-            local movedDist = math.sqrt(dx * dx + dy * dy)
-            local moving = caster.isPlayerMoving and caster:isPlayerMoving() == true
-            if moving or movedDist > FT.CANCEL_DIST_TILES then
-                SF.cancelFastTravel(caster, "walked")
-            end
-        end
-    end
-end
-
-function FT.reset()
-    worldRuns = {}
-    clientRuns = {}
-    cooldowns = {}
-end
-
-if Events and Events.OnTick then
-    Events.OnTick.Add(function() FT.tick() end)
-end
+-- SF_FastTravelNet.lua: setup registers sf:ft_start, sf:ft_cancel and sf:ft_complete, defines FT.tick and FT.reset
+-- and adds the OnTick handler.
+Net.setup(SF, { FT = FT, state = state, providers = providers, nowMs = nowMs, log = log,
+    resolveNumber = resolveNumber, isAlive = isAlive, isInVehicle = isInVehicle, safeCall = safeCall, knows = knows,
+    executeTeleport = executeTeleport, applyTravelCost = applyTravelCost })
 
 return SF
