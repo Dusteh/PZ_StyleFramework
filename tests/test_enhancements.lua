@@ -1,9 +1,11 @@
 -- SF_Enhancements tests: progression tracks, slot unlocking, equipping enhancements and listeners.
 -- Loaded by tests/offline.lua, which passes a shared table: { check = check, Player = Player, SF = SF, ... }.
-return function(T)
-    local check, Player = T.check, T.Player
+local track_id = "test_track"
+local enh_id = "test_enh"
+local item_tag = "test_tag"
 
-    local SF_E = require "StyleFramework/SF_Enhancements"
+-- Fixture: a local, living player stub with position, mod data, stats and animation variables.
+local function makePlayer(Player)
     local p_test = Player(99)
     p_test.x, p_test.y, p_test.z = 50.5, 50.5, 0
     function p_test:isDead() return false end
@@ -30,12 +32,11 @@ return function(T)
     p_test.shove = false
     p_test.moving = false
     p_test.vehicle = nil
+    return p_test
+end
 
-    local track_id = "test_track"
-    local enh_id = "test_enh"
-    local item_tag = "test_tag"
-
-    -- 1. Registering progression tracks (ability-based and itemTag-based) and enhancements
+-- 1. Registering progression tracks (ability-based and itemTag-based) and enhancements
+local function registerFixtures(SF_E)
     SF_E.registerProgressionTrack({
         id = track_id,
         thresholds = { 10, 20, 30 }
@@ -50,7 +51,10 @@ return function(T)
         name = "Test Enhancement",
         target = track_id
     })
+end
 
+-- 2-5. Slot unlocking, queries, equip/replace/unequip and rejections.
+local function slotScenario(check, SF_E, p_test)
     -- 2. Adding progression points and unlocking slots at thresholds
     local points, unlocked, newly = SF_E.addProgressionPoints(p_test, track_id, 15)
     check(points == 15 and unlocked == 1 and newly == 1, "adding 15 points unlocks 1 slot (at 10 threshold)")
@@ -83,7 +87,10 @@ return function(T)
 
     SF_E.unequipEnhancement(p_test, track_id, 1)
     check(SF_E.hasEnhancement(p_test, track_id, other_enh), "has enhancement check")
+end
 
+-- 6-9. Item-tag lookup, ability tracks, multi-threshold jumps and mismatched targets.
+local function trackScenario(check, SF_E, p_test)
     -- 6. Test item tag track
     local axe = { getFullType = function() return "Base.Axe" end, hasTag = function(_, tag) return tag == item_tag end }
     local axe_tracks = SF_E.findTracksForItem(axe)
@@ -114,7 +121,10 @@ return function(T)
     local success_wrong, err_wrong = SF_E.equipEnhancement(p_test, track_id, 1, wrong_track_enh)
     check(not success_wrong and err_wrong == "Enhancement does not match track",
         "reject enhancement with mismatched track")
+end
 
+-- 10. Listeners.
+local function listenerScenario(check, SF_E, p_test)
     -- 10. onProgressionChanged listener
     local listener_called = false
     SF_E.onProgressionChanged(function(char, tid)
@@ -124,4 +134,15 @@ return function(T)
     end)
     SF_E.addProgressionPoints(p_test, track_id, 1)
     check(listener_called, "onProgressionChanged listener is called when points are added")
+end
+
+return function(T)
+    local check, Player = T.check, T.Player
+
+    local SF_E = require "StyleFramework/SF_Enhancements"
+    local p_test = makePlayer(Player)
+    registerFixtures(SF_E)
+    slotScenario(check, SF_E, p_test)
+    trackScenario(check, SF_E, p_test)
+    listenerScenario(check, SF_E, p_test)
 end
