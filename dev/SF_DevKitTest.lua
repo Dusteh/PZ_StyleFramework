@@ -2,7 +2,9 @@
 -- what only the real game can: its registries, body location ids, the loadout of a real player, and the
 -- variables on a real character.
 --
---   SFTest.run()     results in ~/Zomboid/Lua/StyleFrameworkTests.log and the console
+--   SFTest.run()     results in ~/Zomboid/mod_storage/StyleFramework/StyleFrameworkTests.log (the game's mod storage;
+--                    ~/Zomboid/Lua/StyleFrameworkTests.log when mod storage is unavailable or refuses the file) and
+--                    the console. Every SFTest.* run that logs prints "[SFTest] log: <path>" with where it went.
 --
 -- Abilities (with the dev kit's Dev: Spark, SF_DevKit.lua): slotting, the slot's use, its costs (endurance and the
 -- dev charge) and cooldown, the projectile aim with the aim held (the mouse cursor) and not (straight ahead), the
@@ -43,18 +45,54 @@ local Match = require "StyleFramework/SF_Match"
 
 SFTest = {}
 
-local function openTestLog(append)
-    if getModStorage then
+-- Mod ID from StyleFramework/Contents/mods/StyleFramework/42/mod.info; mod storage is Zomboid/mod_storage/<mod ID>/.
+local MOD_ID = "StyleFramework"
+local LOG_NAME = "StyleFrameworkTests.log"
+
+-- The log writer, its destination ("mod_storage" or "lua") and the ModStorage used; nil when nothing can write.
+-- skipStorage goes straight to getFileWriter.
+local function openTestLog(append, skipStorage)
+    if getModStorage and not skipStorage then
         local okS, storage = pcall(getModStorage)
         if okS and storage then
             local fn = append and storage.appender or storage.writer
-            local okW, w = pcall(fn, storage, "StyleFrameworkTests.log")
-            if okW and w then return w end
+            local okW, w = pcall(fn, storage, LOG_NAME)
+            if okW and w then return w, "mod_storage", storage end
         end
     end
-    local ok, w = pcall(getFileWriter, "StyleFrameworkTests.log", true, append and true or false)
-    return ok and w or nil
+    local ok, w = pcall(getFileWriter, LOG_NAME, true, append and true or false)
+    if ok and w then return w, "lua" end
+    return nil
 end
+SFTest._openTestLog = openTestLog
+
+local function writeLines(writer, lines)
+    for _, line in ipairs(lines) do writer:write(line .. "\n") end
+    writer:close()
+end
+
+-- Writes lines to the test log, confirms mod storage kept the file (else falls back to getFileWriter), and prints
+-- one "[SFTest] log: <path>" line with where it went.
+local function writeTestLog(lines, append)
+    local writer, dest, storage = openTestLog(append)
+    if writer and dest == "mod_storage" then
+        writeLines(writer, lines)
+        local okE, kept = pcall(storage.exists, storage, LOG_NAME)
+        if okE and kept then
+            print("[SFTest] log: ~/Zomboid/mod_storage/" .. MOD_ID .. "/" .. LOG_NAME)
+            return
+        end
+        print("[SFTest] mod storage refused " .. LOG_NAME)
+        writer = openTestLog(append, true)
+    end
+    if writer then
+        writeLines(writer, lines)
+        print("[SFTest] log: ~/Zomboid/Lua/" .. LOG_NAME)
+    else
+        print("[SFTest] no log written (" .. LOG_NAME .. ")")
+    end
+end
+SFTest._writeTestLog = writeTestLog
 
 function SFTest.run()
     local lines, fails, checks = {}, 0, 0
@@ -327,12 +365,8 @@ function SFTest.run()
     end
 
     lines[#lines + 1] = string.format("%d checks, %d failed", checks, fails)
-    local writer = openTestLog(false)
-    for _, line in ipairs(lines) do
-        print("[SFTest] " .. line)
-        if writer then writer:write(line .. "\n") end
-    end
-    if writer then writer:close() end
+    for _, line in ipairs(lines) do print("[SFTest] " .. line) end
+    writeTestLog(lines, false)
     return fails == 0
 end
 
@@ -399,11 +433,7 @@ function SFTest.powers()
             local summary = string.format("Style Framework powers: %d checks, %d failed", checks, fails)
             lines[#lines + 1] = summary
             print("[SFTest] " .. summary)
-            local writer = openTestLog(true)
-            if writer then
-                for _, line in ipairs(lines) do writer:write(line .. "\n") end
-                writer:close()
-            end
+            writeTestLog(lines, true)
             Events.OnTick.Remove(tick)
         end
     end
@@ -454,11 +484,7 @@ function SFTest.channel()
         local summary = string.format("Style Framework channel: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local writer = openTestLog(true)
-        if writer then
-            for _, line in ipairs(lines) do writer:write(line .. "\n") end
-            writer:close()
-        end
+        writeTestLog(lines, true)
     end
     Events.OnTick.Add(tick)
 end
@@ -513,11 +539,7 @@ function SFTest.minds()
         local summary = string.format("Style Framework minds: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local writer = openTestLog(true)
-        if writer then
-            for _, line in ipairs(lines) do writer:write(line .. "\n") end
-            writer:close()
-        end
+        writeTestLog(lines, true)
     end
     Events.OnTick.Add(tick)
 end
@@ -563,11 +585,7 @@ function SFTest.spawns()
         end
         local summary = string.format("Style Framework spawns: %d checks, %d failed", checks, fails)
         line(summary)
-        local writer = openTestLog(true)
-        if writer then
-            for _, l in ipairs(lines) do writer:write(l .. "\n") end
-            writer:close()
-        end
+        writeTestLog(lines, true)
     end
     Events.OnTick.Add(tick)
 end
@@ -640,11 +658,7 @@ function SFTest.guard()
     local summary = string.format("Style Framework guard: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
-    local writer = openTestLog(true)
-    if writer then
-        for _, l in ipairs(lines) do writer:write(l .. "\n") end
-        writer:close()
-    end
+    writeTestLog(lines, true)
 end
 
 function SFTest.bodies()
@@ -661,11 +675,7 @@ function SFTest.bodies()
         local summary = string.format("Style Framework bodies: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local writer = openTestLog(true)
-        if writer then
-            for _, l in ipairs(lines) do writer:write(l .. "\n") end
-            writer:close()
-        end
+        writeTestLog(lines, true)
     end
     local list = addZombiesInOutfit(math.floor(p:getX() + 2), math.floor(p:getY()), p:getZ(), 1, "Generic01", 50)
     local zed = list and list:size() > 0 and list:get(0) or nil
@@ -757,11 +767,7 @@ function SFTest.enhancements()
     local summary = string.format("Style Framework enhancements: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
-    local writer = openTestLog(true)
-    if writer then
-        for _, l in ipairs(lines) do writer:write(l .. "\n") end
-        writer:close()
-    end
+    writeTestLog(lines, true)
     return fails == 0
 end
 
