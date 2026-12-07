@@ -272,11 +272,9 @@ local function tickComplete(logs)
     c.stats = { ENDURANCE = 0.7, FATIGUE = 0.2 }
     SF.startFastTravel(c, "sfx_ft_free", { x = 1, y = 1 })
     FT.tick(T.now() + 100)
-    -- registerFastTravel keeps drainEndurance as `def.drainEndurance ~= nil and def.drainEndurance or true`, so
-    -- false still drains: pinned as it is.
-    check(c.x == 1 and c.stats.ENDURANCE == 0 and c.stats.FATIGUE == 0.2
+    check(c.x == 1 and c.stats.ENDURANCE == 0.7 and c.stats.FATIGUE == 0.2
         and SF.getFastTravelCooldown(c, "sfx_ft_free") == 0,
-        "fast travel: drainEndurance = false still drains; no lower fatigue and no cooldown at 0")
+        "fast travel: drainEndurance = false keeps endurance; no lower fatigue and no cooldown at 0")
 end
 
 local function tickWalk()
