@@ -106,7 +106,8 @@ local function startingChain(player)
 end
 
 -- options: { mode = "chain" } or { mode = "guard" | "rest" | "sneak", item = full type, itemName = shown name }.
-local POSE_MODES = { guard = "Guard", rest = "Rest", sneak = "Sneak", aim = "Aim" } -- a pose mode and its name in the API and text keys
+-- a pose mode and its name in the API and text keys
+local POSE_MODES = { guard = "Guard", rest = "Rest", sneak = "Sneak", aim = "Aim" }
 function SFChainEditor:new(x, y, playerNum, options, onDone)
     local slots = POSE_MODES[options.mode] and 1 or math.min(SLOT_ROWS, SF.maxChainLength())
     local height = PAD * 6 + FONT_HGT_SMALL * 2 + BUTTON_HGT * (slots + 1) + ROW_HGT * LIST_ROWS
