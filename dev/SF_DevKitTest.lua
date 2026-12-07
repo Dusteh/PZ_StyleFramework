@@ -2,7 +2,9 @@
 -- what only the real game can: its registries, body location ids, the loadout of a real player, and the
 -- variables on a real character.
 --
---   SFTest.run()     results in ~/Zomboid/Lua/StyleFrameworkTests.log and the console
+--   SFTest.run()     results in ~/Zomboid/mod_storage/StyleFramework/StyleFrameworkTests.log (the game's mod storage;
+--                    ~/Zomboid/Lua/StyleFrameworkTests.log when mod storage is unavailable or refuses the file) and
+--                    the console. Every SFTest.* run that logs prints "[SFTest] log: <path>" with where it went.
 --
 -- Abilities (with the dev kit's Dev: Spark, SF_DevKit.lua): slotting, the slot's use, its costs (endurance and the
 -- dev charge) and cooldown, the projectile aim with the aim held (the mouse cursor) and not (straight ahead), the
@@ -32,24 +34,65 @@
 --   SFTest.spawns()  The dev kit's NPC spawners (SFDevKit.spawnKind), over up to 12 s: one NPC of each NPC mod
 --                    (A-Life, Bandits, Echoes of Humanity, Knoxbound) spawned, and each found within 7 tiles as its
 --                    kind; a mod that isn't loaded is skipped. Results added to the same log. They stay in the world.
+--   SFTest.enhancements()  Progression and enhancements (SF_Enhancements.lua), at once, on the dev kit's sfdev_track
+--                    and sfdev_enh: registered (a track for the katana), slot 1 locked with no points, 2 points
+--                    unlock it, sfdev_enh equips there, slot 2 stays locked, SFDevKit.enhancements() lists it, it
+--                    unequips. Your state on sfdev_track is put back. Results added to the same log, ending with
+--                    "enhancements: N checks, 0 failed".
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local Match = require "StyleFramework/SF_Match"
 
 SFTest = {}
 
-local function openTestLog(append)
-    if getModStorage then
+-- Mod ID from StyleFramework/Contents/mods/StyleFramework/42/mod.info; mod storage is Zomboid/mod_storage/<mod ID>/.
+local MOD_ID = "StyleFramework"
+local LOG_NAME = "StyleFrameworkTests.log"
+
+-- The log writer, its destination ("mod_storage" or "lua") and the ModStorage used; nil when nothing can write.
+-- skipStorage goes straight to getFileWriter.
+local function openTestLog(append, skipStorage)
+    if getModStorage and not skipStorage then
         local okS, storage = pcall(getModStorage)
         if okS and storage then
             local fn = append and storage.appender or storage.writer
-            local okW, w = pcall(fn, storage, "StyleFrameworkTests.log")
-            if okW and w then return w end
+            local okW, w = pcall(fn, storage, LOG_NAME)
+            if okW and w then return w, "mod_storage", storage end
         end
     end
-    local ok, w = pcall(getFileWriter, "StyleFrameworkTests.log", true, append and true or false)
-    return ok and w or nil
+    local ok, w = pcall(getFileWriter, LOG_NAME, true, append and true or false)
+    if ok and w then return w, "lua" end
+    return nil
 end
+SFTest._openTestLog = openTestLog
+
+local function writeLines(writer, lines)
+    for _, line in ipairs(lines) do writer:write(line .. "\n") end
+    writer:close()
+end
+
+-- Writes lines to the test log, confirms mod storage kept the file (else falls back to getFileWriter), and prints
+-- one "[SFTest] log: <path>" line with where it went.
+local function writeTestLog(lines, append)
+    local writer, dest, storage = openTestLog(append)
+    if writer and dest == "mod_storage" then
+        writeLines(writer, lines)
+        local okE, kept = pcall(storage.exists, storage, LOG_NAME)
+        if okE and kept then
+            print("[SFTest] log: ~/Zomboid/mod_storage/" .. MOD_ID .. "/" .. LOG_NAME)
+            return
+        end
+        print("[SFTest] mod storage refused " .. LOG_NAME)
+        writer = openTestLog(append, true)
+    end
+    if writer then
+        writeLines(writer, lines)
+        print("[SFTest] log: ~/Zomboid/Lua/" .. LOG_NAME)
+    else
+        print("[SFTest] no log written (" .. LOG_NAME .. ")")
+    end
+end
+SFTest._writeTestLog = writeTestLog
 
 function SFTest.run()
     local lines, fails, checks = {}, 0, 0
@@ -322,12 +365,8 @@ function SFTest.run()
     end
 
     lines[#lines + 1] = string.format("%d checks, %d failed", checks, fails)
-    local writer = openTestLog(false)
-    for _, line in ipairs(lines) do
-        print("[SFTest] " .. line)
-        if writer then writer:write(line .. "\n") end
-    end
-    if writer then writer:close() end
+    for _, line in ipairs(lines) do print("[SFTest] " .. line) end
+    writeTestLog(lines, false)
     return fails == 0
 end
 
@@ -394,11 +433,7 @@ function SFTest.powers()
             local summary = string.format("Style Framework powers: %d checks, %d failed", checks, fails)
             lines[#lines + 1] = summary
             print("[SFTest] " .. summary)
-            local writer = openTestLog(true)
-            if writer then
-                for _, line in ipairs(lines) do writer:write(line .. "\n") end
-                writer:close()
-            end
+            writeTestLog(lines, true)
             Events.OnTick.Remove(tick)
         end
     end
@@ -449,11 +484,7 @@ function SFTest.channel()
         local summary = string.format("Style Framework channel: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local writer = openTestLog(true)
-        if writer then
-            for _, line in ipairs(lines) do writer:write(line .. "\n") end
-            writer:close()
-        end
+        writeTestLog(lines, true)
     end
     Events.OnTick.Add(tick)
 end
@@ -508,11 +539,7 @@ function SFTest.minds()
         local summary = string.format("Style Framework minds: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local writer = openTestLog(true)
-        if writer then
-            for _, line in ipairs(lines) do writer:write(line .. "\n") end
-            writer:close()
-        end
+        writeTestLog(lines, true)
     end
     Events.OnTick.Add(tick)
 end
@@ -558,11 +585,7 @@ function SFTest.spawns()
         end
         local summary = string.format("Style Framework spawns: %d checks, %d failed", checks, fails)
         line(summary)
-        local writer = openTestLog(true)
-        if writer then
-            for _, l in ipairs(lines) do writer:write(l .. "\n") end
-            writer:close()
-        end
+        writeTestLog(lines, true)
     end
     Events.OnTick.Add(tick)
 end
@@ -635,11 +658,7 @@ function SFTest.guard()
     local summary = string.format("Style Framework guard: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
-    local writer = openTestLog(true)
-    if writer then
-        for _, l in ipairs(lines) do writer:write(l .. "\n") end
-        writer:close()
-    end
+    writeTestLog(lines, true)
 end
 
 function SFTest.bodies()
@@ -656,11 +675,7 @@ function SFTest.bodies()
         local summary = string.format("Style Framework bodies: %d checks, %d failed", checks, fails)
         lines[#lines + 1] = summary
         print("[SFTest] " .. summary)
-        local writer = openTestLog(true)
-        if writer then
-            for _, l in ipairs(lines) do writer:write(l .. "\n") end
-            writer:close()
-        end
+        writeTestLog(lines, true)
     end
     local list = addZombiesInOutfit(math.floor(p:getX() + 2), math.floor(p:getY()), p:getZ(), 1, "Generic01", 50)
     local zed = list and list:size() > 0 and list:get(0) or nil
@@ -700,6 +715,60 @@ function SFTest.bodies()
         finish()
     end
     Events.OnTick.Add(tick)
+end
+
+function SFTest.enhancements()
+    local p = getSpecificPlayer(0)
+    local track, enh = "sfdev_track", "sfdev_enh"
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    -- The player's own state on the dev track is put back at the end.
+    local md = p:getModData()
+    md.StyleFramework = md.StyleFramework or {}
+    md.StyleFramework.progression = md.StyleFramework.progression or {}
+    local progression = md.StyleFramework.progression
+    local was = progression[track]
+    progression[track] = nil
+    local def = SF.getProgressionTrack(track)
+    check(def ~= nil and def.thresholds[1] == 2 and def.thresholds[2] == 4,
+        "the dev kit registers sfdev_track, slots at 2 and 4 points")
+    local tracks = SF.findTracksForItem("Base.Katana")
+    local forKatana = false
+    for _, id in ipairs(tracks) do if id == track then forKatana = true end end
+    check(forKatana, "it's a track for the katana")
+    local e = SF.getEnhancement(enh)
+    check(e ~= nil and e.target == track, "sfdev_enh is registered for it")
+    local ok, why = SF.equipEnhancement(p, track, 1, enh)
+    check(not ok and why == "Slot not unlocked", "with no points, slot 1 is locked (" .. tostring(why) .. ")")
+    local points, unlocked, newly = SF.addProgressionPoints(p, track, 2)
+    check(points == 2 and unlocked == 1 and newly == 1, string.format(
+        "2 points unlock slot 1 (points=%s unlocked=%s newly=%s)", tostring(points), tostring(unlocked),
+        tostring(newly)))
+    ok, why = SF.equipEnhancement(p, track, 1, enh)
+    check(ok and SF.hasEnhancement(p, track, enh), "sfdev_enh equips in slot 1 (" .. tostring(why) .. ")")
+    ok, why = SF.equipEnhancement(p, track, 2, enh)
+    check(not ok and why == "Slot not unlocked", "slot 2 stays locked at 2 points (" .. tostring(why) .. ")")
+    local shown = SFDevKit.enhancements()
+    local listed = false
+    for _, l in ipairs(shown or {}) do
+        if l == track .. ": points=2 unlocked=1 equipped=" .. enh then listed = true end
+    end
+    check(listed, "SFDevKit.enhancements() lists it: points=2 unlocked=1 equipped=sfdev_enh")
+    ok, why = SF.unequipEnhancement(p, track, 1)
+    check(ok and not SF.hasEnhancement(p, track, enh), "it unequips (" .. tostring(why) .. ")")
+    ok = SF.unequipEnhancement(p, track, 1)
+    check(not ok, "an empty slot can't be unequipped")
+    progression[track] = was
+    local summary = string.format("Style Framework enhancements: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    writeTestLog(lines, true)
+    return fails == 0
 end
 
 -- Fast travel API & UI smoke test (run from debug console: SFTest.fastTravel()).
