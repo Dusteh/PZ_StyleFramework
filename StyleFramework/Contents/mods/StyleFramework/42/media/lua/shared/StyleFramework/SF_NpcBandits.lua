@@ -209,7 +209,8 @@ SF.registerNpcKind("bandits", {
         local name = tostring(brain.cid)
         if type(BanditCustom) == "table" and type(BanditCustom.ClanGet) == "function" then
             local ok, clan = pcall(BanditCustom.ClanGet, brain.cid)
-            if ok and type(clan) == "table" and type(clan.general) == "table" and type(clan.general.name) == "string" and clan.general.name ~= "" then
+            if ok and type(clan) == "table" and type(clan.general) == "table"
+                and type(clan.general.name) == "string" and clan.general.name ~= "" then
                 name = clan.general.name
             end
         end
@@ -224,7 +225,8 @@ SF.registerNpcKind("bandits", {
         local ok, all = pcall(BanditCustom.ClanGetAllSorted)
         if not ok or type(all) ~= "table" then return out end
         for cid, clan in pairs(all) do
-            local name = (type(clan) == "table" and type(clan.general) == "table" and type(clan.general.name) == "string" and clan.general.name ~= "")
+            local name = (type(clan) == "table" and type(clan.general) == "table"
+                    and type(clan.general.name) == "string" and clan.general.name ~= "")
                 and clan.general.name or tostring(cid)
             out[#out + 1] = { id = tostring(cid), name = name }
         end
