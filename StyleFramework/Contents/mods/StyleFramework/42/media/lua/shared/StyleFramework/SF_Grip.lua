@@ -117,6 +117,31 @@ local function show(character, shown, variable, pose)
     end
 end
 
+-- SFWalking, set only when it changes.
+local function showWalking(character, walking)
+    local num = character:getPlayerNum()
+    if shownWalking[num] ~= walking then
+        shownWalking[num] = walking
+        character:setVariable(SF.VARIABLES.guardWalking, walking)
+    end
+end
+
+-- The rest pose, or the sneak pose while sneaking, when still ("" otherwise).
+local function showStill(character, weapon, still)
+    local sneaking = character:isSneaking()
+    show(character, shownRest, SF.VARIABLES.restPose,
+        still and not sneaking and SF.getRestPose(character, weapon) or nil)
+    show(character, shownSneak, SF.VARIABLES.sneakPose,
+        still and sneaking and SF.getSneakPose(character, weapon) or nil)
+end
+
+-- The aim pose when ready to aim and not dodging ("" otherwise).
+local function showAim(character, weapon, ready)
+    local dodging = SF.isDodging and SF.isDodging(character) == true
+    show(character, shownAim, SF.VARIABLES.aimPose,
+        ready and not dodging and SF.getAimPose(character, weapon) or nil)
+end
+
 function SF.guardPoseTick(character)
     if not (instanceof(character, "IsoPlayer") and character:isLocalPlayer()) then
         return
@@ -124,24 +149,14 @@ function SF.guardPoseTick(character)
     local weapon = character:getPrimaryHandItem()
     local guarding = SF.isGuarding(character)
     show(character, shownGuard, SF.VARIABLES.guardPose, guarding and SF.getGuardPose(character, weapon) or nil)
-    local num = character:getPlayerNum()
     local walking = character:isPlayerMoving() == true
-    if shownWalking[num] ~= walking then
-        shownWalking[num] = walking
-        character:setVariable(SF.VARIABLES.guardWalking, walking)
-    end
+    showWalking(character, walking)
     local acting = character:getVariableBoolean("PerformingAction") or not character:getCharacterActions():isEmpty()
     local melee = SF.isMeleeWeapon(weapon)
     local aiming = character:isAiming()
-    local still = not guarding and not aiming and melee and not walking and not acting
-    local sneaking = character:isSneaking()
-    show(character, shownRest, SF.VARIABLES.restPose,
-        still and not sneaking and SF.getRestPose(character, weapon) or nil)
-    show(character, shownSneak, SF.VARIABLES.sneakPose,
-        still and sneaking and SF.getSneakPose(character, weapon) or nil)
-    local dodging = SF.isDodging and SF.isDodging(character) == true
-    show(character, shownAim, SF.VARIABLES.aimPose,
-        not guarding and not dodging and aiming and melee and not acting and SF.getAimPose(character, weapon) or nil)
+    local free = not guarding and melee and not acting
+    showStill(character, weapon, free and not aiming and not walking)
+    showAim(character, weapon, free and aiming)
 end
 
 -- The guard and rest poses a local player shows now ("" with none), for the relay.
