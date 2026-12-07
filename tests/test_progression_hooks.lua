@@ -57,4 +57,65 @@ return function(T)
     check(points(q) == 0, "progression hook: a weapon without the track's tag adds no points")
     settledSwing(q, tagged, { shove = true })
     check(points(q) == 0, "progression hook: a shove (not a counted swing) adds no points")
+
+    -- Ability hook (SF_Abilities): using an ability that belongs to a track grants that track's pointsPerUse.
+    SF.registerAbility({ id = "prog_hook_ability", known = function() return true end, range = 3,
+        aim = function() return nil end })
+    SF.registerAbility({ id = "prog_hook_refused", known = function() return true end, range = 3,
+        aim = function() return false, "UI_SFT_NoRoom" end })
+    SF.registerProgressionTrack({ id = "prog_hook_ability_track", thresholds = { 10 }, ability = "prog_hook_ability",
+        pointsPerUse = 4 })
+    SF.registerProgressionTrack({ id = "prog_hook_refused_track", thresholds = { 10 }, ability = "prog_hook_refused",
+        pointsPerUse = 4 })
+    local tracks = SF.findTracksForAbility("prog_hook_ability")
+    check(#tracks == 1 and tracks[1] == "prog_hook_ability_track",
+        "progression hook: findTracksForAbility finds the ability's track")
+    local function trackPoints(c, id)
+        local prog = SF.getProgression(c, id)
+        return prog and prog.points
+    end
+    local a = Player(73)
+    SF.initVariables(a)
+    -- The shared Player stub has no position; the ability's effect runs at the caster's square.
+    function a:getX() return 10 end
+    function a:getY() return 10 end
+    function a:getZ() return 0 end
+    function a:getOnlineID() return 73 end
+    local okUse, whyUse = SF.useAbility(a, "prog_hook_ability")
+    check(okUse == true, "progression hook: the track's ability is used (" .. tostring(whyUse) .. ")")
+    check(trackPoints(a, "prog_hook_ability_track") == 4,
+        "progression hook: using a tracked ability adds its track's pointsPerUse (got "
+        .. tostring(trackPoints(a, "prog_hook_ability_track")) .. ")")
+    -- Failure edge: a refused use awards nothing.
+    okUse = SF.useAbility(a, "prog_hook_refused")
+    check(not okUse and trackPoints(a, "prog_hook_refused_track") == 0,
+        "progression hook: a refused ability use adds no points")
+
+    -- Attack hook with onSwing: a tagged-weapon swing grants points, and crossing a threshold unlocks a slot.
+    local swingTag = "prog_hook_swing_tag"
+    local swingBlade = blade("Base.ProgHookSwingBlade", { swingTag })
+    local swung = 0
+    SF.registerProgressionTrack({ id = "prog_hook_swing_track", thresholds = { 5, 50 }, itemTags = { swingTag },
+        pointsPerUse = 3 })
+    SF.registerStyle{ id = "prog_hook_swing_style", slot = "both", items = { "Base.ProgHookSwingBlade" },
+        priority = 1001, attacks = { combo = { "p1", "p2" }, onSwing = function() swung = swung + 1 end } }
+    local s = Player(74)
+    SF.initVariables(s)
+    check(SF.getProgression(s, "prog_hook_swing_track").unlockedSlots == 0,
+        "progression hook: no slot unlocked before any swing")
+    settledSwing(s, swingBlade)
+    local prog = SF.getProgression(s, "prog_hook_swing_track")
+    check(swung >= 1, "progression hook: the style's onSwing ran")
+    check(prog.points == 3 and prog.unlockedSlots == 0,
+        "progression hook: an onSwing style's swing adds pointsPerUse, below the threshold no slot (got "
+        .. tostring(prog.points) .. "/" .. tostring(prog.unlockedSlots) .. ")")
+    settledSwing(s, swingBlade)
+    prog = SF.getProgression(s, "prog_hook_swing_track")
+    check(prog.points == 6 and prog.unlockedSlots == 1 and prog.nextThreshold == 50,
+        "progression hook: crossing a threshold unlocks a slot (got " .. tostring(prog.points) .. "/"
+        .. tostring(prog.unlockedSlots) .. ")")
+    -- Failure edge: a shove with the same weapon neither adds points nor unlocks more.
+    settledSwing(s, swingBlade, { shove = true })
+    prog = SF.getProgression(s, "prog_hook_swing_track")
+    check(prog.points == 6 and prog.unlockedSlots == 1, "progression hook: a shove in an onSwing style adds nothing")
 end
