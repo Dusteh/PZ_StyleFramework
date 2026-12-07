@@ -2,6 +2,7 @@
 # Copies this repo's mods (modtools.conf) into ~/Zomboid/mods for local testing; --release leaves the dev kit out.
 # The shared steps are pz_modtools' tools/common/lib.sh (tools/common links to pz_modtools/common).
 root="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck disable=SC1091
 source "$root/tools/common/lib.sh" "$@"
 
 # The preview companion's ZombieBuddy-style Java (StyleFrameworkPreview/java), built first, against Faded Java
@@ -17,6 +18,7 @@ devkit StyleFramework --side client SF_DevKit.lua SF_DevKitTest.lua
 # ...and the NPC probe (shared: it logs and test-blocks each way an NPC mod hurts a player; NPCProbe.run()).
 devkit StyleFramework --side shared SF_NpcProbe.lua SF_NpcProbeTest.lua
 # ...and its AnimSet nodes (the dev katana's moves), which reference the game's own swing and clips.
+# shellcheck disable=SC2154  # release is set by tools/common/lib.sh
 if [ "$release" = 0 ]; then
     cp -r "$root/dev/AnimSets" "$HOME/Zomboid/mods/StyleFramework/42/media/"
 fi
