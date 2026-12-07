@@ -30,6 +30,7 @@ require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local SFChainEditor = require "StyleFramework/SF_ChainEditor"
 local SFAbilityPicker = require "StyleFramework/SF_AbilityPicker"
+local SFStyleView = require "StyleFramework/SF_StyleView"
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
 require "ISUI/ISButton"
@@ -56,40 +57,6 @@ local COLOR = {
     warn = { r = 0.9, g = 0.6, b = 0.4 },
 }
 
-local POSE_NAMES = { guard = "Guard", rest = "Rest", sneak = "Sneak", aim = "Aim" }
-
-local function tr(text)
-    if not text or text == "" then
-        return ""
-    end
-    return getTextOrNull(text) or text
-end
-
-local function slotLabel(slot)
-    return getText("UI_SF_Slot_" .. slot)
-end
-
-local function gripLabel(grip)
-    local slot = grip and SF.GRIPS[grip]
-    return slot and slotLabel(slot) or ""
-end
-
-local function heldName(item)
-    return item and item:getDisplayName() or getText("UI_SF_Empty")
-end
-
-local function stepLabel(step)
-    if not step then
-        return "?"
-    end
-    local group = tr(step.group)
-    return group ~= "" and (tr(step.name) .. " (" .. group .. ")") or tr(step.name)
-end
-
-local function sameSelection(a, b)
-    return a ~= nil and b ~= nil and a.kind == b.kind and a.id == b.id
-end
-
 local function drawRight(list, text, y, color)
     local width = getTextManager():MeasureStringX(UIFont.Small, text)
     local right = list:getWidth() - width - 10 - (list:isVScrollBarVisible() and 13 or 0)
@@ -104,23 +71,6 @@ end
 local function focusJoypad(playerNum, panel)
     if setJoypadFocus and hasJoypad(playerNum) then
         setJoypadFocus(playerNum, panel)
-    end
-end
-
-local function moveListSelection(list, delta, isSelectable, onPick)
-    local items = list and list.items
-    if not items or #items == 0 then return end
-    local count = #items
-    local cur = list.selected or 0
-    for step = 1, count do
-        local idx = ((cur - 1 + delta * step) % count) + 1
-        local row = items[idx] and items[idx].item
-        if row and (not isSelectable or isSelectable(row)) then
-            list.selected = idx
-            if list.ensureVisible then list:ensureVisible(idx) end
-            if onPick then onPick(row) end
-            return
-        end
     end
 end
 
@@ -150,85 +100,28 @@ local function setJoypadRows(panel, rows)
     panel.joypadIndexY, panel.joypadIndex, panel.joypadButtons = iy, ix, row
 end
 
--- The items held now that a layer accepts (a focus), and the layers the player knows for them.
-local function schoolLayers(player, loadout)
-    local seen, list = {}, {}
-    for _, item in ipairs({ loadout.primary or false, loadout.secondary or false }) do
-        if item then
-            for _, layer in ipairs(SF.layersFor(item)) do
-                if not seen[layer.id] and SF._layerKnown(layer, player) then
-                    seen[layer.id] = true
-                    list[#list + 1] = layer
-                end
-            end
+local function moveListSelection(list, delta, isSelectable, onPick)
+    local items = list and list.items
+    if not items or #items == 0 then return end
+    local count = #items
+    local cur = list.selected or 0
+    for step = 1, count do
+        local idx = ((cur - 1 + delta * step) % count) + 1
+        local row = items[idx] and items[idx].item
+        if row and (not isSelectable or isSelectable(row)) then
+            list.selected = idx
+            if list.ensureVisible then list:ensureVisible(idx) end
+            if onPick then onPick(row) end
+            return
         end
     end
-    return list
 end
 
--- Reads everything the page shows, as a view table, and a key that changes whenever any of it does.
-local function readView(player)
-    local loadout = SF.getLoadout(player)
-    local steps, source = SF.getCombo(player)
-    local heavyStyle = SF.heavyStyle(player)
-    local next = SF.getNextStep(player)
-    local weapon = loadout.primary
-    local pose, picked = SF.getGuardPose(player, weapon)
-    local rest, restPicked = SF.getRestPose(player, weapon)
-    local sneak, sneakPicked = SF.getSneakPose(player, weapon)
-    local aim, aimPicked = SF.getAimPose(player, weapon)
-    local view = {
-        loadout = loadout, slots = SF.describe(player, loadout), steps = steps or {}, source = source,
-        own = SF.getChain(player) ~= nil, chainName = SF.getChainName(player), heavyStyle = heavyStyle,
-        defaultChain = SF.defaultChain(player, weapon), next = next, weapon = weapon,
-        guardKey = SF.itemKey(weapon),
-        poses = { guard = { pose = pose, picked = picked }, rest = { pose = rest, picked = restPicked },
-            sneak = { pose = sneak, picked = sneakPicked }, aim = { pose = aim, picked = aimPicked } },
-        layers = schoolLayers(player, loadout),
-        chosen = SF.getChosenLayerId(player),
-        blocks = SF.knownBlockAbilities(player), blockPick = SF.getGuardAbilityId(player),
-        guardActive = SF.guardAbilityFor(player, SF.guardItem(player)),
-        sneaks = SF.knownSneakAbilities and SF.knownSneakAbilities(player) or {},
-        sneakPick = SF.getSneakAbilityId and SF.getSneakAbilityId(player) or nil,
-        sneakActive = SF.sneakAbilityFor and SF.sneakAbilityFor(player) or nil,
-    }
-    local parts = { loadout.signature, tostring(source), next and next.ref or "-", pose and pose.id or "-",
-        tostring(picked), rest and rest.id or "-", tostring(restPicked),
-        sneak and sneak.id or "-", tostring(sneakPicked), aim and aim.id or "-", tostring(aimPicked),
-        tostring(view.chosen), tostring(view.own),
-        tostring(view.chainName), heavyStyle and heavyStyle.id or "-",
-        view.defaultChain and table.concat(view.defaultChain, ",") or "-" }
-    for _, step in ipairs(view.steps) do
-        parts[#parts + 1] = step.ref
-    end
-    for _, layer in ipairs(view.layers) do
-        parts[#parts + 1] = "L" .. layer.id
-    end
-    parts[#parts + 1] = "B" .. tostring(view.blockPick)
-    for _, ability in ipairs(view.blocks) do
-        parts[#parts + 1] = "B" .. ability.id
-    end
-    parts[#parts + 1] = "S" .. tostring(view.sneakPick)
-    for _, ability in ipairs(view.sneaks) do
-        parts[#parts + 1] = "S" .. ability.id
-    end
-    for slot = 1, SF.ABILITY_SLOTS do
-        parts[#parts + 1] = tostring(SF.getAbilitySlotId(player, slot))
-    end
-    return view, table.concat(parts, "|")
-end
-
--- The attack chain button's label: just the saved set's name, else a short source (the full text overruns the button).
-local function chainButtonLabel(view)
-    if view.chainName then
-        return view.chainName
-    elseif view.source == "player" then
-        return getText("UI_SF_ChainShort_Yours")
-    elseif view.source then
-        return tr(SF.getStyle(view.source).name)
-    end
-    return getText("UI_SF_None")
-end
+-- The view model and text helpers live in SF_StyleView.lua.
+local POSE_NAMES, tr, slotLabel = SFStyleView.POSE_NAMES, SFStyleView.tr, SFStyleView.slotLabel
+local gripLabel, heldName, stepLabel = SFStyleView.gripLabel, SFStyleView.heldName, SFStyleView.stepLabel
+local sameSelection, readView = SFStyleView.sameSelection, SFStyleView.readView
+local chainButtonLabel = SFStyleView.chainButtonLabel
 
 local function wrapInto(text, color, into, width)
     local wrapped = getTextManager():WrapText(UIFont.Small, text, width)
