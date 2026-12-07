@@ -102,38 +102,39 @@ POSE_NODE = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 POSE_KINDS = {
-    "guard": dict(Kind="Guard", priority=120, needs='SFGuard true, SFGuardPose "{id}", SFWalking false and SFDodging false',
-                  conditions=(
+    "guard": {"Kind": "Guard", "priority": 120,
+              "needs": 'SFGuard true, SFGuardPose "{id}", SFWalking false and SFDodging false',
+              "conditions": (
         "\t<m_Conditions><m_Name>SFGuard</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n"
         "\t<m_Conditions><m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
         "\t<m_Conditions><m_Name>SFWalking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n"
-        "\t<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
+        "\t<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")},
     # The guard while walking: the pose baked over the game's walk (tools/make_guard_walk.py, Blender pipeline),
     # so the walk's root and legs move the player while the spine up holds the guard. Above the standing node.
-    "guardwalk": dict(Kind="Guard", priority=130,
-                      needs='SFGuard true, SFGuardPose "{id}", SFWalking true, SFDodging false and sneaking false',
-                      conditions=(
+    "guardwalk": {"Kind": "Guard", "priority": 130,
+                  "needs": 'SFGuard true, SFGuardPose "{id}", SFWalking true, SFDodging false and sneaking false',
+                  "conditions": (
         "\t<m_Conditions><m_Name>SFGuard</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n"
         "\t<m_Conditions><m_Name>SFGuardPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
         "\t<m_Conditions><m_Name>SFWalking</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n"
         "\t<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n"
-        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
-    "rest": dict(Kind="Rest", priority=100, needs='SFRestPose "{id}" and sneaking false', conditions=(
+        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")},
+    "rest": {"Kind": "Rest", "priority": 100, "needs": 'SFRestPose "{id}" and sneaking false', "conditions": (
         "\t<m_Conditions><m_Name>SFRestPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
-        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
-    "sneak": dict(Kind="Sneak", priority=100, needs='SFSneakPose "{id}" and sneaking true', conditions=(
+        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")},
+    "sneak": {"Kind": "Sneak", "priority": 100, "needs": 'SFSneakPose "{id}" and sneaking true', "conditions": (
         "\t<m_Conditions><m_Name>SFSneakPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
-        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n")),
-    "aim": dict(Kind="Aim", priority=85, needs='SFAimPose "{id}" and SFDodging false', conditions=(
+        "\t<m_Conditions><m_Name>sneaking</m_Name><m_Type>BOOL</m_Type><m_Value>true</m_Value></m_Conditions>\n")},
+    "aim": {"Kind": "Aim", "priority": 85, "needs": 'SFAimPose "{id}" and SFDodging false', "conditions": (
         "\t<m_Conditions><m_Name>SFAimPose</m_Name><m_Type>STRING</m_Type><m_Value>{id}</m_Value></m_Conditions>\n"
-        "\t<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")),
+        "\t<m_Conditions><m_Name>SFDodging</m_Name><m_Type>BOOL</m_Type><m_Value>false</m_Value></m_Conditions>\n")},
 }
 
 
 POSE_LUA_HEADER = """-- Style Framework's pose libraries (SF_Moves.lua): the game's own held aim loops as guard poses, and its weapon
 -- idles as rest poses, and its sneaking idles as sneak poses. Each has an AnimSet node in media/AnimSets/player/idle;
--- the guard also has walk nodes (its pose baked over the game's walk) in the walk-speed folders. Written by tools/gen_move_library.py: change POSES
--- there and re-run, never this file.
+-- the guard also has walk nodes (its pose baked over the game's walk) in the walk-speed folders. Written by
+-- tools/gen_move_library.py: change POSES there and re-run, never this file.
 local SF = require "StyleFramework/SF_Moves"
 
 """
@@ -230,8 +231,8 @@ def main():
         with open(os.path.join(NODES, "SFMove" + name + ".xml"), "w", encoding="utf-8") as f:
             f.write(node(move_id, name, clip, hit, reaction, heavy))
         grip = "one" if group in ONE_HANDED_GROUPS else "two"
-        lines.append(f'SF.registerMove{{ id = "{move_id}", name = "UI_SF_Move_{name}", '
-                     f'group = "UI_SF_MoveGroup_{group}", clip = "{clip}", grip = "{grip}" }}\n')
+        lines.append(f'SF.registerMove{{\n    id = "{move_id}", name = "UI_SF_Move_{name}",\n'
+                     f'    group = "UI_SF_MoveGroup_{group}", clip = "{clip}", grip = "{grip}",\n}}\n')
     with open(LUA, "w", encoding="utf-8") as f:
         f.write("".join(lines))
     pose_lines = [POSE_LUA_HEADER]
@@ -256,8 +257,8 @@ def main():
                                                  suffix="Walk", clip="SF_GuardWalk" + name, where="walking",
                                                  needs=kw["needs"].format(id=pose_id), priority=kw["priority"],
                                                  conditions=kw["conditions"].format(id=pose_id), bones=""))
-            pose_lines.append(f'SF.register{k["Kind"]}Pose{{ id = "{pose_id}", name = "UI_SF_{k["Kind"]}_{name}", '
-                              f'group = "UI_SF_{k["Kind"]}Group_Game", clip = "{clip}", grip = "{grip}" }}\n')
+            pose_lines.append(f'SF.register{k["Kind"]}Pose{{\n    id = "{pose_id}", name = "UI_SF_{k["Kind"]}_{name}",\n'
+                              f'    group = "UI_SF_{k["Kind"]}Group_Game", clip = "{clip}", grip = "{grip}",\n}}\n')
     with open(POSE_LUA, "w", encoding="utf-8") as f:
         f.write("".join(pose_lines))
     print(f"Wrote {len(POSES)} guard, {len(REST_POSES)} rest and {len(SNEAK_POSES)} sneak poses (one AnimSet node each) to {os.path.relpath(POSE_LUA, ROOT)}")
