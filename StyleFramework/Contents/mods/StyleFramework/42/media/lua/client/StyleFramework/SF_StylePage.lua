@@ -22,7 +22,8 @@
 -- - SF HK 1..3 are the shared ability slots; the ability button opens the ability picker (the old Abilities tab,
 --   folded in here) to put an ability in that slot. Their chain buttons are placeholders until techniques land.
 -- - The ability and school pickers are sub-views of this page (no separate window or tab). The chain editor stays a
---   window. Everything is read and written through the public API, so another mod could build its own page the same way.
+--   window. Everything is read and written through the public API, so another mod could build its own page the same
+--   way.
 require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Moves"
 require "StyleFramework/SF_Attacks"
@@ -181,7 +182,8 @@ local function readView(player)
         defaultChain = SF.defaultChain(player, weapon), next = next, weapon = weapon,
         guardKey = SF.itemKey(weapon),
         poses = { guard = { pose = pose, picked = picked }, rest = { pose = rest, picked = restPicked },
-            sneak = { pose = sneak, picked = sneakPicked }, aim = { pose = aim, picked = aimPicked } }, layers = schoolLayers(player, loadout),
+            sneak = { pose = sneak, picked = sneakPicked }, aim = { pose = aim, picked = aimPicked } },
+        layers = schoolLayers(player, loadout),
         chosen = SF.getChosenLayerId(player),
         blocks = SF.knownBlockAbilities(player), blockPick = SF.getGuardAbilityId(player),
         guardActive = SF.guardAbilityFor(player, SF.guardItem(player)),
@@ -327,7 +329,8 @@ function SFAbilityPicker:refresh(force)
             if #known > 0 then
                 add(tr(group), { head = true, group = group, select = { kind = "group", id = group } })
                 for _, ability in ipairs(known) do
-                    add(tr(ability.name), { ability = ability, group = group, select = { kind = "ability", id = ability.id } })
+                    add(tr(ability.name), { ability = ability, group = group,
+                        select = { kind = "ability", id = ability.id } })
                 end
             end
         end
@@ -487,7 +490,8 @@ function SFAbilityPicker:detailLines()
                 parts[#parts + 1] = tr(SF.getResource(id).name) .. " " .. SF.formatResource(id, cost[id])
             end
         end
-        parts[#parts + 1] = getText("UI_SF_Abilities_Cooldown", string.format("%.1f", SF.abilityCooldown(player, ability)))
+        parts[#parts + 1] = getText("UI_SF_Abilities_Cooldown",
+            string.format("%.1f", SF.abilityCooldown(player, ability)))
         while #lines >= DETAIL_LINES do
             lines[#lines] = nil
         end
@@ -579,7 +583,8 @@ function SFLayerPicker:createChildren()
     self.chooseButton = ISButton:new(0, row1, half, BUTTON_HGT, getText("UI_SF_Choose"), self, SFLayerPicker.onChoose)
     self.chooseButton:initialise()
     self:addChild(self.chooseButton)
-    self.clearButton = ISButton:new(half + PAD, row1, half, BUTTON_HGT, getText("UI_SF_Clear"), self, SFLayerPicker.onClear)
+    self.clearButton = ISButton:new(half + PAD, row1, half, BUTTON_HGT, getText("UI_SF_Clear"), self,
+        SFLayerPicker.onClear)
     self.clearButton:initialise()
     self:addChild(self.clearButton)
     self.fullHeight = row1 + BUTTON_HGT + PAD
@@ -767,7 +772,8 @@ function SFBlockPicker:createChildren()
     self.chooseButton = ISButton:new(0, row1, half, BUTTON_HGT, getText("UI_SF_Choose"), self, SFBlockPicker.onChoose)
     self.chooseButton:initialise()
     self:addChild(self.chooseButton)
-    self.clearButton = ISButton:new(half + PAD, row1, half, BUTTON_HGT, getText("UI_SF_Clear"), self, SFBlockPicker.onClear)
+    self.clearButton = ISButton:new(half + PAD, row1, half, BUTTON_HGT, getText("UI_SF_Clear"), self,
+        SFBlockPicker.onClear)
     self.clearButton:initialise()
     self:addChild(self.clearButton)
     self.fullHeight = row1 + BUTTON_HGT + PAD
@@ -791,7 +797,8 @@ function SFBlockPicker:refresh(force)
     local known = isSneak and (SF.knownSneakAbilities and SF.knownSneakAbilities(player) or {})
         or SF.knownBlockAbilities(player)
     for _, ability in ipairs(known) do
-        local item = list:addItem(tr(ability.name), { ability = ability, select = { kind = self.mode or "block", id = ability.id } })
+        local item = list:addItem(tr(ability.name),
+            { ability = ability, select = { kind = self.mode or "block", id = ability.id } })
         if sameSelection(item.item.select, self.selected) then
             list.selected = item.itemindex
         end
@@ -814,7 +821,8 @@ end
 
 function SFBlockPicker:currentPick(player)
     if not player then return nil end
-    return self.mode == "sneak" and (SF.getSneakAbilityId and SF.getSneakAbilityId(player)) or SF.getGuardAbilityId(player)
+    return self.mode == "sneak" and (SF.getSneakAbilityId and SF.getSneakAbilityId(player))
+        or SF.getGuardAbilityId(player)
 end
 
 function SFBlockPicker:updateButtons()
@@ -986,7 +994,7 @@ function SFStylePage:createChildren()
     section("rest", getText("UI_SF_Sec_Rest"), SFStylePage.onRestAbility, SFStylePage.onRestChain)
     for slot = 1, SF.ABILITY_SLOTS do
         section("hk" .. slot, getText("UI_SF_Sec_HK", "SF HK " .. slot, getText("UI_SF_Abilities_Empty")),
-            function(self) self:openAbilities(slot) end, function(self) self:openTechnique(slot) end)
+            function(page) page:openAbilities(slot) end, function(page) page:openTechnique(slot) end)
     end
     self.mainHeight = y
     self.abilityPicker = SFAbilityPicker:new(PAD, self.headerH, self)
