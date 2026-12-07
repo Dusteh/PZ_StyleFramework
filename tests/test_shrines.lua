@@ -208,8 +208,25 @@ local function run()
     check(ok, "summon: tests ran without error: " .. tostring(err))
 end
 
+-- SF_Summon.lua loaded on its own (the game auto-loads it after SF_Shrines.lua) defines nothing.
+local function standalone(shared)
+    local chunk = loadfile(shared .. "StyleFramework/SF_Summon.lua")
+    local before = {}
+    for k in pairs(_G) do before[k] = true end
+    local mod = chunk and chunk()
+    local added = {}
+    for k in pairs(_G) do
+        if not before[k] then added[#added + 1] = tostring(k) end
+    end
+    check(type(mod) == "table" and type(mod.setup) == "function", "summon module: returns { setup }")
+    check(#added == 0, "summon module: loading it alone adds no globals: " .. table.concat(added, ","))
+    check(require "StyleFramework/SF_Summon" ~= mod and SF.summonCharacter ~= nil,
+        "summon module: a fresh load does not disturb the SF_Shrines.lua setup")
+end
+
 return function(T)
     check = T.check
     SF = require "StyleFramework/SF_Shrines"
+    standalone(T.shared)
     run()
 end
