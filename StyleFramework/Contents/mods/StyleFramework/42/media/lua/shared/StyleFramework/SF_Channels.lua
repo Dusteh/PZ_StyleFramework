@@ -165,48 +165,74 @@ function Channels.worldTick(now)
     end
 end
 
+-- Whether a still channel's caster is walking now; keeps when that walk began (run.walkingFrom).
+local function trackWalking(caster, run, now)
+    local walking = run.def.still ~= false and caster.isPlayerMoving ~= nil and caster:isPlayerMoving()
+    if walking then
+        run.walkingFrom = run.walkingFrom or now
+    else
+        run.walkingFrom = nil
+    end
+    return walking
+end
+
+-- Why a client-side run ends by its caster, target or time ("gone", "time", "walked"), or nil.
+local function lifeEnded(caster, run, now)
+    if not alive(caster) or (run.target and run.target ~= caster and not alive(run.target)) then
+        return "gone"
+    elseif (now - run.fromMs) / 1000 >= run.max then
+        return "time"
+    elseif run.walkingFrom and now - run.walkingFrom >= Channels.WALK_MS then
+        return "walked"
+    end
+    return nil
+end
+
+-- Why a client-side run ends by its drift or upkeep ("moved", "spent"), or nil.
+local function placeOrPurseEnded(stats, upkeep, dx, dy, move)
+    if move and dx * dx + dy * dy > move * move then
+        return "moved"
+    elseif upkeep > 0 and stats:get(CharacterStat.ENDURANCE) < upkeep then
+        return "spent"
+    end
+    return nil
+end
+
+-- Pays (or gives back) a moment's upkeep and runs the client's tick: "ended" when it fails or says false, else nil.
+local function payAndTick(caster, run, stats, upkeep, seconds)
+    if upkeep > 0 then
+        stats:remove(CharacterStat.ENDURANCE, upkeep)
+    elseif upkeep < 0 then
+        stats:add(CharacterStat.ENDURANCE, -upkeep)
+    end
+    if run.def.clientTick then
+        local ok, more = pcall(run.def.clientTick, caster, run.target, run.data, seconds)
+        if not ok or more == false then return "ended" end
+    end
+    return nil
+end
+
+local function clientTickRun(caster, id, run, now)
+    local seconds = (now - run.last) / 1000
+    run.last = now
+    local stats = caster:getStats()
+    local upkeep = value(run.def.endurancePerSecond, caster, run.data) * seconds
+    local dx, dy = caster:getX() - run.x, caster:getY() - run.y
+    local move = run.def.move
+    if move == nil then move = Channels.DRIFT_TILES end
+    local walking = trackWalking(caster, run, now)
+    local why = lifeEnded(caster, run, now) or placeOrPurseEnded(stats, upkeep, dx, dy, move)
+        or payAndTick(caster, run, stats, upkeep, seconds)
+    if why then
+        SF.stopChannel(caster, id, why, { drift = string.format("%.2f", math.sqrt(dx * dx + dy * dy)),
+            walking = walking })
+    end
+end
+
 function Channels.clientTick(now)
     for caster, mine in pairs(here) do
         for id, run in pairs(mine) do
-            local seconds = (now - run.last) / 1000
-            run.last = now
-            local why = nil
-            local stats = caster:getStats()
-            local upkeep = value(run.def.endurancePerSecond, caster, run.data) * seconds
-            local dx, dy = caster:getX() - run.x, caster:getY() - run.y
-            local move = run.def.move
-            if move == nil then move = Channels.DRIFT_TILES end
-            local walking = run.def.still ~= false and caster.isPlayerMoving ~= nil and caster:isPlayerMoving()
-            if walking then
-                run.walkingFrom = run.walkingFrom or now
-            else
-                run.walkingFrom = nil
-            end
-            if not alive(caster) or (run.target and run.target ~= caster and not alive(run.target)) then
-                why = "gone"
-            elseif (now - run.fromMs) / 1000 >= run.max then
-                why = "time"
-            elseif run.walkingFrom and now - run.walkingFrom >= Channels.WALK_MS then
-                why = "walked"
-            elseif move and dx * dx + dy * dy > move * move then
-                why = "moved"
-            elseif upkeep > 0 and stats:get(CharacterStat.ENDURANCE) < upkeep then
-                why = "spent"
-            else
-                if upkeep > 0 then
-                    stats:remove(CharacterStat.ENDURANCE, upkeep)
-                elseif upkeep < 0 then
-                    stats:add(CharacterStat.ENDURANCE, -upkeep)
-                end
-                if run.def.clientTick then
-                    local ok, more = pcall(run.def.clientTick, caster, run.target, run.data, seconds)
-                    if not ok or more == false then why = "ended" end
-                end
-            end
-            if why then
-                SF.stopChannel(caster, id, why, { drift = string.format("%.2f", math.sqrt(dx * dx + dy * dy)),
-                    walking = walking })
-            end
+            clientTickRun(caster, id, run, now)
         end
     end
 end
