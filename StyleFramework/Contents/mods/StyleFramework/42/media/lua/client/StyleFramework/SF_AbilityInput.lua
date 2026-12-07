@@ -114,7 +114,8 @@ Events.OnTick.Add(function()
         if not down then
             if slotDown[slot] then
                 local ab = SF.getAbilitySlot(character, slot)
-                if ab and SF.isHoldChannel and SF.isHoldChannel(ab.id) and SF.isChanneling and SF.isChanneling(character, ab.id) then
+                if ab and SF.isHoldChannel and SF.isHoldChannel(ab.id)
+                    and SF.isChanneling and SF.isChanneling(character, ab.id) then
                     SF.stopChannel(character, ab.id, "released")
                 end
             end
@@ -182,8 +183,10 @@ if Events and Events.OnPreUIDraw then
         end
         local frac = math.min(1, math.max(0, left / total))
         local zoom = getCore():getZoom(0)
-        local sx = (IsoUtils.XToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0) - getCameraOffX()) / zoom
-        local sy = (IsoUtils.YToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0) - getCameraOffY()) / zoom
+        local sx = (IsoUtils.XToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0)
+            - getCameraOffX()) / zoom
+        local sy = (IsoUtils.YToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0)
+            - getCameraOffY()) / zoom
         local w, h = BAR_W / zoom, BAR_H / zoom
         local x, y = sx - w / 2, sy - h / 2
         local c = ability.colour or { 0.75, 0.85, 1.0 }
