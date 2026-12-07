@@ -149,6 +149,43 @@ function SFShrineWindow:selectAction(act)
     self:refreshPicker()
 end
 
+-- An item's name for the window: its display name, or its full type.
+local function itemLabel(item)
+    return (item.getDisplayName and item:getDisplayName()) or item:getFullType()
+end
+
+-- Item rows: every inventory item the action accepts.
+local function addItemRows(win, act)
+    local inv = win.player and win.player:getInventory()
+    if inv and inv.getItems then
+        local all = inv:getItems()
+        for i = 0, all:size() - 1 do
+            local item = all:get(i)
+            if item and (type(act.accepts) ~= "function" or act.accepts(item, win.player)) then
+                win.pickerList:addItem(itemLabel(item), item)
+            end
+        end
+    end
+end
+
+-- Character rows: the action's own targets, or everyone SF.listSummonTargets offers.
+local function addCharacterRows(win, act)
+    local targets = type(act.targets) == "function"
+        and act.targets(win.player, win.shrineObj)
+        or SF.listSummonTargets(win.player)
+    for _, t in ipairs(targets or {}) do
+        win.pickerList:addItem(t.label or t.name, t)
+    end
+end
+
+-- Selects the picker's first row, if any, and makes its item the payload.
+local function pickFirst(win)
+    if #win.pickerList.items > 0 then
+        win.pickerList.selected = 1
+        win.selectedPayload = win.pickerList.items[1].item
+    end
+end
+
 function SFShrineWindow:refreshPicker()
     self.pickerList:clear()
     self.selectedPayload = nil
@@ -157,34 +194,13 @@ function SFShrineWindow:refreshPicker()
 
     if act.kind == "item" then
         self.pickerList:setVisible(true)
-        local inv = self.player and self.player:getInventory()
-        if inv and inv.getItems then
-            local all = inv:getItems()
-            for i = 0, all:size() - 1 do
-                local item = all:get(i)
-                if item and (type(act.accepts) ~= "function" or act.accepts(item, self.player)) then
-                    local label = (item.getDisplayName and item:getDisplayName()) or item:getFullType()
-                    self.pickerList:addItem(label, item)
-                end
-            end
-        end
-        if #self.pickerList.items > 0 then
-            self.pickerList.selected = 1
-            self.selectedPayload = self.pickerList.items[1].item
-        end
+        addItemRows(self, act)
+        pickFirst(self)
         self.execBtn:setTitle(act.buttonLabel or ("Channel (" .. tostring(act.castSeconds or 10) .. "s)"))
     elseif act.kind == "character" then
         self.pickerList:setVisible(true)
-        local targets = type(act.targets) == "function"
-            and act.targets(self.player, self.shrineObj)
-            or SF.listSummonTargets(self.player)
-        for _, t in ipairs(targets or {}) do
-            self.pickerList:addItem(t.label or t.name, t)
-        end
-        if #self.pickerList.items > 0 then
-            self.pickerList.selected = 1
-            self.selectedPayload = self.pickerList.items[1].item
-        end
+        addCharacterRows(self, act)
+        pickFirst(self)
         self.execBtn:setTitle(act.buttonLabel or "Summon")
     else
         self.pickerList:setVisible(false)
@@ -247,6 +263,43 @@ function SFShrineWindow:onExecute()
     end
 end
 
+-- Simple 2-line wrap: past 54 characters, breaks after the last space within them (or at 54).
+local function wrapTwo(desc)
+    local line1, line2 = desc, nil
+    if #desc > 54 then
+        local sp = desc:sub(1, 54):match("^.*()%s") or 54
+        line1 = desc:sub(1, sp)
+        line2 = desc:sub(sp + 1)
+    end
+    return line1, line2
+end
+
+-- The action's name, description and its kind's prompt, right of the action list.
+local function drawAction(win, act, rightX, top)
+    local c = win.shrineDef.colour or { 0.8, 0.9, 1.0 }
+    win:drawText(act.name or act.id, rightX, top, c[1], c[2], c[3], 1, FONT_MED)
+    local line1, line2 = wrapTwo(tostring(act.description or ""))
+    win:drawText(line1, rightX, top + 24, 0.85, 0.85, 0.88, 1, FONT_SMALL)
+    if line2 then
+        win:drawText(line2, rightX, top + 40, 0.85, 0.85, 0.88, 1, FONT_SMALL)
+    end
+    if act.kind == "item" then
+        local selName = win.selectedPayload and itemLabel(win.selectedPayload) or "(drag item here or pick below)"
+        win:drawText("Item: " .. selName, rightX, top + 64, 0.95, 0.9, 0.65, 1, FONT_SMALL)
+    elseif act.kind == "character" then
+        win:drawText("Select survivor to summon:", rightX, top + 64, 0.9, 0.9, 0.95, 1, FONT_SMALL)
+    end
+end
+
+-- The status line at the bottom: green when ok, red when not.
+local function drawStatus(win, pad)
+    if win.statusMsg and win.statusMsg ~= "" then
+        local r, g, b = 0.5, 0.95, 0.6
+        if not win.statusOk then r, g, b = 1.0, 0.45, 0.45 end
+        win:drawText(win.statusMsg, pad, win.height - 28, r, g, b, 1, FONT_SMALL)
+    end
+end
+
 function SFShrineWindow:prerender()
     ISCollapsableWindow.prerender(self)
     local pad = 12
@@ -254,35 +307,9 @@ function SFShrineWindow:prerender()
     local rightX = pad + 210 + 12
     local act = self.currentAction
     if act then
-        local c = self.shrineDef.colour or { 0.8, 0.9, 1.0 }
-        self:drawText(act.name or act.id, rightX, top, c[1], c[2], c[3], 1, FONT_MED)
-        local desc = tostring(act.description or "")
-        -- Simple 2-line wrap
-        local line1, line2 = desc, nil
-        if #desc > 54 then
-            local sp = desc:sub(1, 54):match("^.*()%s") or 54
-            line1 = desc:sub(1, sp)
-            line2 = desc:sub(sp + 1)
-        end
-        self:drawText(line1, rightX, top + 24, 0.85, 0.85, 0.88, 1, FONT_SMALL)
-        if line2 then
-            self:drawText(line2, rightX, top + 40, 0.85, 0.85, 0.88, 1, FONT_SMALL)
-        end
-        if act.kind == "item" then
-            local selName = self.selectedPayload
-                and ((self.selectedPayload.getDisplayName and self.selectedPayload:getDisplayName())
-                    or self.selectedPayload:getFullType())
-                or "(drag item here or pick below)"
-            self:drawText("Item: " .. selName, rightX, top + 64, 0.95, 0.9, 0.65, 1, FONT_SMALL)
-        elseif act.kind == "character" then
-            self:drawText("Select survivor to summon:", rightX, top + 64, 0.9, 0.9, 0.95, 1, FONT_SMALL)
-        end
+        drawAction(self, act, rightX, top)
     end
-    if self.statusMsg and self.statusMsg ~= "" then
-        local r, g, b = 0.5, 0.95, 0.6
-        if not self.statusOk then r, g, b = 1.0, 0.45, 0.45 end
-        self:drawText(self.statusMsg, pad, self.height - 28, r, g, b, 1, FONT_SMALL)
-    end
+    drawStatus(self, pad)
 end
 
 function SFShrineWindow:close()
