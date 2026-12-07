@@ -373,6 +373,11 @@ local function readViews(k, page)
     cleanUp(k)
 end
 
+-- The page's widgets, headings and detail lines (tests/style_page_layout.lua), against this file's setup.
+local function layout(k)
+    dofile(k.T.here .. "/tests/style_page_layout.lua")(k, cleanUp)
+end
+
 return function(T)
     local k = setup(T)
     refreshRows(k)
@@ -380,4 +385,5 @@ return function(T)
     callbacks(k)
     module(k)
     readViews(k, k.page)
+    layout(k)
 end
