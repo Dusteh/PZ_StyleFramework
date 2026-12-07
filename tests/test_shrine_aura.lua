@@ -300,6 +300,7 @@ local function consumeMatching()
     end
     local r = pack(SH.checkConsumeOnRead(rd, item("Base.Book")))
     check(r.n == 1 and r[1] == false and #rd.inv.gone == 0, "consume: no rule matches -> false, nothing removed")
+    check(SH.checkConsumeOnRead(rd, item("X.Mod.Holo")) == false, "consume: a string rule is a prefix only")
     check(SH.checkConsumeOnRead(rd, { bad = true }) == false, "consume: a failing or non-true matcher -> no match")
     local cont = { gone = {} }
     function cont.Remove(_, it) cont.gone[#cont.gone + 1] = it end
@@ -368,7 +369,25 @@ local function freshLoad(shared)
     for k, v in pairs(savedSF) do SF[k] = v end
 end
 
+-- SF_ShrineAura.lua loaded on its own (the game auto-loads it before SF_Shrines.lua) defines and registers nothing.
+local function standalone(shared)
+    local nTick, nStart = #Events.OnTick.fns, #Events.OnGameStart.fns
+    local before = {}
+    for k in pairs(_G) do before[k] = true end
+    local chunk = loadfile(shared .. "StyleFramework/SF_ShrineAura.lua")
+    local mod = chunk and chunk()
+    local added = {}
+    for k in pairs(_G) do
+        if not before[k] then added[#added + 1] = tostring(k) end
+    end
+    check(type(mod) == "table" and type(mod.setup) == "function", "aura module: returns { setup }")
+    check(#added == 0, "aura module: loading it alone adds no globals: " .. table.concat(added, ","))
+    check(#Events.OnTick.fns == nTick and #Events.OnGameStart.fns == nStart,
+        "aura module: loading it alone registers no events")
+end
+
 local function run(shared)
+    standalone(shared)
     local saved = {}
     for _, k in ipairs(GLOBALS) do saved[k] = rawget(_G, k) end
     local savedIsNpc = SF.isNpc
