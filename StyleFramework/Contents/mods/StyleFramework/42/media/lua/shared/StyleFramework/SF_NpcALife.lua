@@ -49,7 +49,8 @@ end
 local function animations()
     local A = ProjectALife
     local Animations = type(A) == "table" and A.Animations or nil
-    if type(Animations) ~= "table" or type(Animations.apply) ~= "function" or type(Animations.registerPreset) ~= "function" then
+    if type(Animations) ~= "table" or type(Animations.apply) ~= "function"
+        or type(Animations.registerPreset) ~= "function" then
         return nil
     end
     return Animations
@@ -130,7 +131,10 @@ SF.registerNpcKind("alife", {
         local function add(id, name)
             if id == nil or tostring(id) == "" or seen[tostring(id)] then return end
             seen[tostring(id)] = true
-            out[#out + 1] = { id = tostring(id), name = (type(name) == "string" and name ~= "") and name or tostring(id) }
+            out[#out + 1] = {
+                id = tostring(id),
+                name = (type(name) == "string" and name ~= "") and name or tostring(id),
+            }
         end
         -- Primary: Project A-Life 42.20+ Catalog (ProjectALife.Catalog.current or Catalog.load()).
         local catalog = type(A) == "table" and A.Catalog or nil
@@ -323,7 +327,8 @@ SF.registerNpcKind("alife", {
             return false
         end
         local Combat = ProjectALife.Combat
-        if type(Combat) == "table" and type(Combat.presentHumanHit) == "function" and type(Combat.nowMs) == "function" then
+        if type(Combat) == "table" and type(Combat.presentHumanHit) == "function"
+            and type(Combat.nowMs) == "function" then
             pcall(Combat.presentHumanHit, npc, attacker, dealt, outcome == "blocked" and "body" or zone, true,
                 Combat.nowMs())
         end

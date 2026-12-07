@@ -493,7 +493,7 @@ if SF.addHitGuard then
     SF.addHitGuard("sf_pacified", Powers.pacifiedGuard)
 end
 
--- Places and things ----------------------------------------------------------------------------------------------------
+-- Places and things ---------------------------------------------------------------------------------------------------
 
 function SF.reachPoint(x0, y0, x1, y1, z, opts)
     opts = opts or {}

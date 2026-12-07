@@ -178,7 +178,8 @@ end
 
 -- Installers: each adapter's fn(), run once its mod's Lua is all loaded (SF_NpcMods.lua runs them).
 Npcs.installers = Npcs.installers or {}
--- fn runs with Npcs.installingHolder.value set to name, so the wraps it makes answer to name's switch (Npcs.setAdapter).
+-- fn runs with Npcs.installingHolder.value set to name, so the wraps it makes answer to name's switch
+-- (Npcs.setAdapter).
 function Npcs.addInstaller(name, fn)
     Npcs.installers[#Npcs.installers + 1] = { name = name, fn = function(...)
         return Npcs.during(Npcs.installingHolder, name, fn, ...)

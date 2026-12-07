@@ -6,7 +6,8 @@
 --   SF.strikeEnvironment(character, square, dx, dy, {
 --       doorsAndWindows = true, -- map doors, windows and garage doors on the edge struck
 --       walls = false,          -- map walls on that edge
---       worldObjects = true,    -- map fences on the edge, and furniture, appliances and containers in the square beyond
+--       worldObjects = true,    -- map fences on the edge, and furniture, appliances and containers in the
+--                               -- square beyond
 --       playerBuilt = false,    -- anything a player built (IsoThumpable), whatever the above say
 --       vegetation = true,      -- trees, bushes and tall grass in the square beyond
 --       fire = false,           -- true: set a fire beyond the edge instead of destroying (never on `square`)

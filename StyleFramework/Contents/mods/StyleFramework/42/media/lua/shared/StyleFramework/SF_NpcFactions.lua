@@ -1,7 +1,8 @@
 -- Unified NPC Faction Apply Lists: allows any Style Framework mod (Photon Sword, Awakened, third-party mods) to
 -- register its own per-mod apply list of NPC factions/clans from whichever NPC mods are loaded (Echoes of Humanity,
 -- Project A-Life, Bandits, Knoxbound Survivors). Members of selected factions are guaranteed to receive that mod's
--- registered NPC equipment (SF.addNpcWeapon { applyList = id }) and/or abilities (SF.registerNpcAbilityKit { applyList = id }).
+-- registered NPC equipment (SF.addNpcWeapon { applyList = id }) and/or abilities
+-- (SF.registerNpcAbilityKit { applyList = id }).
 --
 --   local SF = require "StyleFramework/SF_NpcFactions"
 --
@@ -9,7 +10,8 @@
 --       name = "My Mod",
 --       description = "Selected factions' NPCs carry My Mod gear and powers.",
 --       colour = { 0.4, 0.85, 1.0 },
---       sandboxOption = "MyMod.NpcApplyFactions", -- optional: renders a pre-populated faction picker in Sandbox Settings
+--       -- optional: renders a pre-populated faction picker in Sandbox Settings
+--       sandboxOption = "MyMod.NpcApplyFactions",
 --   })
 --
 --   SF.registerSandboxFactionOption(optionName, listId) -- marks a sandbox string option to use the faction picker UI
