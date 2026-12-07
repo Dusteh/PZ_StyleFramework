@@ -725,30 +725,25 @@ function SFTest.bodies()
     Events.OnTick.Add(tick)
 end
 
-function SFTest.enhancements()
-    local p = getSpecificPlayer(0)
-    local track, enh = "sfdev_track", "sfdev_enh"
-    local lines, fails, checks = {}, 0, 0
-    local function check(ok, message)
-        checks = checks + 1
-        if not ok then fails = fails + 1 end
-        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
-        print("[SFTest] " .. lines[#lines])
+local function contains(list, value)
+    for _, v in ipairs(list or {}) do
+        if v == value then return true end
     end
-    -- The player's own state on the dev track is put back at the end.
+    return false
+end
+
+local function playerProgression(p)
     local md = p:getModData()
     md.StyleFramework = md.StyleFramework or {}
     md.StyleFramework.progression = md.StyleFramework.progression or {}
-    local progression = md.StyleFramework.progression
-    local was = progression[track]
-    progression[track] = nil
+    return md.StyleFramework.progression
+end
+
+local function enhancementSteps(p, track, enh, check)
     local def = SF.getProgressionTrack(track)
     check(def ~= nil and def.thresholds[1] == 2 and def.thresholds[2] == 4,
         "the dev kit registers sfdev_track, slots at 2 and 4 points")
-    local tracks = SF.findTracksForItem("Base.Katana")
-    local forKatana = false
-    for _, id in ipairs(tracks) do if id == track then forKatana = true end end
-    check(forKatana, "it's a track for the katana")
+    check(contains(SF.findTracksForItem("Base.Katana"), track), "it's a track for the katana")
     local e = SF.getEnhancement(enh)
     check(e ~= nil and e.target == track, "sfdev_enh is registered for it")
     local ok, why = SF.equipEnhancement(p, track, 1, enh)
@@ -761,17 +756,32 @@ function SFTest.enhancements()
     check(ok and SF.hasEnhancement(p, track, enh), "sfdev_enh equips in slot 1 (" .. tostring(why) .. ")")
     ok, why = SF.equipEnhancement(p, track, 2, enh)
     check(not ok and why == "Slot not unlocked", "slot 2 stays locked at 2 points (" .. tostring(why) .. ")")
-    local shown = SFDevKit.enhancements()
-    local listed = false
-    for _, l in ipairs(shown or {}) do
-        if l == track .. ": points=2 unlocked=1 equipped=" .. enh then listed = true end
-    end
+    local listed = contains(SFDevKit.enhancements(), track .. ": points=2 unlocked=1 equipped=" .. enh)
     check(listed, "SFDevKit.enhancements() lists it: points=2 unlocked=1 equipped=sfdev_enh")
     ok, why = SF.unequipEnhancement(p, track, 1)
     check(ok and not SF.hasEnhancement(p, track, enh), "it unequips (" .. tostring(why) .. ")")
     ok = SF.unequipEnhancement(p, track, 1)
     check(not ok, "an empty slot can't be unequipped")
+end
+
+function SFTest.enhancements()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local track, enh = "sfdev_track", "sfdev_enh"
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    -- The player's own state on the dev track is put back at the end, even if a step errors.
+    local progression = playerProgression(p)
+    local was = progression[track]
+    progression[track] = nil
+    local ran, err = pcall(enhancementSteps, p, track, enh, check)
     progression[track] = was
+    if not ran then check(false, "error: " .. tostring(err)) end
     local summary = string.format("Style Framework enhancements: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
