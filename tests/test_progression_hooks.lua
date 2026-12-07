@@ -1,9 +1,9 @@
 -- Progression hook tests: settled swings award points to the weapon's progression tracks.
 -- Loaded by tests/offline.lua, which passes a shared table of helpers (check, Player, Item, SF, ...).
-return function(T)
-    local check, Player, Item, SF = T.check, T.Player, T.Item, T.SF
+local tag = "prog_hook_tag"
 
-    local tag = "prog_hook_tag"
+-- Fixtures: a weapon stub carrying item tags, and a full aim -> swing -> settle -> finish cycle.
+local function makeHelpers(Item, SF)
     local function blade(fullType, tags)
         local item = Item(fullType, { weapon = true })
         function item:hasTag(t)
@@ -14,18 +14,6 @@ return function(T)
             return false
         end
         return item
-    end
-    local tagged = blade("Base.ProgHookBlade", { tag })
-    local plain = blade("Base.ProgHookPlain", {})
-
-    SF.registerProgressionTrack({ id = "prog_hook_track", thresholds = { 100 }, itemTags = { tag }, pointsPerUse = 3 })
-    -- A style with attacks but NO onSwing callback.
-    SF.registerStyle{ id = "prog_hook_style", slot = "both", items = { "Base.ProgHookBlade", "Base.ProgHookPlain" },
-        priority = 1000, attacks = { combo = { "p1", "p2" } } }
-
-    local function points(p)
-        local prog = SF.getProgression(p, "prog_hook_track")
-        return prog and prog.points
     end
     local function settledSwing(p, weapon, opts)
         opts = opts or {}
@@ -38,6 +26,24 @@ return function(T)
         SF.attackTick(p) -- settles the pending swing
         SF.attackFinished(p, weapon)
         p.shove = false
+    end
+    return blade, settledSwing
+end
+
+-- Attack hook without onSwing: tagged weapons award points; untagged weapons and shoves do not.
+local function noOnSwingScenario(H)
+    local check, Player, SF, blade, settledSwing = H.check, H.Player, H.SF, H.blade, H.settledSwing
+    local tagged = blade("Base.ProgHookBlade", { tag })
+    local plain = blade("Base.ProgHookPlain", {})
+
+    SF.registerProgressionTrack({ id = "prog_hook_track", thresholds = { 100 }, itemTags = { tag }, pointsPerUse = 3 })
+    -- A style with attacks but NO onSwing callback.
+    SF.registerStyle{ id = "prog_hook_style", slot = "both", items = { "Base.ProgHookBlade", "Base.ProgHookPlain" },
+        priority = 1000, attacks = { combo = { "p1", "p2" } } }
+
+    local function points(p)
+        local prog = SF.getProgression(p, "prog_hook_track")
+        return prog and prog.points
     end
 
     -- Success: a style without onSwing still awards the tagged weapon's track pointsPerUse.
@@ -57,7 +63,10 @@ return function(T)
     check(points(q) == 0, "progression hook: a weapon without the track's tag adds no points")
     settledSwing(q, tagged, { shove = true })
     check(points(q) == 0, "progression hook: a shove (not a counted swing) adds no points")
+end
 
+local function abilityScenario(H)
+    local check, Player, SF = H.check, H.Player, H.SF
     -- Ability hook (SF_Abilities): using an ability that belongs to a track grants that track's pointsPerUse.
     SF.registerAbility({ id = "prog_hook_ability", known = function() return true end, range = 3,
         aim = function() return nil end })
@@ -90,22 +99,28 @@ return function(T)
     okUse = SF.useAbility(a, "prog_hook_refused")
     check(not okUse and trackPoints(a, "prog_hook_refused_track") == 0,
         "progression hook: a refused ability use adds no points")
+end
 
+-- Returns the onSwing style's weapon and a counter table ({ swung = n }) incremented by its onSwing.
+local function onSwingScenario(H)
+    local check, Player, SF, blade, settledSwing = H.check, H.Player, H.SF, H.blade, H.settledSwing
     -- Attack hook with onSwing: a tagged-weapon swing grants points, and crossing a threshold unlocks a slot.
     local swingTag = "prog_hook_swing_tag"
     local swingBlade = blade("Base.ProgHookSwingBlade", { swingTag })
-    local swung = 0
+    local counter = { swung = 0 }
     SF.registerProgressionTrack({ id = "prog_hook_swing_track", thresholds = { 5, 50 }, itemTags = { swingTag },
         pointsPerUse = 3 })
     SF.registerStyle{ id = "prog_hook_swing_style", slot = "both", items = { "Base.ProgHookSwingBlade" },
-        priority = 1001, attacks = { combo = { "p1", "p2" }, onSwing = function() swung = swung + 1 end } }
+        priority = 1001, attacks = { combo = { "p1", "p2" }, onSwing = function()
+            counter.swung = counter.swung + 1
+        end } }
     local s = Player(74)
     SF.initVariables(s)
     check(SF.getProgression(s, "prog_hook_swing_track").unlockedSlots == 0,
         "progression hook: no slot unlocked before any swing")
     settledSwing(s, swingBlade)
     local prog = SF.getProgression(s, "prog_hook_swing_track")
-    check(swung >= 1, "progression hook: the style's onSwing ran")
+    check(counter.swung >= 1, "progression hook: the style's onSwing ran")
     check(prog.points == 3 and prog.unlockedSlots == 0,
         "progression hook: an onSwing style's swing adds pointsPerUse, below the threshold no slot (got "
         .. tostring(prog.points) .. "/" .. tostring(prog.unlockedSlots) .. ")")
@@ -118,7 +133,12 @@ return function(T)
     settledSwing(s, swingBlade, { shove = true })
     prog = SF.getProgression(s, "prog_hook_swing_track")
     check(prog.points == 6 and prog.unlockedSlots == 1, "progression hook: a shove in an onSwing style adds nothing")
+    return swingBlade, counter
+end
 
+-- Stubs SF.findTracksForItem and print, and restores both before any check runs.
+local function failingAwardScenario(H, swingBlade, counter)
+    local check, Player, SF, settledSwing = H.check, H.Player, H.SF, H.settledSwing
     -- Failure: a throwing findTracksForItem never breaks a swing, and is reported once (not once per swing).
     local realFind, realPrint = SF.findTracksForItem, print
     local reports = 0
@@ -130,14 +150,14 @@ return function(T)
     end
     local f = Player(75)
     SF.initVariables(f)
-    local swungBefore = swung
+    local swungBefore = counter.swung
     local okSwing, swingErr = pcall(function()
         settledSwing(f, swingBlade)
         settledSwing(f, swingBlade)
     end)
     SF.findTracksForItem, print = realFind, realPrint
     check(okSwing, "progression hook: a failing award does not raise out of the swing (" .. tostring(swingErr) .. ")")
-    check(swung == swungBefore + 2, "progression hook: swings still settle (onSwing ran) when the award fails")
+    check(counter.swung == swungBefore + 2, "progression hook: swings still settle (onSwing ran) when the award fails")
     check(reports == 1, "progression hook: a failing award is reported exactly once (got " .. reports .. ")")
     check(SF.getProgression(f, "prog_hook_swing_track").points == 0,
         "progression hook: a failing award adds no points")
@@ -145,4 +165,13 @@ return function(T)
     settledSwing(f, swingBlade)
     check(SF.getProgression(f, "prog_hook_swing_track").points == 3,
         "progression hook: awards resume once the stub is restored")
+end
+
+return function(T)
+    local blade, settledSwing = makeHelpers(T.Item, T.SF)
+    local H = { check = T.check, Player = T.Player, SF = T.SF, blade = blade, settledSwing = settledSwing }
+    noOnSwingScenario(H)
+    abilityScenario(H)
+    local swingBlade, counter = onSwingScenario(H)
+    failingAwardScenario(H, swingBlade, counter)
 end
