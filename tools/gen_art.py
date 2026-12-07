@@ -20,7 +20,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "common"))
-import pzart  # noqa: E402
+import pzart
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SS = 4  # supersampling

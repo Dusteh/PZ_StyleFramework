@@ -21,6 +21,7 @@ Usage: make_dodge.py [--pz PATH_TO_projectzomboid] [--out DIR]   (default: the m
 """
 
 import argparse
+import itertools
 import os
 import re
 import sys
@@ -29,7 +30,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "common"))
-from pzanim import ik, rotations, xfile, xwrite  # noqa: E402
+from pzanim import ik, rotations, xfile, xwrite
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "StyleFramework/Contents/mods/StyleFramework/common/media/anims_X/SF"
@@ -132,7 +133,7 @@ def animation_set(frames, name):
 
 def write(clip, frames, path, name):
     """Writes frames as clip name: base clip's skeleton and mesh, then the new animation."""
-    start = re.search(r"^AnimationSet \w+", clip.text, re.M).start()
+    start = re.search(r"^AnimationSet \w+", clip.text, re.MULTILINE).start()
     text = clip.text[:start] + animation_set(frames, name)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="latin-1", newline="\r\n") as out:  # CRLF, as vanilla
@@ -145,7 +146,7 @@ def write(clip, frames, path, name):
 
 def curve(points, u):
     """Eased curve through (fraction, value) points: smoothstep between each pair."""
-    for (u0, v0), (u1, v1) in zip(points, points[1:]):
+    for (u0, v0), (u1, v1) in itertools.pairwise(points):
         if u <= u1:
             f = (u - u0) / (u1 - u0)
             return v0 + (v1 - v0) * f * f * (3 - 2 * f)
