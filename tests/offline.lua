@@ -3591,19 +3591,23 @@ do
     local P = SFP._Powers
     local kindCalls = {}
     SFP.registerNpcKind("powertest", { is = function(c) return c.ptNpc == true end,
-        status = function(npc, name, on) kindCalls[#kindCalls + 1] = name .. ":" .. tostring(on) return name ~= "frozen" end,
+        status = function(npc, name, on)
+            kindCalls[#kindCalls + 1] = name .. ":" .. tostring(on)
+            return name ~= "frozen"
+        end,
         knockDown = function(npc) npc.ownDown = true return true end })
     local caster = Char("IsoPlayer", 10.5, 10.5, { isPlayer = true })
     local zed = Char("IsoZombie", 12.5, 10.5)
     local npc = Char("IsoZombie", 10.5, 12.5, { ptNpc = true })
     local survivor = Char("IsoPlayer", 8.5, 10.5, { ptNpc = true, isPlayer = true })
-    local far = Char("IsoZombie", 16.5, 10.5)
+    Char("IsoZombie", 16.5, 10.5) -- the far one
     local around = SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster })
     check(#around == 3, "powers: the area holds the three within 3 tiles, not the caster or the far one")
     local east = SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster, cone = { 1, 0, 90 } })
     check(#east == 1 and east[1] == zed, "powers: a cone east holds only the zombie east")
     local minds = SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster, mindful = true })
-    check(#minds == 2 and SFP.isMindless(zed) and not SFP.isMindless(npc), "powers: a power of the mind skips the mindless zombie")
+    check(#minds == 2 and SFP.isMindless(zed) and not SFP.isMindless(npc),
+        "powers: a power of the mind skips the mindless zombie")
     walls["12,10"] = true
     local seen = SFP.charactersInArea(10.5, 10.5, 0, 3, { except = caster })
     local hidden = true
@@ -3680,7 +3684,8 @@ do
     local px3 = pooled.x
     pooled.x = px3 + 2
     P.statusTick()
-    check(not SFP.hasStatus(pooled, "frozen") and pooled.x == px3 + 2, "powers: ... and its status is dropped, not held")
+    check(not SFP.hasStatus(pooled, "frozen") and pooled.x == px3 + 2,
+        "powers: ... and its status is dropped, not held")
     pooled.useless = false
     SFP.applyStatus(pooled, "frozen", 5000)
     SFP.push(pooled, pooled.x - 1, pooled.y, 2, 4)
@@ -3702,8 +3707,9 @@ do
         "powers: disarm takes the held item out of both hands and the inventory")
     check(SFP.disarm(zed) == nil, "powers: nothing held, nothing taken")
     if SFP._Npcs.banditForget then
-        local brain = { weapons = { melee = "Base.Katana", primary = { name = "Base.Pistol", bulletsLeft = 5, magCount = 2,
-            ammoCount = 1 }, secondary = { name = "Base.Shotgun", bulletsLeft = 2, magCount = 0, ammoCount = 0 } } }
+        local brain = { weapons = { melee = "Base.Katana",
+            primary = { name = "Base.Pistol", bulletsLeft = 5, magCount = 2, ammoCount = 1 },
+            secondary = { name = "Base.Shotgun", bulletsLeft = 2, magCount = 0, ammoCount = 0 } } }
         local bandit = { getModData = function() return { brain = brain } end }
         SFP._Npcs.banditForget(bandit, "Base.Katana")
         SFP._Npcs.banditForget(bandit, "Base.Pistol")
@@ -3719,7 +3725,8 @@ do
     check(SFP.judgeHit({ attacker = calmNpc, target = caster, source = "test" }) == true,
         "powers: a calmed NPC's hit is stopped (the pacified guard)")
     SFP.clearStatus(calmNpc, "calm")
-    check(SFP.judgeHit({ attacker = calmNpc, target = Char("IsoPlayer", 1, 1, { isPlayer = true }), source = "test" }) ~= true,
+    local plainTarget = Char("IsoPlayer", 1, 1, { isPlayer = true })
+    check(SFP.judgeHit({ attacker = calmNpc, target = plainTarget, source = "test" }) ~= true,
         "powers: no longer calm, its hits land")
     now = now + 2000
     check(SFP.applyStatus(calmNpc, "fleeing", 3000, caster), "powers: an NPC can be made to flee")
@@ -3753,7 +3760,7 @@ do
     SFP.edgeBlocks = fence
     hops["13,10"] = nil
     -- Floor items.
-    local held = {}
+    local taken = {}
     local thing = { getID = function() return 9 end, getFullType = function() return "Base.Hammer" end,
         getActualWeight = function() return 2 end, setWorldItem = function() end }
     local w = { getItem = function() return thing end, getWorldPosX = function() return 12.4 end,
@@ -3763,12 +3770,13 @@ do
     check(SFP.floorItemNear(12.5, 10.5, 0) == w and SFP.floorItemNear(12.5, 10.5, 0, 1) == nil,
         "powers: the floor item near a point (not one over the weight)")
     check(SFP.floorItemById(12, 10, 0, 9) == w, "powers: a floor item by its id")
-    caster.getInventory = function() return { AddItem = function(_, i) held[#held + 1] = i end } end
-    check(SFP.takeFloorItem(caster, w) == thing and held[1] == thing and #sq(12, 10).floor == 0,
+    caster.getInventory = function() return { AddItem = function(_, i) taken[#taken + 1] = i end } end
+    check(SFP.takeFloorItem(caster, w) == thing and taken[1] == thing and #sq(12, 10).floor == 0,
         "powers: taking one moves it off the floor into the inventory")
     -- Damage for a zombie or an NPC.
     local hurtZed = Char("IsoZombie", 11, 11, { health = 1 })
-    check(SFP.damageCharacter(caster, hurtZed, 0.4) and math.abs(hurtZed.health - 0.6) < 1e-9, "powers: a zombie loses health")
+    check(SFP.damageCharacter(caster, hurtZed, 0.4) and math.abs(hurtZed.health - 0.6) < 1e-9,
+        "powers: a zombie loses health")
     SFP.damageCharacter(caster, hurtZed, 1)
     check(hurtZed.dead and hurtZed.killedBy == caster, "powers: ... and dies the attacker's kill")
     instanceof, getCell, getTimestampMs, isClient, isServer = was.instanceof, was.getCell, was.getTimestampMs,
@@ -3790,7 +3798,7 @@ do
     local roll = 0
     ZombRand = function() return roll end
     SandboxVars = { StyleFramework = { BlockChanceMin = 20, BlockChanceMax = 70, BlockEndurance = 3 } }
-    local SFB = require "StyleFramework/SF_Block"
+    require "StyleFramework/SF_Block"
     local Block = SF._Block
     local Relay = require "StyleFramework/SF_Relay"
     local function Facing(p, x, y, fx, fy)
@@ -3809,13 +3817,14 @@ do
         return p
     end
     local p = Facing(Player(3), 10, 10, 1, 0)
-    local katana = Item("Base.Katana", { weapon = true })
-    local crowbar = Item("Base.Crowbar", { weapon = true })
-    local pistol = Item("Base.Pistol", { weapon = true, ranged = true })
+    local blockKatana = Item("Base.Katana", { weapon = true })
+    local blockCrowbar = Item("Base.Crowbar", { weapon = true })
+    local blockPistol = Item("Base.Pistol", { weapon = true, ranged = true })
     SF.setItemSkills("Base.Crowbar", { "Blunt" })
 
     -- The framework's own block is a block ability: out of the slots, the window and the groups.
-    check(SF.isBlockAbility("sf_block") and SF.getAbility("sf_block").class == "block", "block: sf_block is a block ability")
+    check(SF.isBlockAbility("sf_block") and SF.getAbility("sf_block").class == "block",
+        "block: sf_block is a block ability")
     local listed = false
     for _, a in ipairs(SF.getAbilities()) do if a.id == "sf_block" then listed = true end end
     local blocks = {}
@@ -3838,23 +3847,25 @@ do
     SF.registerAbility({ id = "sft_shield", class = "block", known = function() return true end,
         block = function() return 0.5 end,
         raise = function(c, a) raisedWith = a.id end, lower = function() lowered = lowered + 1 end })
-    p:hold(katana, nil)
-    check(SF.guardAbilityFor(p, katana).id == "sf_block", "block: a parry not learned isn't used; the framework's is")
+    p:hold(blockKatana, nil)
+    check(SF.guardAbilityFor(p, blockKatana).id == "sf_block",
+        "block: a parry not learned isn't used; the framework's is")
     p.recipes = { SFT_Parry = true }
-    check(SF.guardAbilityFor(p, katana).id == "sft_parry", "block: with no pick, the highest auto that fits the item")
-    check(SF.guardAbilityFor(p, crowbar).id == "sf_block", "block: another melee weapon gets the framework's")
-    check(SF.guardAbilityFor(p, nil) == nil and SF.guardAbilityFor(p, pistol) == nil,
+    check(SF.guardAbilityFor(p, blockKatana).id == "sft_parry",
+        "block: with no pick, the highest auto that fits the item")
+    check(SF.guardAbilityFor(p, blockCrowbar).id == "sf_block", "block: another melee weapon gets the framework's")
+    check(SF.guardAbilityFor(p, nil) == nil and SF.guardAbilityFor(p, blockPistol) == nil,
         "block: empty hands or a gun: no block without a pick (the shield has no auto)")
     check(not SF.setGuardAbility(p, "sft_zap") and not SF.setGuardAbility(p, "nope"),
         "block: a slot ability or an unknown id can't be the guard's")
     check(SF.setGuardAbility(p, "sft_shield") and SF.getGuardAbilityId(p) == "sft_shield"
         and p.modData.SFAbilities.guard == "sft_shield", "block: the pick is kept in modData")
-    check(SF.guardAbilityFor(p, katana).id == "sft_shield" and SF.guardAbilityFor(p, nil).id == "sft_shield",
+    check(SF.guardAbilityFor(p, blockKatana).id == "sft_shield" and SF.guardAbilityFor(p, nil).id == "sft_shield",
         "block: the pick wins wherever it fits")
     p.recipes = {}
     check(not SF.setGuardAbility(p, "sft_parry"), "block: a block ability not known can't be picked")
     p.recipes = { SFT_Parry = true }
-    check(SF.setGuardAbility(p, "sft_parry") and SF.guardAbilityFor(p, crowbar).id == "sf_block",
+    check(SF.setGuardAbility(p, "sft_parry") and SF.guardAbilityFor(p, blockCrowbar).id == "sf_block",
         "block: a pick that doesn't fit the item falls back")
     check(SF.setGuardAbility(p, nil) and SF.getGuardAbilityId(p) == nil, "block: the pick clears")
 
@@ -3868,7 +3879,7 @@ do
     -- The hit guard asks the active ability, only while the guard is up.
     local zombie = Facing({ isZombie = true, modData = {} }, 11, 10, -1, 0)
     function zombie:setStaggerBack(on) self.staggered = on end
-    local hit = { attacker = zombie, target = p, weapon = crowbar, authority = true }
+    local hit = { attacker = zombie, target = p, weapon = blockCrowbar, authority = true }
     check(Block.guardHit(hit) == nil, "block: guard down, no say")
     SF.setGuarding(p, true)
     check(Block.guardHit(hit) == 0.5, "block: guard up, the picked ability answers (the shield soaks half)")
@@ -3877,14 +3888,16 @@ do
 
     -- The framework's block: a melee blow from in front, by chance and skill, for endurance.
     SF.setGuardAbility(p, nil)
-    p:hold(crowbar, nil)
+    p:hold(blockCrowbar, nil)
     p.stats.ENDURANCE = 1
     roll = 19
     check(Block.guardHit(hit) == true and math.abs(p.stats.ENDURANCE - 0.97) < 1e-9 and zombie.staggered,
         "block: blocked at the unskilled 20%, 3% endurance, the zombie staggered")
-    local logged = false
-    for _, line in ipairs(lines) do if line:find("[StyleFramework] block ability=sf_block", 1, true) then logged = true end end
-    check(logged, "block: logs block")
+    local blockLogged = false
+    for _, line in ipairs(lines) do
+        if line:find("[StyleFramework] block ability=sf_block", 1, true) then blockLogged = true end
+    end
+    check(blockLogged, "block: logs block")
     roll = 20
     check(Block.guardHit(hit) == nil, "block: a roll over the chance isn't blocked")
     p.levels = { Blunt = 10 }
@@ -3894,7 +3907,8 @@ do
     zombie.x = 9
     check(Block.guardHit(hit) == nil, "block: a blow from behind isn't blocked")
     zombie.x = 11
-    check(Block.guardHit({ attacker = zombie, target = p, weapon = pistol, ranged = true, authority = true }) == nil,
+    local shot = { attacker = zombie, target = p, weapon = blockPistol, ranged = true, authority = true }
+    check(Block.guardHit(shot) == nil,
         "block: a shot isn't the framework block's")
     check(Block.guardHit({ attacker = zombie, target = p, authority = true }) == nil, "block: nor bare hands")
     p.stats.ENDURANCE = 0.01
@@ -3905,12 +3919,14 @@ do
     p.floor = false
     p:hold(nil, nil)
     check(Block.guardHit(hit) == nil, "block: empty hands, no block")
-    p:hold(crowbar, nil)
+    p:hold(blockCrowbar, nil)
 
     -- On the server, the client is told to take the endurance (it's kept there).
     local sent = {}
     isServer = function() return true end
-    sendServerCommand = function(player, module, command, args) sent[#sent + 1] = { module = module, command = command, args = args } end
+    sendServerCommand = function(player, module, command, args)
+        sent[#sent + 1] = { module = module, command = command, args = args }
+    end
     check(Block.guardHit(hit) == true and sent[1] and sent[1].command == "blockCost" and sent[1].args.amount == 0.03
         and p.stats.ENDURANCE == 1, "block: on the server, a blockCost goes to the defender's client")
     isServer = function() return false end
@@ -3927,13 +3943,13 @@ do
     local remote = Facing(Player(4), 5, 5, 1, 0)
     function remote:isLocalPlayer() return false end
     remote.vars = {}
-    remote:hold(katana, nil)
+    remote:hold(blockKatana, nil)
     remote.recipes = { SFT_Parry = true }
     Relay.apply(remote, Relay.clean({ guardAbility = "sft_parry" }))
     check(SF.getActiveGuardAbility(remote).id == "sft_parry", "block: a remote player's comes from the relay")
-    remote:hold(crowbar, nil)
+    remote:hold(blockCrowbar, nil)
     check(SF.getActiveGuardAbility(remote) == nil, "block: ... only while it fits what they hold here")
-    remote:hold(katana, nil)
+    remote:hold(blockKatana, nil)
     remote.recipes = {}
     check(SF.getActiveGuardAbility(remote) == nil, "block: ... and while they know it here")
 
@@ -4013,15 +4029,15 @@ end
 
 -- Fast Travel: multi-slot anchor CRUD, maxAnchors limit, 3s cast -> teleport + stamina drain + fatigue, cancel on walk.
 do
-    local SF = require "StyleFramework/SF_FastTravel"
-    local FT = SF._FastTravel
+    local SFApi = require "StyleFramework/SF_FastTravel"
+    local FT = SFApi._FastTravel
     FT.reset()
 
     local statWas = CharacterStat
     CharacterStat = CharacterStat or { ENDURANCE = "ENDURANCE", FATIGUE = "FATIGUE" }
     local events = {}
     local maxLimit = 3
-    SF.registerFastTravel("sft_recall", {
+    SFApi.registerFastTravel("sft_recall", {
         name = "Test Recall",
         maxAnchors = function() return maxLimit end,
         castSeconds = 3.0,
@@ -4029,7 +4045,9 @@ do
         fatigue = 0.75,
         cooldown = 10,
         onStart = function() events[#events + 1] = "onStart" end,
-        onComplete = function(_, from, to) events[#events + 1] = string.format("onComplete:%d,%d", math.floor(to.x), math.floor(to.y)) end,
+        onComplete = function(_, from, to)
+            events[#events + 1] = string.format("onComplete:%d,%d", math.floor(to.x), math.floor(to.y))
+        end,
         onCancel = function(_, why) events[#events + 1] = "onCancel:" .. tostring(why) end,
         showStart = function() events[#events + 1] = "showStart" end,
         showComplete = function() events[#events + 1] = "showComplete" end,
@@ -4055,69 +4073,71 @@ do
         }
     end
 
-    local a1 = SF.saveTravelAnchor(p, "sft_recall", "Base")
+    local a1 = SFApi.saveTravelAnchor(p, "sft_recall", "Base")
     p.x, p.y = 300.5, 400.5
-    local a2 = SF.saveTravelAnchor(p, "sft_recall", "Outpost")
+    local a2 = SFApi.saveTravelAnchor(p, "sft_recall", "Outpost")
     p.x, p.y = 500.5, 600.5
-    local a3 = SF.saveTravelAnchor(p, "sft_recall", "Lake")
-    local a4, err4 = SF.saveTravelAnchor(p, "sft_recall", "Overflow")
-    check(a1 and a2 and a3 and #SF.getTravelAnchors(p, "sft_recall") == 3,
+    local a3 = SFApi.saveTravelAnchor(p, "sft_recall", "Lake")
+    local a4, err4 = SFApi.saveTravelAnchor(p, "sft_recall", "Overflow")
+    check(a1 and a2 and a3 and #SFApi.getTravelAnchors(p, "sft_recall") == 3,
         "fast travel: saves up to maxAnchors (3)")
     check(a4 == nil and err4 == "limit_reached", "fast travel: enforces maxAnchors limit")
 
-    local renamed = SF.updateTravelAnchor(p, "sft_recall", a2.id, { name = "North Outpost" })
-    check(renamed and SF.getTravelAnchor(p, "sft_recall", a2.id).name == "North Outpost",
+    local renamed = SFApi.updateTravelAnchor(p, "sft_recall", a2.id, { name = "North Outpost" })
+    check(renamed and SFApi.getTravelAnchor(p, "sft_recall", a2.id).name == "North Outpost",
         "fast travel: renames saved anchor")
-    check(SF.removeTravelAnchor(p, "sft_recall", a3.id) and #SF.getTravelAnchors(p, "sft_recall") == 2,
+    check(SFApi.removeTravelAnchor(p, "sft_recall", a3.id) and #SFApi.getTravelAnchors(p, "sft_recall") == 2,
         "fast travel: removes saved anchor")
 
     -- Start fast travel to Base (100.5, 200.5) from (500.5, 600.5)
-    local okStart = SF.startFastTravel(p, "sft_recall", a1.id)
-    check(okStart and SF.isFastTraveling(p), "fast travel: starts 3s channeled cast")
+    local okStart = SFApi.startFastTravel(p, "sft_recall", a1.id)
+    check(okStart and SFApi.isFastTraveling(p), "fast travel: starts 3s channeled cast")
     clock = clock + 1500
     FT.tick(clock)
-    check(SF.isFastTraveling(p) and math.floor(p.x) == 500, "fast travel: does not teleport before castSeconds")
+    check(SFApi.isFastTraveling(p) and math.floor(p.x) == 500, "fast travel: does not teleport before castSeconds")
     clock = clock + 1600
     FT.tick(clock)
-    check(not SF.isFastTraveling(p) and math.floor(p.x) == 100 and math.floor(p.y) == 200,
+    check(not SFApi.isFastTraveling(p) and math.floor(p.x) == 100 and math.floor(p.y) == 200,
         "fast travel: teleports to saved anchor when cast completes")
     check(p.stats.ENDURANCE == 0 and p.stats.FATIGUE == 0.75,
         "fast travel: drains all stamina (0) and sets fatigue to tired (0.75)")
-    check(SF.getFastTravelCooldown(p, "sft_recall") > 0, "fast travel: applies cooldown after arrival")
+    check(SFApi.getFastTravelCooldown(p, "sft_recall") > 0, "fast travel: applies cooldown after arrival")
 
     -- Walking cancels an active cast without teleporting or draining stamina.
     clock = clock + 11000
     p.stats.ENDURANCE, p.stats.FATIGUE = 1.0, 0.05
-    SF.startFastTravel(p, "sft_recall", a2.id)
+    SFApi.startFastTravel(p, "sft_recall", a2.id)
     p.moving = true
     FT.tick(clock + 200)
-    check(not SF.isFastTraveling(p) and math.floor(p.x) == 100 and p.stats.ENDURANCE == 1.0,
+    check(not SFApi.isFastTraveling(p) and math.floor(p.x) == 100 and p.stats.ENDURANCE == 1.0,
         "fast travel: walking cancels cast without teleporting or spending stamina")
     p.moving = false
     FT.reset()
     CharacterStat = statWas
 end
 
--- Generic NPC Abilities (SF_NpcAbilities.lua): deterministic standalone + kit loadouts, hostility, brain tick, MP relay.
+-- Generic NPC Abilities (SF_NpcAbilities.lua): deterministic standalone + kit loadouts, hostility, brain tick,
+-- MP relay.
 do
-    local SF = require "StyleFramework/SF_NpcAbilities"
-    local NA = SF._NpcAbilities
+    local SFApi = require "StyleFramework/SF_NpcAbilities"
+    local NA = SFApi._NpcAbilities
     NA.reset()
 
     local castLog = {}
-    SF.registerAbility{
+    SFApi.registerAbility{
         id = "sft_npc_bolt", group = "UI_SF_Group_Combat", name = "NPC Bolt",
         range = 10, cooldown = 4, cost = { endurance = 0 },
         known = function() return true end,
         aim = function(c) return c, {} end,
         server = function(caster, target, point, data)
-            castLog[#castLog + 1] = { phase = "server", caster = caster, target = target, heavy = SF.isHeavyMode(caster) }
+            castLog[#castLog + 1] = { phase = "server", caster = caster, target = target,
+                heavy = SFApi.isHeavyMode(caster) }
         end,
         show = function(caster, target, point, data)
             castLog[#castLog + 1] = { phase = "show", caster = caster, target = target }
         end,
     }
-    SF.registerAbility{
+    SFApi.registerAbility{
         id = "sft_npc_heal", group = "UI_SF_Group_Combat", name = "NPC Heal",
         range = 2, cooldown = 8, cost = { endurance = 0 },
         known = function() return true end,
@@ -4130,9 +4150,10 @@ do
         end,
     }
 
-    SF.enableNpcAbility("sft_npc_bolt", { role = "offense", chance = 0, range = 10, cooldown = 4, heavyChance = 100 })
-    SF.enableNpcAbility("sft_npc_heal", { role = "heal", chance = 100, range = 2, cooldown = 8 })
-    SF.registerNpcAbilityKit("sft_mage_kit", {
+    SFApi.enableNpcAbility("sft_npc_bolt",
+        { role = "offense", chance = 0, range = 10, cooldown = 4, heavyChance = 100 })
+    SFApi.enableNpcAbility("sft_npc_heal", { role = "heal", chance = 100, range = 2, cooldown = 8 })
+    SFApi.registerNpcAbilityKit("sft_mage_kit", {
         chance = 100,
         minAbilities = 1,
         maxAbilities = 1,
@@ -4141,7 +4162,7 @@ do
 
     -- Register a stub NPC kind for deterministic offline testing.
     local mockBodies = {}
-    SF.registerNpcKind("sft_mock_npc", {
+    SFApi.registerNpcKind("sft_mock_npc", {
         is = function(c) return type(c) == "table" and c.isMockNpc == true end,
         present = function() return true end,
         id = function(c) return c.npcUid end,
@@ -4174,16 +4195,17 @@ do
     }
     mockBodies = { npc, foe }
 
-    local known = SF.getNpcAbilities(npc)
-    check(#known == 2, "npc abilities: combines standalone chance and archetype kit deterministically (" .. #known .. ")")
-    local known2 = SF.getNpcAbilities(npc)
+    local known = SFApi.getNpcAbilities(npc)
+    check(#known == 2,
+        "npc abilities: combines standalone chance and archetype kit deterministically (" .. #known .. ")")
+    local known2 = SFApi.getNpcAbilities(npc)
     check(known[1] == known2[1] and known[2] == known2[2], "npc abilities: loadout is deterministic across calls")
 
     -- Brain tick fires offense ability at hostile target (and sets heavy mode).
-    local wasClearLine = SF.clearLine
-    SF.clearLine = function() return true end
-    local wasForEachBody = SF.forEachBody
-    SF.forEachBody = function(fn)
+    local wasClearLine = SFApi.clearLine
+    SFApi.clearLine = function() return true end
+    local wasForEachBody = SFApi.forEachBody
+    SFApi.forEachBody = function(fn)
         for _, b in ipairs(mockBodies) do fn(b) end
     end
 
@@ -4213,28 +4235,29 @@ do
     check(#castLog == 4, "npc abilities: respects NpcAbilitiesEnabled = false")
     SandboxVars = sbWas
 
-    SF.clearLine = wasClearLine
-    SF.forEachBody = wasForEachBody
+    SFApi.clearLine = wasClearLine
+    SFApi.forEachBody = wasForEachBody
     NA.reset()
 end
 
--- Unified NPC Faction Apply Lists (SF_NpcFactions.lua): per-mod apply lists, faction discovery, guaranteed weapon & kit rolls.
+-- Unified NPC Faction Apply Lists (SF_NpcFactions.lua): per-mod apply lists, faction discovery, guaranteed weapon
+-- & kit rolls.
 do
-    local SF = require "StyleFramework/SF_NpcAbilities"
-    local NF = SF._NpcFactions
+    local SFApi = require "StyleFramework/SF_NpcAbilities"
+    local NF = SFApi._NpcFactions
     NF.reset()
 
-    SF.registerNpcApplyList("sft_mod_a", { name = "Mod A", description = "Mod A gear and powers" })
-    SF.registerNpcApplyList("sft_mod_b", { name = "Mod B", description = "Mod B spells" })
-    check(#SF.getNpcApplyLists() >= 2 and SF.getNpcApplyList("sft_mod_a").name == "Mod A",
+    SFApi.registerNpcApplyList("sft_mod_a", { name = "Mod A", description = "Mod A gear and powers" })
+    SFApi.registerNpcApplyList("sft_mod_b", { name = "Mod B", description = "Mod B spells" })
+    check(#SFApi.getNpcApplyLists() >= 2 and SFApi.getNpcApplyList("sft_mod_a").name == "Mod A",
         "npc factions: each mod registers its own apply list")
 
-    SF.addNpcWeapon("sft_faction_blade", {
+    SFApi.addNpcWeapon("sft_faction_blade", {
         type = "TestMod.FactionBlade",
         applyList = "sft_mod_a",
         chance = 0, -- 0% random chance: ONLY granted via apply list!
     })
-    SF.registerNpcAbilityKit("sft_faction_kit", {
+    SFApi.registerNpcAbilityKit("sft_faction_kit", {
         applyList = "sft_mod_b",
         chance = 0, -- 0% random chance: ONLY granted via apply list!
         minAbilities = 1,
@@ -4243,15 +4266,17 @@ do
     })
 
     -- Register a mock NPC kind with faction() and factions() hooks.
-    SF.registerNpcKind("sft_fac_npc", {
+    SFApi.registerNpcKind("sft_fac_npc", {
         is = function(c) return type(c) == "table" and c.isFacNpc == true end,
         present = function() return true end,
         id = function(c) return c.uid end,
         faction = function(c) return c.facId, c.facName end,
-        factions = function() return { { id = "order_1", name = "The First Order" }, { id = "raiders", name = "Raiders" } } end,
+        factions = function()
+            return { { id = "order_1", name = "The First Order" }, { id = "raiders", name = "Raiders" } }
+        end,
     })
 
-    local discovered = SF.discoverNpcFactions()
+    local discovered = SFApi.discoverNpcFactions()
     local foundOrder = false
     for _, f in ipairs(discovered) do
         if f.key == "sft_fac_npc:order_1" and f.name == "The First Order" then foundOrder = true end
@@ -4259,51 +4284,52 @@ do
     check(foundOrder, "npc factions: discovers factions from loaded NPC kinds")
 
     local npcOrder = { isFacNpc = true, uid = "fac_npc_1", facId = "order_1", facName = "The First Order" }
-    local fKey = SF.npcFaction(npcOrder)
+    local fKey = SFApi.npcFaction(npcOrder)
     check(fKey == "sft_fac_npc:order_1", "npc factions: resolves kind:factionId from NPC")
 
     -- Before adding to apply list: 0% random chance -> neither weapon nor kit granted.
-    local beforeW = SF._Npcs.weaponFor(npcOrder.uid, "Base.Crowbar", fKey)
+    local beforeW = SFApi._Npcs.weaponFor(npcOrder.uid, "Base.Crowbar", fKey)
     check(beforeW == nil or beforeW.id ~= "sft_faction_blade",
         "npc factions: unlisted faction does not receive 0%-chance applyList weapon")
-    check(not SF.isNpcInApplyList("sft_mod_b", npcOrder),
+    check(not SFApi.isNpcInApplyList("sft_mod_b", npcOrder),
         "npc factions: unlisted faction is not in apply list")
 
     -- Add faction to Mod A's apply list -> guaranteed weapon; Mod B stays independent!
-    SF.setNpcApplyListFaction("sft_mod_a", fKey, true)
-    local w = SF._Npcs.weaponFor(npcOrder.uid, "Base.Crowbar", fKey)
+    SFApi.setNpcApplyListFaction("sft_mod_a", fKey, true)
+    local w = SFApi._Npcs.weaponFor(npcOrder.uid, "Base.Crowbar", fKey)
     check(w ~= nil and w.id == "sft_faction_blade",
         "npc factions: faction on Mod A's apply list is guaranteed Mod A's weapon")
-    check(not SF.isNpcInApplyList("sft_mod_b", npcOrder),
+    check(not SFApi.isNpcInApplyList("sft_mod_b", npcOrder),
         "npc factions: Mod A's list does not affect Mod B's list")
 
     -- Add faction to Mod B's apply list -> guaranteed kit abilities!
-    SF.setNpcApplyListFaction("sft_mod_b", fKey, true)
-    local abils = SF.getNpcAbilities(npcOrder)
+    SFApi.setNpcApplyListFaction("sft_mod_b", fKey, true)
+    local abils = SFApi.getNpcAbilities(npcOrder)
     local hasBolt = false
     for _, a in ipairs(abils) do if a == "sft_npc_bolt" then hasBolt = true end end
     check(hasBolt, "npc factions: faction on Mod B's apply list is guaranteed Mod B's kit ability")
 
-    SF.clearNpcApplyList("sft_mod_a")
-    SF.clearNpcApplyList("sft_mod_b")
-    check(SF.countNpcApplyListFactions("sft_mod_a") == 0, "npc factions: clearNpcApplyList empties list")
+    SFApi.clearNpcApplyList("sft_mod_a")
+    SFApi.clearNpcApplyList("sft_mod_b")
+    check(SFApi.countNpcApplyListFactions("sft_mod_a") == 0, "npc factions: clearNpcApplyList empties list")
 
-    -- Sandbox string option: merges comma/semicolon-separated kind:factionId or bare factionId entries (case-insensitive).
+    -- Sandbox string option: merges comma/semicolon-separated kind:factionId or bare factionId entries
+    -- (case-insensitive).
     local sbVal = "SFT_FAC_NPC:ORDER_1, raiders ; "
-    SF.registerNpcApplyList("sft_mod_sb", {
+    SFApi.registerNpcApplyList("sft_mod_sb", {
         name = "Mod SB",
         sandbox = function() return sbVal end,
     })
-    check(SF.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:order_1"),
+    check(SFApi.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:order_1"),
         "npc factions: sandbox string matches kind:factionId case-insensitively")
-    check(SF.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:raiders"),
+    check(SFApi.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:raiders"),
         "npc factions: sandbox string matches bare factionId across any kind")
-    check(not SF.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:other"),
+    check(not SFApi.isFactionInApplyList("sft_mod_sb", "sft_fac_npc:other"),
         "npc factions: sandbox string does not match unlisted faction")
-    check(SF.countNpcApplyListFactions("sft_mod_sb") == 2,
+    check(SFApi.countNpcApplyListFactions("sft_mod_sb") == 2,
         "npc factions: countNpcApplyListFactions includes sandbox entries")
     sbVal = ""
-    check(SF.countNpcApplyListFactions("sft_mod_sb") == 0,
+    check(SFApi.countNpcApplyListFactions("sft_mod_sb") == 0,
         "npc factions: clearing sandbox string removes sandbox entries")
 
     -- Echoes string contactFactions & Project A-Life Catalog.current discovery.
@@ -4330,7 +4356,7 @@ do
             },
         },
     }
-    local d2 = SF.discoverNpcFactions()
+    local d2 = SFApi.discoverNpcFactions()
     local foundKs, foundKettle = false, false
     for _, f in ipairs(d2) do
         if f.key == "echoes:[KS]" and f.name == "Command [KS]" then foundKs = true end
@@ -4342,19 +4368,19 @@ do
     -- sandboxOption auto-registers sandbox option and synthesizes SandboxVars reader.
     local prevSV = rawget(_G, "SandboxVars")
     SandboxVars = { TestModSB = { NpcApplyFactions = "echoes:[KS], alife:alife_kettle" } }
-    SF.registerNpcApplyList("sft_mod_auto_sb", {
+    SFApi.registerNpcApplyList("sft_mod_auto_sb", {
         name = "Auto SB",
         sandboxOption = "TestModSB.NpcApplyFactions",
     })
-    check(SF.isSandboxFactionOption("TestModSB.NpcApplyFactions"),
+    check(SFApi.isSandboxFactionOption("TestModSB.NpcApplyFactions"),
         "npc factions: registerNpcApplyList with sandboxOption registers sandbox faction option")
-    check(not SF.isSandboxFactionOption("TestModSB.OtherOption"),
+    check(not SFApi.isSandboxFactionOption("TestModSB.OtherOption"),
         "npc factions: unregistered sandbox option is not a sandbox faction option")
-    check(SF.isFactionInApplyList("sft_mod_auto_sb", "echoes:[KS]"),
+    check(SFApi.isFactionInApplyList("sft_mod_auto_sb", "echoes:[KS]"),
         "npc factions: sandboxOption synthesizes SandboxVars reader automatically")
-    check(SF.resolveNpcFactionLabel("echoes:[KS]", d2) == "[Echoes of Humanity] Command [KS]",
+    check(SFApi.resolveNpcFactionLabel("echoes:[KS]", d2) == "[Echoes of Humanity] Command [KS]",
         "npc factions: resolveNpcFactionLabel resolves known faction friendly label")
-    check(SF.formatNpcFactionList(SF.parseNpcFactionList(" echoes:[KS] ; ECHOES:[ks], alife:alife_kettle "))
+    check(SFApi.formatNpcFactionList(SFApi.parseNpcFactionList(" echoes:[KS] ; ECHOES:[ks], alife:alife_kettle "))
         == "echoes:[KS], alife:alife_kettle",
         "npc factions: parse/format deduplicates and normalizes faction list")
 
@@ -4366,7 +4392,7 @@ do
     local prevRowAt = ISScrollingListBox.rowAt
     ISPanel = ISPanelJoypad
     if not ISPanel.createChildren then function ISPanel:createChildren() end end
-    if not ISPanel.setWidth then function ISPanel:setWidth(w) self.width = w end end
+    if not ISPanel.setWidth then function ISPanel:setWidth(width) self.width = width end end
     if not ISPanel.getWidth then function ISPanel:getWidth() return self.width end end
     if not ISPanel.getHeight then function ISPanel:getHeight() return self.height end end
     if not ISPanel.getRight then function ISPanel:getRight() return (self.x or 0) + (self.width or 0) end end
@@ -4396,8 +4422,8 @@ do
         return cls
     end
     local origListNew = ISScrollingListBox.new
-    ISScrollingListBox.new = function(cls, x, y, w, h)
-        local l = origListNew(cls, x, y, w, h)
+    ISScrollingListBox.new = function(cls, x, y, listW, h)
+        local l = origListNew(cls, x, y, listW, h)
         l.itemheight = 22
         l.rowAt = function(self, _, py)
             return math.floor(py / self.itemheight) + 1
@@ -4415,7 +4441,7 @@ do
     }
 
     require "StyleFramework/SF_SandboxFactionPicker"
-    SF._SandboxFactionPicker.install()
+    SFApi._SandboxFactionPicker.install()
 
     local ctrl = SandboxOptionsScreen:createControlForSetting({ name = "TestModSB.NpcApplyFactions", text = "" }, "tip")
     check(ctrl and ctrl.sfFactionPicker == true,
@@ -4463,12 +4489,12 @@ end
 
 -- Unified Shrine System (SF_Shrines.lua) & FastTravel exempt/near-remove helpers.
 do
-    local SF = require "StyleFramework/SF_Shrines"
-    local SH = SF._Shrines
+    local SFApi = require "StyleFramework/SF_Shrines"
+    local SH = SFApi._Shrines
     SH.reset()
 
     -- FastTravel exemptFromLimit + removeTravelAnchorsNear
-    SF.registerFastTravel("sft_shrine_ft", { maxAnchors = 1 })
+    SFApi.registerFastTravel("sft_shrine_ft", { maxAnchors = 1 })
     local md = {}
     local p = {
         getModData = function() return md end,
@@ -4477,20 +4503,20 @@ do
         getZ = function() return 0 end,
         isDead = function() return false end,
     }
-    local a1 = SF.saveTravelAnchor(p, "sft_shrine_ft", "Home", { x = 10, y = 20, z = 0 })
+    local a1 = SFApi.saveTravelAnchor(p, "sft_shrine_ft", "Home", { x = 10, y = 20, z = 0 })
     check(a1 ~= nil, "shrine ft: saves normal anchor up to maxAnchors=1")
-    local a2, why2 = SF.saveTravelAnchor(p, "sft_shrine_ft", "Second", { x = 30, y = 40, z = 0 })
+    local a2, why2 = SFApi.saveTravelAnchor(p, "sft_shrine_ft", "Second", { x = 30, y = 40, z = 0 })
     check(a2 == nil and why2 == "limit_reached", "shrine ft: normal anchor respects maxAnchors")
-    local a3 = SF.saveTravelAnchor(p, "sft_shrine_ft", "Occult Altar", { x = 50, y = 60, z = -1 },
+    local a3 = SFApi.saveTravelAnchor(p, "sft_shrine_ft", "Occult Altar", { x = 50, y = 60, z = -1 },
         { exemptFromLimit = true, tag = "shrine" })
     check(a3 ~= nil and a3.exemptFromLimit == true, "shrine ft: exemptFromLimit bypasses maxAnchors")
-    local removed = SF.removeTravelAnchorsNear(p, "sft_shrine_ft", 51, 60, -1, 3, "shrine")
-    check(removed == 1 and #SF.getTravelAnchors(p, "sft_shrine_ft") == 1,
+    local removed = SFApi.removeTravelAnchorsNear(p, "sft_shrine_ft", 51, 60, -1, 3, "shrine")
+    check(removed == 1 and #SFApi.getTravelAnchors(p, "sft_shrine_ft") == 1,
         "shrine ft: removeTravelAnchorsNear removes bound shrine anchor on pickup")
 
     -- Shrine registration, action execution, pickup hook, and NPC summon roll
     local pickedUp = false
-    SF.registerShrine("sft_altar", {
+    SFApi.registerShrine("sft_altar", {
         name = "Test Altar",
         spritePrefix = "sft_altar_01_",
         actions = {
@@ -4503,30 +4529,31 @@ do
         },
         onPickup = function() pickedUp = true end,
     })
-    check(SF.getShrineForSprite("sft_altar_01_3") ~= nil and SF.getShrineForSprite("other_0") == nil,
+    check(SFApi.getShrineForSprite("sft_altar_01_3") ~= nil and SFApi.getShrineForSprite("other_0") == nil,
         "shrines: spritePrefix matches shrine sprites")
-    local okAct, msgAct = SF.executeShrineAction(p, "sft_altar", "bless", nil, nil)
+    local okAct, msgAct = SFApi.executeShrineAction(p, "sft_altar", "bless", nil, nil)
     check(okAct and msgAct == "Blessed", "shrines: executeShrineAction invokes action handler")
     SH.notifyPickup(p, 50, 60, -1, "sft_altar_01_0")
     check(pickedUp, "shrines: notifyPickup triggers onPickup hook")
 
     -- NPC summon roll (succeeds when roll < chance, fails when roll >= chance)
-    local npcX, npcY, npcZ = 0, 0, 0
+    local npcX, npcY = 0, 0
     local mockNpc = {
         isDead = function() return false end,
-        teleportTo = function(_, x, y, z) npcX, npcY, npcZ = x, y, z end,
+        teleportTo = function(_, x, y) npcX, npcY = x, y end,
     }
     local target = { id = "npc:1", kind = "npc", name = "Jane Doe", ref = mockNpc }
-    local okFail = SF.summonCharacter(p, target, { npcSuccessChance = 60, rollFn = function() return 75 end })
+    local okFail = SFApi.summonCharacter(p, target, { npcSuccessChance = 60, rollFn = function() return 75 end })
     check(not okFail and npcX == 0, "shrines: NPC summon fails when roll >= chance")
-    local okSum = SF.summonCharacter(p, target, { npcSuccessChance = 60, rollFn = function() return 30 end })
+    local okSum = SFApi.summonCharacter(p, target, { npcSuccessChance = 60, rollFn = function() return 30 end })
     check(okSum and npcX == 101.5 and npcY == 200.5, "shrines: NPC summon teleports NPC when roll < chance")
 
     -- Consume-on-read (single-use Holos / Tomes destroyed after reading)
     local removedItem, saidMsg = nil, nil
-    SF.registerConsumeOnRead("TestMod.Holo", "Burned out")
+    SFApi.registerConsumeOnRead("TestMod.Holo", "Burned out")
     local mockCont = { Remove = function(_, it) removedItem = it end }
-    local mockHolo = { getFullType = function() return "TestMod.HoloPush" end, getContainer = function() return mockCont end }
+    local mockHolo = { getFullType = function() return "TestMod.HoloPush" end,
+        getContainer = function() return mockCont end }
     local mockBook = { getFullType = function() return "Base.Book" end, getContainer = function() return mockCont end }
     local mockReader = { Say = function(_, m) saidMsg = m end }
     check(not SH.checkConsumeOnRead(mockReader, mockBook) and removedItem == nil,
