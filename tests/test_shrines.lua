@@ -224,9 +224,75 @@ local function standalone(shared)
         "summon module: a fresh load does not disturb the SF_Shrines.lua setup")
 end
 
+-- SF.registerShrine: the bad-argument error (at the caller), the defaults, which actions are kept, re-registering.
+local function badRegistrations()
+    for i, args in ipairs({ { nil, {} }, { 5, {} }, { "", {} }, { "x" }, { "x", "def" } }) do
+        local ok, err = pcall(function() SF.registerShrine(args[1], args[2]) end)
+        check(not ok and tostring(err):match("test_shrines%.lua:%d+: StyleFramework%.registerShrine: expected "
+            .. "%(id, table%)$") ~= nil, "register shrine: bad arguments #" .. i .. " error at the caller")
+    end
+end
+
+local function registerDefaults()
+    logged = {}
+    local r = pack(SF.registerShrine("tsh_a", { sprites = "nope", spritePrefix = 5, extra = 1 }))
+    local d = r[1]
+    check(r.n == 1 and type(d) == "table" and d == SF.getShrine("tsh_a"), "register shrine: returns the shrine")
+    check(d.id == "tsh_a" and d.name == "tsh_a" and d.description == "" and d.spritePrefix == nil
+        and d.extra == nil and next(d.spriteSet) == nil and #d.actions == 0 and next(d.actionsById) == nil,
+        "register shrine: defaults (name = id, empty description, no prefix, no sprites or actions)")
+    check(#d.colour == 3 and d.colour[1] == 0.7 and d.colour[2] == 0.85 and d.colour[3] == 1.0
+        and d.aura == nil and d.onPickup == nil and d.onPlace == nil, "register shrine: default colour")
+    check(lastLog().event == "shrine_registered" and lastLog().fields.id == "tsh_a"
+        and lastLog().fields.actions == 0, "register shrine: logs shrine_registered with its action count")
+end
+
+local function registerGiven()
+    local colour, aura = { 1, 0, 0 }, { light = {} }
+    local function pick() end
+    local function place() end
+    local good, also = { id = "go", name = "Go" }, { id = "go", name = "Again" }
+    local d = SF.registerShrine("tsh_b", { name = "B", description = "Desc", colour = colour, spritePrefix = "tsh_b_",
+        sprites = { "s1", "s2" }, aura = aura, onPickup = pick, onPlace = place,
+        actions = { good, "bad", { id = 5 }, { name = "no id" }, also } })
+    check(d.name == "B" and d.description == "Desc" and d.colour == colour and d.spritePrefix == "tsh_b_"
+        and d.aura == aura and d.onPickup == pick and d.onPlace == place, "register shrine: given fields are kept")
+    check(d.spriteSet.s1 == true and d.spriteSet.s2 == true and #d.actions == 2 and d.actions[1] == good
+        and d.actions[2] == also and d.actionsById.go == also, "register shrine: sprites; only actions with an id")
+    check(lastLog().fields.actions == 2, "register shrine: the logged count is the kept actions")
+end
+
+local function reRegister()
+    local first = SF.getShrine("tsh_a")
+    local again = SF.registerShrine("tsh_a", { name = "A2" })
+    local list = SF.getShrines()
+    check(again ~= first and again.name == "A2" and #list == 2 and list[1] == again and list[2].id == "tsh_b",
+        "register shrine: re-registering replaces it in place")
+    check(SF.registerShrine("tsh_c", {}).colour ~= SF.registerShrine("tsh_d", {}).colour,
+        "register shrine: each shrine gets its own default colour table")
+end
+
+local function registration()
+    local SH = SF._Shrines
+    local ab = SF._Abilities
+    local savedLog = ab and ab.log
+    if ab then ab.log = function(event, fields) logged[#logged + 1] = { event = event, fields = fields } end end
+    SH.reset()
+    local ok, err = pcall(function()
+        badRegistrations()
+        registerDefaults()
+        registerGiven()
+        reRegister()
+    end)
+    SH.reset()
+    if ab then ab.log = savedLog end
+    check(ok, "register shrine: tests ran without error: " .. tostring(err))
+end
+
 return function(T)
     check = T.check
     SF = require "StyleFramework/SF_Shrines"
     standalone(T.shared)
     run()
+    registration()
 end
