@@ -17,8 +17,9 @@ deploy StyleFramework
 # SF_DevKitRuns.lua, which extends its SFDevKit, and SF_DevKitTest.lua before the test files that extend its SFTest
 # (the game loads them by name, and each sorts first).
 devkit StyleFramework --side client SF_DevKit.lua SF_DevKitRuns.lua SF_DevKitTest.lua SF_DevKitTestCombat.lua SF_DevKitTestWorld.lua
-# ...and the NPC probe (shared: it logs and test-blocks each way an NPC mod hurts a player; NPCProbe.run()).
-devkit StyleFramework --side shared SF_NpcProbe.lua SF_NpcProbeTest.lua
+# ...and the NPC probe (shared: it logs and test-blocks each way an NPC mod hurts a player; NPCProbe.run()), its
+# runner and its tests (SF_NpcProbeTest.lua requires the runner, which reads the tests only when run).
+devkit StyleFramework --side shared SF_NpcProbe.lua SF_NpcProbeRunner.lua SF_NpcProbeTest.lua
 # ...and its AnimSet nodes (the dev katana's moves), which reference the game's own swing and clips.
 # shellcheck disable=SC2154  # release is set by tools/common/lib.sh
 if [ "$release" = 0 ]; then

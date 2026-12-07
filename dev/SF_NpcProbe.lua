@@ -329,22 +329,37 @@ local function npcsNear(player, radius)
     return found
 end
 
-local function modSigns(c, kind)
-    if kind == "alife" then
-        return "phase=" .. tostring(tryMethod(c, "getVariableString", "ALifeCombatPhase"))
-            .. " anim=" .. tostring(ProjectALife and ProjectALife.Animations and ProjectALife.Animations.current
-                and ProjectALife.Animations.current[c] or "-")
-    elseif kind == "bandits" then
-        local brain = c:getModData().brain
-        local task = type(brain) == "table" and type(brain.tasks) == "table" and brain.tasks[1] or nil
-        return "program=" .. tostring(type(brain) == "table" and type(brain.program) == "table"
-            and brain.program.name or "-")
-            .. " task=" .. tostring(task and task.action or "-")
-    elseif kind == "echoes" then
-        return "aiming=" .. tostring(tryMethod(c, "isAiming"))
-    end
-    return ""
+-- t[key] when t is a table and that is a table too, else nil.
+local function tableField(t, key)
+    local v = type(t) == "table" and t[key] or nil
+    return type(v) == "table" and v or nil
 end
+
+-- Each NPC mod's own signs of what its NPC is doing.
+local SIGNS = {
+    alife = function(c)
+        local anims = ProjectALife and ProjectALife.Animations
+        local current = anims and anims.current
+        return "phase=" .. tostring(tryMethod(c, "getVariableString", "ALifeCombatPhase"))
+            .. " anim=" .. tostring(current and current[c] or "-")
+    end,
+    bandits = function(c)
+        local brain = c:getModData().brain
+        local tasks, program = tableField(brain, "tasks"), tableField(brain, "program")
+        local task = tasks and tasks[1] or nil
+        return "program=" .. tostring(program and program.name or "-")
+            .. " task=" .. tostring(task and task.action or "-")
+    end,
+    echoes = function(c)
+        return "aiming=" .. tostring(tryMethod(c, "isAiming"))
+    end,
+}
+
+local function modSigns(c, kind)
+    local signs = kind and SIGNS[kind]
+    return signs and signs(c) or ""
+end
+P._modSigns = modSigns
 
 function P.stuck(seconds, radius)
     local player = getPlayer()
