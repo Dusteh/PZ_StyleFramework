@@ -626,10 +626,9 @@ end
 
 -- Poses -----------------------------------------------------------------------------------------------------------
 -- Three kinds, built the same way: guard poses (held while the Guard key is down), rest poses (held standing still
--- with a melee weapon, not aiming or guarding) and sneak poses (the same, sneaking). Each kind has its registry, the player's picks per item (choices[picks]),
+-- with a melee weapon, not aiming or guarding) and sneak poses (the same, sneaking). Each kind has its registry, the
+-- player's picks per item (choices[picks]),
 -- and a style field naming its default pose for the items it accepts.
-
-local poseKinds = {}
 
 local function poseKey(item)
     if type(item) == "string" then
@@ -640,7 +639,6 @@ end
 
 local function definePoseKind(Name, field, picks)
     local registry, order = {}, {}
-    poseKinds[field] = registry
     local api = "StyleFramework.register" .. Name .. "Pose"
 
     SF["register" .. Name .. "Pose"] = function(definition)

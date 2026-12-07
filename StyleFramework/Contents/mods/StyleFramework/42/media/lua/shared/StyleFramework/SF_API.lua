@@ -717,7 +717,8 @@ end
 -- `fits`. An item a layer accepts (SF_Layers.lua, usually by a tag) gets an entry of its own, since layers are per
 -- item: id "<full type>#<item id>", its tag labels after the name, and
 --   layers = { assigned = layer id or nil, entries = { { layer, known, assigned } } }
--- (nil for every other entry). Order: what's held, then empty hands, then by name. `held` for empty hands names only the slots empty
+-- (nil for every other entry). Order: what's held, then empty hands, then by name. `held` for empty hands names
+-- only the slots empty
 -- hands have styles for: an empty off hand beside a katana isn't what the player is fighting with.
 local function hasLayerEntry(character, item)
     return item ~= nil and SF._layerEntries ~= nil and SF._layerEntries(character, item) ~= nil
@@ -762,14 +763,14 @@ function SF.catalogue(character, loadout)
             if canHold[slot] or holdsIt then
                 local active = holdsIt and SF.getActiveStyle(character, slot) or nil
                 local entries = {}
-                for _, id in ipairs(order) do
-                    local style = styles[id]
+                for _, styleId in ipairs(order) do
+                    local style = styles[styleId]
                     if style.slot == slot and style.accepts[key] then
                         entries[#entries + 1] = {
                             style = style,
                             known = knownBy(style, character),
-                            enabled = not mine.disabled[id],
-                            picked = mine.picks[slot][key] == id,
+                            enabled = not mine.disabled[styleId],
+                            picked = mine.picks[slot][key] == styleId,
                             active = active == style,
                             fits = holdsIt and fitsSlot(style, character, loadout) or false,
                         }

@@ -1,7 +1,8 @@
 -- Grip: the chain decides how the weapon is held. Between swings, while aiming, a local player's melee weapon moves
 -- to the grip of the move the next swing plays (SF.getNextStep: "two" both hands, "one" the main hand); while the
 -- Guard key is held, to the guard pose's grip (SF.getGuardPose); at rest (neither), to its rest pose's grip
--- (SF.getRestPose, SF.restGrip), so the hands match the rest pose, or else the next move's grip. So the game's own hand indicators, its idle and aim, and its
+-- (SF.getRestPose, SF.restGrip), so the hands match the rest pose, or else the next move's grip. So the game's own
+-- hand indicators, its idle and aim, and its
 -- damage rules for a two-handed weapon in one hand follow the chain. A move with no grip leaves it as it is, and:
 --   - an item the game marks two-handed only (a sledgehammer: isRequiresEquippedBothHands) stays in both hands;
 --   - a two-handed move with something else in the off hand swings one-handed: the off-hand item is never moved;
@@ -102,7 +103,8 @@ end
 
 -- guardPoseTick(character): keeps SFGuardPose and SFRestPose current: the held item's guard pose while guarding
 -- (standing or walking: SFWalking picks the standing node or the guard-walk clip, whose walk keeps the player
--- moving), its rest pose (its sneak pose, SFSneakPose, while sneaking) while holding a melee weapon standing still, and not aiming, guarding or busy with an action ("" otherwise:
+-- moving), its rest pose (its sneak pose, SFSneakPose, while sneaking) while holding a melee weapon standing still,
+-- and not aiming, guarding or busy with an action ("" otherwise:
 -- the game's own walk, run, sneak and actions play). Running and sprinting keep the game's run: the guard-walk
 -- clips are walks.
 local shownGuard, shownRest, shownSneak, shownAim, shownWalking = {}, {}, {}, {}, {}
@@ -128,10 +130,10 @@ function SF.guardPoseTick(character)
         shownWalking[num] = walking
         character:setVariable(SF.VARIABLES.guardWalking, walking)
     end
-    local busy = character:getVariableBoolean("PerformingAction") or not character:getCharacterActions():isEmpty()
+    local acting = character:getVariableBoolean("PerformingAction") or not character:getCharacterActions():isEmpty()
     local melee = SF.isMeleeWeapon(weapon)
     local aiming = character:isAiming()
-    local still = not guarding and not aiming and melee and not walking and not busy
+    local still = not guarding and not aiming and melee and not walking and not acting
     local sneaking = character:isSneaking()
     show(character, shownRest, SF.VARIABLES.restPose,
         still and not sneaking and SF.getRestPose(character, weapon) or nil)
@@ -139,7 +141,7 @@ function SF.guardPoseTick(character)
         still and sneaking and SF.getSneakPose(character, weapon) or nil)
     local dodging = SF.isDodging and SF.isDodging(character) == true
     show(character, shownAim, SF.VARIABLES.aimPose,
-        not guarding and not dodging and aiming and melee and not busy and SF.getAimPose(character, weapon) or nil)
+        not guarding and not dodging and aiming and melee and not acting and SF.getAimPose(character, weapon) or nil)
 end
 
 -- The guard and rest poses a local player shows now ("" with none), for the relay.
