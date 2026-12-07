@@ -97,8 +97,10 @@ local function registerDefaults()
     check(f ~= p and SF.getFastTravel("sfx_reg") == f, "fast travel register: registering again replaces")
     check(same(f.colour, p.colour) and f.colour ~= p.colour, "fast travel register: colour false -> the default")
     defaults.colour = f.colour
+    defaults.drainEndurance = false
     check(same(f, defaults), "fast travel register: false falls back to the defaults (still only off at false, "
-        .. "allowInVehicle only at true, drainEndurance false -> true)")
+        .. "allowInVehicle only at true, drainEndurance keeps false)")
+    check(f.drainEndurance == false, "fast travel register: keeps drainEndurance = false")
 end
 
 local function registerValues()
@@ -279,6 +281,10 @@ local function costSetStats()
     costFatigue({ fatigue = function() error("boom") end }, 0.1, 0.75, "a failing fatigue function is 0.75")
     costFatigue({ drainEndurance = function() return false end }, 0.1, 0.75,
         "a drainEndurance function answering false still drains (resolveBool falls back to true)")
+    local s = { ENDURANCE = 0.8, FATIGUE = 0.1 }
+    arrive(Caster(SetStats(s)), { drainEndurance = false })
+    check(s.ENDURANCE == 0.8 and s.FATIGUE == 0.75,
+        "fast travel cost: drainEndurance = false keeps endurance, still raises fatigue")
 end
 
 local function costRemoveStats()
