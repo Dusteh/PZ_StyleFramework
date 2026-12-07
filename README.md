@@ -879,6 +879,33 @@ has the full call in its header.
   back as a translation key, said over the player's head. Heavy mode is passed to `aim` and `cost`.
 - **Saved** in the character's modData (`SFAbilities`). Prepared for multiplayer but untested.
 
+## Progression and enhancements
+
+Abilities and items grow with use: a progression track counts points, its thresholds unlock enhancement slots, and
+the player puts enhancements in those slots. Both registries are open (any mod adds to them).
+`shared/StyleFramework/SF_Enhancements.lua` (`local SF = require "StyleFramework/SF_Enhancements"`).
+
+- **Tracks:** `SF.registerProgressionTrack{ id, thresholds, pointsPerUse, ability, items, itemTags }`.
+  `thresholds` is required (sorted on registration; one slot per threshold reached), `pointsPerUse` defaults to 1.
+  A track follows an ability (`ability = id`), item full types (`items`) or item tags (`itemTags`).
+  `SF.getProgressionTrack(id)` returns the definition; `SF.findTracksForAbility(abilityId)` and
+  `SF.findTracksForItem(item)` (an item or a full-type string) return the sorted ids of the tracks that follow it.
+- **Enhancements:** `SF.registerEnhancement{ id, name, target }`, where `target` is a track id or a list of them.
+  `SF.getEnhancement(id)` returns the definition; `SF.getEnhancementsFor(trackId)` the sorted ids that target a track.
+- **Points:** `SF.addProgressionPoints(character, trackId, amount)` (amount defaults to the track's `pointsPerUse`)
+  returns `points, unlockedSlots, newlyUnlocked`. `SF.getProgression(character, trackId)` returns
+  `{ points, unlockedSlots, maxSlots, nextThreshold }`.
+- **Slots:** `SF.equipEnhancement(character, trackId, slotIndex, enhId)` checks the track, the enhancement, its
+  target, that the slot is unlocked and that the enhancement isn't already in the track, and returns `true` or
+  `false, reason`. `SF.unequipEnhancement(character, trackId, slotIndex)` empties a slot.
+  `SF.applyEnhancement(character, trackId, slotIndex, enhId)` sets a slot without the checks or the relay (`enhId`
+  `nil` clears it); the relay uses it. `SF.getEquippedEnhancements(character, trackId)` lists equipped ids in slot
+  order; `SF.hasEnhancement(character, trackId, enhId)` tells whether one is equipped.
+- **Listening:** `SF.onProgressionChanged(function(character, trackId) ... end)` runs after points or slots change
+  (a failing listener is printed, not raised).
+- **Saved** in the character's modData (`StyleFramework.progression[trackId] = { points, equipped }`). Prepared for
+  multiplayer but untested.
+
 ## Multiplayer relay
 
 The game doesn't sync animation variables, so the framework does. Every feature ships with its relay, tested
@@ -896,6 +923,11 @@ offline with the network stubbed.
 - Costs (endurance, fatigue) apply to the local player on its own client, where the game keeps those stats.
 - The state also carries the layer of the item in each slot. [Effects](#effects) and layer assignments use the
   same module (commands `effect` and `layer`), checked on the server as described there.
+- [Enhancements](#progression-and-enhancements): on a multiplayer client `SF.equipEnhancement` and
+  `SF.unequipEnhancement` also send `equipEnhancement` / `unequipEnhancement` (`SF.RelayClient.sendEnhancementChange`,
+  `SF.RelayClient.sendUnequipEnhancement`). The server runs the same call for the sending player and, when it
+  succeeds, passes `relayEnhancement` / `relayUnequipEnhancement` to every client, which applies it with
+  `SF.applyEnhancement`. Prepared for multiplayer but untested.
 
 ## Known risks
 
@@ -1006,7 +1038,7 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   water, sickness, a fever, lost health) and shows totals in a dialog and in `Zomboid/Lua/AllTests.log`. If the player dies, the dev kit writes
   `Zomboid/Lua/DeathReport.log`: the last damage by type, wounds, sickness, the attacker and who was near. A mod joins with
   `SFDevRuns[name] = { order, start, busy, counts, after }`. `SFDevKit.spawnNpc()` on its own spawns the NPC.
-- Offline: `lua5.1 tests/offline.lua` (767 checks: the loadout and slots, matching, validation, acceptance lists,
+- Offline: `lua5.1 tests/offline.lua` (880 checks at the time of writing: the loadout and slots, matching, validation, acceptance lists,
   selection and picks, attacks, the player's chain, the move library, the grip each move drives and guard poses, heavy chains and the per-click gate (with the game's ban flag stubbed), the relay,
   the Styles page's pickers (school, ability, block), the dodge and techniques,
   tags, layers, item skills and effects (with their multiplayer paths), the catalogue,
@@ -1016,6 +1048,9 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   raising and lowering, the relay), and Photon Sword's style
   (from `../photon_sword`) on the framework: registration, acceptance of only the ignited blade,
   its chain and heavy chain, and no style for the inert hilt), and `luac5.1 -p` on changed Lua.
+  Newer tests are modular: every `tests/test_*.lua` returns `function(T)` (the shared `check`, `Player`, `Item`, `SF`
+  and friends) and is found and run by `tests/offline.lua` itself, so a new file needs no wiring (progression and
+  enhancements, their hooks and relay, the dev kit's log writer).
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
   - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's
@@ -1025,7 +1060,12 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
     Dev: Spark (a projectile in the "Dev kit" group: slot, use, costs, cooldown, the aim held and not, the
     Styles tab's ability picker) and nearby NPCs as effect targets. `SFDevKit.spark()` puts Dev: Spark in slot 1 to try by
     hand; `SFDevKit.styles()` / `SFDevKit.abilities(slot)` open the Styles page / its picker. Results go to
-    `~/Zomboid/Lua/StyleFrameworkTests.log`.
+    `~/Zomboid/mod_storage/StyleFramework/StyleFrameworkTests.log` (B42 `getModStorage()`; only if mod storage is
+    unavailable or refuses the file, `~/Zomboid/Lua/StyleFrameworkTests.log`). Each run prints the path it used as
+    `[SFTest] log: ...`.
+  - `SFTest.enhancements()` uses the dev kit's `sfdev_track` / `sfdev_enh` and checks points, unlocking, equipping and
+    unequipping on the player, then puts the player's state back. `SFDevKit.enhancements()` prints each track's
+    points, unlocked slots and equipped enhancements; `SFDevKit.grantProgression(trackId, amount)` adds points.
   - `NPCProbe.run()` (the NPC probe, `dev/SF_NpcProbe.lua`) drives each NPC mod's damage path against you, with
     its blocking switch off and on; stand still in the open, away from zombies. `NPCProbe.list()`, `NPCProbe.spawn(kind)`.
     `NPCProbe.stuck(seconds, radius)` during a lock-up names the NPC mod whose NPCs play movement without getting
