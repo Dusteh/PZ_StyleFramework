@@ -2104,7 +2104,8 @@ do
     mode = "client"
     SF.runEffect(p, "sft:chance", zombie, {})
     local chanceMsg = toServer[#toServer]
-    check(#waited == 0 and chanceMsg.args.effect == "sft:chance", "effects: waitForServer: the caster doesn't show it yet")
+    check(#waited == 0 and chanceMsg.args.effect == "sft:chance",
+        "effects: waitForServer: the caster doesn't show it yet")
     mode = "server"
     clock = clock + 1000
     local beforeChance = #toClients
@@ -2154,8 +2155,9 @@ do
     SF.registerAbility({ id = "sft_dash", group = "UI_SFT_G2", known = function() return dashKnown end, range = 3,
         cost = function(c, heavy) return { endurance = heavy and 0.3 or 0.05 } end,
         aim = function() return false, "UI_SFT_NoRoom" end })
-    check(table.concat((function() local g = {} for i, v in ipairs(SF.getAbilityGroups()) do g[i] = v end return g end)(), ",")
-        == "UI_SFT_G1,UI_SFT_G2", "abilities: groups in the order registered")
+    check(table.concat((function()
+            local g = {} for i, v in ipairs(SF.getAbilityGroups()) do g[i] = v end return g
+        end)(), ",") == "UI_SFT_G1,UI_SFT_G2", "abilities: groups in the order registered")
     local okUse, whyUse = SF.useAbility(p, "sft_zap")
     check(not okUse and whyUse == "UI_SF_Ability_Unknown", "abilities: one not known can't be used")
     check(not SF.setAbilitySlot(p, 1, "sft_zap"), "abilities: ... or slotted")
@@ -2169,7 +2171,8 @@ do
     p.stats.ENDURANCE = 1
     clock = clock + 5000
     okUse, whyUse = SF.useAbilitySlot(p, 1)
-    check(okUse and table.concat(used, ",") == "server,show", "abilities: a slot's ability is used (" .. tostring(whyUse) .. ")")
+    check(okUse and table.concat(used, ",") == "server,show",
+        "abilities: a slot's ability is used (" .. tostring(whyUse) .. ")")
     check(math.abs(p.stats.ENDURANCE - 0.9) < 1e-9 and mana[20] == 3, "abilities: it spends every resource it costs")
     okUse, whyUse = SF.useAbilitySlot(p, 1)
     check(not okUse and whyUse == "UI_SF_Ability_Recharging" and SF.abilityCooldownLeft(p, "sft_zap") > 0,
@@ -2186,7 +2189,8 @@ do
     check(SF.setAbilitySlot(p, 2, "sft_zap") and SF.getAbilitySlotId(p, 1) == nil, "abilities: one slot each at most")
     okUse, whyUse = SF.useAbility(p, "sft_dash")
     check(not okUse and whyUse == "UI_SFT_NoRoom", "abilities: aim can refuse, with its own message")
-    check(SF.abilityCost(p, SF.getAbility("sft_dash"), true).endurance == 0.3, "abilities: cost can depend on heavy mode")
+    check(SF.abilityCost(p, SF.getAbility("sft_dash"), true).endurance == 0.3,
+        "abilities: cost can depend on heavy mode")
     p.recipes.SFT_Zap = nil
     okUse, whyUse = SF.useAbilitySlot(p, 2)
     check(not okUse and whyUse == "UI_SF_Ability_Unavailable" and SF.getAbilitySlotId(p, 2) == "sft_zap",
@@ -2248,16 +2252,19 @@ do
     SFC.registerAbility({ id = "sft_hold", group = "UI_SFT_G1", known = function() return true end, range = 3,
         cost = { endurance = 0.05 }, cooldown = 5,
         aim = function(c) return c, {} end,
-        server = function(c, target, point, data) SFC.startChannel(c, "sft_hold", nil, data) end,
-        show = function(c, target, point, data) if c:isLocalPlayer() then SFC.followChannel(c, "sft_hold", nil, data) end end })
+        server = function(c, target, pt, data) SFC.startChannel(c, "sft_hold", nil, data) end,
+        show = function(c, target, pt, data)
+            if c:isLocalPlayer() then SFC.followChannel(c, "sft_hold", nil, data) end
+        end })
     SFC.registerChannel("sft_hold", { maxSeconds = 4, endurancePerSecond = 0.1,
-        tick = function() ticks = ticks + 1 end, stop = function(c, t2, d, why) stops[#stops + 1] = why end,
+        tick = function() ticks = ticks + 1 end, stop = function(c, t2, d, stopWhy) stops[#stops + 1] = stopWhy end,
         clientTick = function() clientTicks = clientTicks + 1 end })
     local modeWas = mode
     mode = "single"
     p.stats.ENDURANCE = 1
     local hx, hy = p.x, p.y
-    check(SFC.useAbility(p, "sft_hold") and SFC.isChanneling(p, "sft_hold"), "channels: using it starts it on both sides")
+    check(SFC.useAbility(p, "sft_hold") and SFC.isChanneling(p, "sft_hold"),
+        "channels: using it starts it on both sides")
     clock = clock + 1000
     C.worldTick(clock)
     C.clientTick(clock)
@@ -2392,14 +2399,14 @@ end
 -- The ability picker (the old Abilities tab, folded into the Styles page): put a known ability in the target slot,
 -- see it on the HK row, and go back. Uses the abilities registered above (sft_zap is known).
 do
-    local SF = require "StyleFramework/SF_API"
+    local SFApi = require "StyleFramework/SF_API"
     local p = Player(0)
     function p:isDead() return false end
     p.recipes = {}
     function p:isRecipeKnown(name) return self.recipes[name] == true end
     p.recipes.SFT_Zap = true
     getSpecificPlayer = function() return p end
-    SF.getAbility("sft_zap").name = "UI_SFT_Zap"
+    SFApi.getAbility("sft_zap").name = "UI_SFT_Zap"
     local SFStylePage = require "StyleFramework/SF_StylePage"
     local page = SFStylePage:new(0, 8, 0)
     page:initialise()
@@ -2418,12 +2425,12 @@ do
         not ap.slotButtons[3].visible and not ap.useButton.visible,
         "picker: with a known hotkey, Save/Cancel replace the slot row")
     ap:onCancel()
-    check(SF.getAbilitySlotId(p, 3) == nil and page.view == "main", "picker: Cancel changes nothing, goes back")
+    check(SFApi.getAbilitySlotId(p, 3) == nil and page.view == "main", "picker: Cancel changes nothing, goes back")
     page:openAbilities(3)
     ap.list.selected = zapRow
     ap:onSelect(ap.list.items[zapRow].item)
     ap:onSave()
-    check(SF.getAbilitySlotId(p, 3) == "sft_zap", "picker: Save puts it in slot 3")
+    check(SFApi.getAbilitySlotId(p, 3) == "sft_zap", "picker: Save puts it in slot 3")
     check(page.view == "main", "picker: Save goes back to the sections")
     page:refresh(true)
     -- Gamepad smoke test: Styles page and ability picker wire ISPanelJoypad rows and B/DirUp/DirDown handlers.
@@ -2455,16 +2462,16 @@ do
         page:render()
     end)
     check(drew, "picker: a group-filtered picker draws (" .. tostring(derr) .. ")")
-    SF.setAbilitySlot(p, 3, nil)
+    SFApi.setAbilitySlot(p, 3, nil)
 end
 
 -- Dodge: the key while aiming leaps away (variables + the relay effect), the movement keys pick the direction, a
 -- cooldown holds, and the tick clears the variables once the clip's length is past.
 do
-    local SF = require "StyleFramework/SF_API"
+    local SFApi = require "StyleFramework/SF_API"
     IsoDirections = IsoDirections or { N = 0, NE = 1, E = 2, SE = 3, S = 4, SW = 5, W = 6, NW = 7 }
     require "StyleFramework/SF_Dodge"
-    local D = SF._Dodge
+    local D = SFApi._Dodge
     local p = Player(0)
     function p:isDead() return false end
     function p:isLocalPlayer() return true end
@@ -2483,73 +2490,73 @@ do
     Keyboard = Keyboard or { KEY_A = 30, KEY_D = 32, KEY_W = 17, KEY_S = 31, KEY_Z = 44 }
     getSpecificPlayer = function() return p end
 
-    check(SF.dodge(p, "back") == true, "dodge: a leap while aiming starts")
-    check(p:getVariableString(D.VAR_DIR) == "back" and p:getVariableBoolean(D.VAR_ON) == true and SF.isDodging(p),
+    check(SFApi.dodge(p, "back") == true, "dodge: a leap while aiming starts")
+    check(p:getVariableString(D.VAR_DIR) == "back" and p:getVariableBoolean(D.VAR_ON) == true and SFApi.isDodging(p),
         "dodge: the variables play the back clip")
-    check(SF.dodge(p, "left") == false, "dodge: not again while dodging / on cooldown")
+    check(SFApi.dodge(p, "left") == false, "dodge: not again while dodging / on cooldown")
     held[Keyboard.KEY_A] = true
-    check(SF.dodgeDir(p) == "left", "dodge: A held dodges left")
+    check(SFApi.dodgeDir(p) == "left", "dodge: A held dodges left")
     held[Keyboard.KEY_A] = nil
     held[Keyboard.KEY_D] = true
-    check(SF.dodgeDir(p) == "right", "dodge: D held dodges right")
+    check(SFApi.dodgeDir(p) == "right", "dodge: D held dodges right")
     held[Keyboard.KEY_D] = nil
     held[Keyboard.KEY_W] = true
-    check(SF.dodgeDir(p) == "front", "dodge: W held dodges front")
+    check(SFApi.dodgeDir(p) == "front", "dodge: W held dodges front")
     held[Keyboard.KEY_W] = nil
-    check(SF.dodgeDir(p) == "back", "dodge: nothing held dodges back")
+    check(SFApi.dodgeDir(p) == "back", "dodge: nothing held dodges back")
     p.dir = IsoDirections.S
     held[Keyboard.KEY_W] = true
-    check(SF.dodgeDir(p) == "back", "dodge: W swaps to back when the aim faces down-screen")
+    check(SFApi.dodgeDir(p) == "back", "dodge: W swaps to back when the aim faces down-screen")
     held[Keyboard.KEY_W] = nil
     held[Keyboard.KEY_S] = true
-    check(SF.dodgeDir(p) == "front", "dodge: S swaps to front when the aim faces down-screen")
+    check(SFApi.dodgeDir(p) == "front", "dodge: S swaps to front when the aim faces down-screen")
     held[Keyboard.KEY_S] = nil
-    check(SF.dodgeDir(p) == "back", "dodge: nothing held still leaps back")
+    check(SFApi.dodgeDir(p) == "back", "dodge: nothing held still leaps back")
     p.dir = IsoDirections.SW
     held[Keyboard.KEY_W] = true
-    check(SF.dodgeDir(p) == "front", "dodge: a side-on aim keeps W front")
+    check(SFApi.dodgeDir(p) == "front", "dodge: a side-on aim keeps W front")
     held[Keyboard.KEY_W] = nil
     p.dir = IsoDirections.NW
     held[Keyboard.KEY_W] = true
-    check(SF.dodgeDir(p) == "front", "dodge: W front when the aim faces up-screen")
+    check(SFApi.dodgeDir(p) == "front", "dodge: W front when the aim faces up-screen")
     held[Keyboard.KEY_W] = nil
     p.dir = nil
     held[Keyboard.KEY_A] = true
-    check(SF.dodgeDir(p) == "left", "dodge: A is the character's left with no aim to flip")
+    check(SFApi.dodgeDir(p) == "left", "dodge: A is the character's left with no aim to flip")
     held[Keyboard.KEY_A] = nil
     p.dir = IsoDirections.S
     held[Keyboard.KEY_A] = true
-    check(SF.dodgeDir(p) == "right", "dodge: A swaps to right when the aim faces down-screen")
+    check(SFApi.dodgeDir(p) == "right", "dodge: A swaps to right when the aim faces down-screen")
     held[Keyboard.KEY_A] = nil
     held[Keyboard.KEY_D] = true
-    check(SF.dodgeDir(p) == "left", "dodge: D swaps to left when the aim faces down-screen")
+    check(SFApi.dodgeDir(p) == "left", "dodge: D swaps to left when the aim faces down-screen")
     held[Keyboard.KEY_D] = nil
     held[Keyboard.KEY_W] = true
-    check(SF.dodgeDir(p, false) == "front", "dodge: the option off keeps W front")
+    check(SFApi.dodgeDir(p, false) == "front", "dodge: the option off keeps W front")
     held[Keyboard.KEY_W] = nil
     held[Keyboard.KEY_A] = true
-    check(SF.dodgeDir(p, false) == "left", "dodge: the option off keeps A the character's left")
+    check(SFApi.dodgeDir(p, false) == "left", "dodge: the option off keeps A the character's left")
     held[Keyboard.KEY_A] = nil
     p.dir = nil
 
     -- The effect shows it on another client, and the tick clears both once the length is past.
     local other = Player(1)
     function other:getVariableString(n) return self.vars[n] end
-    SF.getEffect(D.EFFECT).show(other, nil, {}, { dir = "left" })
+    SFApi.getEffect(D.EFFECT).show(other, nil, {}, { dir = "left" })
     check(other:getVariableString(D.VAR_DIR) == "left" and other:getVariableBoolean(D.VAR_ON) == true,
         "dodge: the effect sets the variables on another client")
     D.tick(getTimestampMs() + D.MS + 1)
     check(p:getVariableBoolean(D.VAR_ON) == false and other:getVariableBoolean(D.VAR_ON) == false and
-        not SF.isDodging(p), "dodge: the tick clears the variables once the clip is past")
+        not SFApi.isDodging(p), "dodge: the tick clears the variables once the clip is past")
 
     p.aiming = false
-    check(SF.dodge(p, "back") == false, "dodge: not without the aim")
+    check(SFApi.dodge(p, "back") == false, "dodge: not without the aim")
     p.aiming = true
-    check(SF.dodge(p, "back") == false, "dodge: the cooldown still holds")
+    check(SFApi.dodge(p, "back") == false, "dodge: the cooldown still holds")
     clock = clock + 2000
-    check(SF.dodge(p, "left") == true, "dodge: after the cooldown it goes again")
+    check(SFApi.dodge(p, "left") == true, "dodge: after the cooldown it goes again")
     clock = clock + 2000
-    check(SF.dodge(p, "front") == true and p:getVariableString(D.VAR_DIR) == "front",
+    check(SFApi.dodge(p, "front") == true and p:getVariableString(D.VAR_DIR) == "front",
         "dodge: the front leap starts and sets its direction")
     instanceof = instanceWas
     isKeyDown, Keyboard = keyWas, kbWas
@@ -2624,14 +2631,15 @@ end
 -- Techniques: an ability with moves plays its chain as the swings (getCombo prefers it), a press is one cycle, each
 -- hit lands onHit, and the chain is the player's own per technique (edited in the editor's technique mode).
 do
-    local SF = require "StyleFramework/SF_API"
+    local SFApi = require "StyleFramework/SF_API"
     require "StyleFramework/SF_Techniques"
-    local T = SF._Techniques
+    local T = SFApi._Techniques
     local hits = {}
-    SF.registerAbility{ id = "sft_tech", group = "UI_SFT_G1", name = "UI_SFT_Tech",
+    SFApi.registerAbility{ id = "sft_tech", group = "UI_SFT_G1", name = "UI_SFT_Tech",
         known = function() return true end, moves = { "sf.1h_side", "sf.2h_overhead" },
         onHit = function(c, t, point, data) hits[#hits + 1] = data.damage end, cost = {}, cooldown = 0 }
-    check(SF.isTechnique("sft_tech") and not SF.isTechnique("sft_zap"), "technique: moves make it one, others not")
+    check(SFApi.isTechnique("sft_tech") and not SFApi.isTechnique("sft_zap"),
+        "technique: moves make it one, others not")
     local p = Player(0)
     function p:isDead() return false end
     function p:isLocalPlayer() return true end
@@ -2643,17 +2651,17 @@ do
     instanceof = function(o, t) return t == "IsoPlayer" and o == p end
     getSpecificPlayer = function() return p end
 
-    check(table.concat(SF.getTechniqueChain(p, "sft_tech"), ",") == "sf.1h_side,sf.2h_overhead",
+    check(table.concat(SFApi.getTechniqueChain(p, "sft_tech"), ",") == "sf.1h_side,sf.2h_overhead",
         "technique: without a pick, its registered moves")
-    check(SF.setTechniqueChain(p, "sft_tech", { "sf.2h_side" }) and
-        SF.getTechniqueChain(p, "sft_tech")[1] == "sf.2h_side", "technique: the player's own chain")
-    check(not SF.setTechniqueChain(p, "sft_tech", { "gone.move" }), "technique: an unknown move is refused")
+    check(SFApi.setTechniqueChain(p, "sft_tech", { "sf.2h_side" }) and
+        SFApi.getTechniqueChain(p, "sft_tech")[1] == "sf.2h_side", "technique: the player's own chain")
+    check(not SFApi.setTechniqueChain(p, "sft_tech", { "gone.move" }), "technique: an unknown move is refused")
 
     check(T.start(p, "sft_tech") == true, "technique: a run starts")
-    local steps, source = SF.getCombo(p)
+    local steps, source = SFApi.getCombo(p)
     check(source == "technique:sft_tech" and #steps == 1, "technique: getCombo prefers the running chain")
     T.onSwing(p)
-    check(SF.activeTechnique(p) == nil, "technique: a press is one cycle; the last swing ends it")
+    check(SFApi.activeTechnique(p) == nil, "technique: a press is one cycle; the last swing ends it")
 
     T.start(p, "sft_tech")
     T.onHit(p, p, nil, 0.5)
@@ -2668,12 +2676,12 @@ do
     check(ed.technique == "sft_tech" and ed.chain[1] == "sf.2h_side", "editor: technique mode loads the pick")
     ed.chain = { "sf.1h_side", "sf.1h_side" }
     ed.saveButton:click()
-    check(SF.getTechniqueChain(p, "sft_tech")[2] == "sf.1h_side", "editor: Save keeps the technique chain")
+    check(SFApi.getTechniqueChain(p, "sft_tech")[2] == "sf.1h_side", "editor: Save keeps the technique chain")
     ed = SFChainEditor:new(0, 0, 0, { mode = "technique", ability = "sft_tech" }, function() end)
     ed:initialise()
     ed:createChildren()
     ed.ownButton:click()
-    check(SF.getTechniqueChain(p, "sft_tech")[1] == "sf.1h_side" and #SF.getTechniqueChain(p, "sft_tech") == 2,
+    check(SFApi.getTechniqueChain(p, "sft_tech")[1] == "sf.1h_side" and #SFApi.getTechniqueChain(p, "sft_tech") == 2,
         "editor: Default resets to the ability's own moves")
     instanceof = instanceWas
 end
@@ -2719,16 +2727,16 @@ do
         end
         return w
     end
-    local katana = weapon("Base.Katana", { "longblade" })
-    local pistol = weapon("Base.Pistol", {}, true)
+    local katana2 = weapon("Base.Katana", { "longblade" })
+    local pistol2 = weapon("Base.Pistol", {}, true)
     local keyring = { getFullType = function() return "Base.KeyRing" end }
     local levels = { LongBlade = 6, Aiming = 3, Axe = 2, Blunt = 4 }
     local who = { getPerkLevel = function(_, perk) return levels[perk] or 0 end }
-    check(SF.getItemSkills(katana)[1] == "LongBlade" and #SF.getItemSkills(katana) == 1, "a katana trains Long Blade")
-    check(SF.getItemSkills(pistol)[1] == "Aiming", "a gun trains Aiming")
+    check(SF.getItemSkills(katana2)[1] == "LongBlade" and #SF.getItemSkills(katana2) == 1, "a katana trains Long Blade")
+    check(SF.getItemSkills(pistol2)[1] == "Aiming", "a gun trains Aiming")
     check(#SF.getItemSkills(keyring) == 0 and SF.getItemSkillLevel(who, keyring) == 0,
         "a keyring trains nothing: level 0")
-    check(SF.getItemSkillLevel(who, katana) == 6 and SF.getItemSkillLevel(who, pistol) == 3,
+    check(SF.getItemSkillLevel(who, katana2) == 6 and SF.getItemSkillLevel(who, pistol2) == 3,
         "the level is the character's in that skill")
     check(SF.getItemSkillLevel(who, weapon("Base.Thing", { "axe", "blunt" })) == 4,
         "with several skills, the highest level counts")
@@ -2769,18 +2777,20 @@ if psStyleFile then
     PhotonSword = PhotonSword or {}
     package.loaded["PhotonSword/PS_Core"] = true -- the sword's core needs the game; the style needs none of it
     require "PhotonSword/PS_Style"
-    local style = SF.getStyle("photonsword")
+    local psStyle = SF.getStyle("photonsword")
     -- The clips the chain editor previews its moves by are the clips its nodes play.
     local sfpsNodes = psMod .. "AnimSets/player/melee/2handed/"
     local clipsMatch = 0
-    for move, clip in pairs(style.attacks.clips) do
+    for move, clip in pairs(psStyle.attacks.clips) do
         local f = io.open(sfpsNodes .. "PSStyle" .. move:gsub("^%l", string.upper) .. ".xml")
-        if f and f:read("*a"):find("<m_AnimName>" .. clip .. "</m_AnimName>", 1, true) then clipsMatch = clipsMatch + 1 end
+        if f and f:read("*a"):find("<m_AnimName>" .. clip .. "</m_AnimName>", 1, true) then
+            clipsMatch = clipsMatch + 1
+        end
         if f then f:close() end
     end
-    check(clipsMatch == #style.attacks.combo, "photon sword: its attacks.clips are the clips its nodes play (" ..
+    check(clipsMatch == #psStyle.attacks.combo, "photon sword: its attacks.clips are the clips its nodes play (" ..
         clipsMatch .. ")")
-    check(style and style.slot == "both", "patch: the photon sword style registers for both hands")
+    check(psStyle and psStyle.slot == "both", "patch: the photon sword style registers for both hands")
     check(SF.accepts("photonsword", "PhotonSword.PhotonSword") and
         not SF.accepts("photonsword", "PhotonSword.PhotonSwordHilt") and
         not SF.accepts("photonsword", "Base.Katana"),
@@ -2794,7 +2804,7 @@ if psStyleFile then
     p.aiming = true
     SF.update(p)
     SF.attackTick(p)
-    check(SF.getActiveStyle(p, "both") == style and p.vars.SFBothStyle == "photonsword",
+    check(SF.getActiveStyle(p, "both") == psStyle and p.vars.SFBothStyle == "photonsword",
         "patch: a lit blade in both hands fights with the style")
     check(p.vars.SFMove == "cut1", "patch: aiming readies the chain's first cut")
     SF.attackSwing(p, blade)
@@ -2818,7 +2828,7 @@ if psStyleFile then
     check(SF.getActiveStyle(p, "both") == nil and SF.getActiveStyle(p, "primary") == nil and
         p.vars.SFMove == "", "patch: the inert hilt gets no style")
     local pose = SF.getGuardPoseInfo("photonsword.block")
-    check(pose and pose.clip == "PSF_Block" and pose.grip == "two" and style.guard == "photonsword.block",
+    check(pose and pose.clip == "PSF_Block" and pose.grip == "two" and psStyle.guard == "photonsword.block",
         "patch: the style registers its center block (PSF_Block) as its guard pose")
     check(SF.getGuardPose(p, blade).id == "photonsword.block", "patch: the lit blade's default guard is the block")
     local psNodes = 0
@@ -2862,8 +2872,8 @@ do
     end
     local roll = 0
     ZombRandFloat = function() return roll end
-    local logged = {}
-    print = function(line) logged[#logged + 1] = tostring(line) end
+    local printLines = {}
+    print = function(line) printLines[#printLines + 1] = tostring(line) end
     local function Body(fields)
         local b = fields or {}
         b.modData = b.modData or {}
@@ -2882,7 +2892,8 @@ do
         return b
     end
     local function weapon(ranged, pellets)
-        return { weapon = true, isRanged = function() return ranged end, getProjectileCount = function() return pellets or 1 end }
+        return { weapon = true, isRanged = function() return ranged end,
+            getProjectileCount = function() return pellets or 1 end }
     end
 
     require "StyleFramework/SF_Combat"
@@ -2912,7 +2923,8 @@ do
     check(stopped == true and #seen == 1, "combat: a guard that returns true stops the hit")
     check(SF.justStopped(player, 250), "combat: a stopped hit is noted (for muting pain cries)")
     stopped = SF.judgeHit({ attacker = zombie, target = player, weapon = gun })
-    check(stopped == true and #seen == 1, "combat: the same attacker on the same target within REPEAT_MS gets the same answer")
+    check(stopped == true and #seen == 1,
+        "combat: the same attacker on the same target within REPEAT_MS gets the same answer")
     clock = clock + 1000
     stopped, share = SF.judgeHit({ attacker = zombie, target = player, weapon = shotgun })
     check(stopped == false and share == 0.4, "combat: a number is the share soaked")
@@ -2923,7 +2935,9 @@ do
     clock = clock + 1000
     SF.judgeHit({ attacker = zombie, target = player, weapon = gun })
     local reports = 0
-    for _, line in ipairs(logged) do if line:find("hit_guard_failed id=test_broken", 1, true) then reports = reports + 1 end end
+    for _, line in ipairs(printLines) do
+        if line:find("hit_guard_failed id=test_broken", 1, true) then reports = reports + 1 end
+    end
     check(reports == 1, "combat: a failing guard is reported once")
     SF.removeHitGuard("test_broken")
 
@@ -3128,7 +3142,8 @@ do
     clock = clock + 1000
     PlayerDamageModel.MeleeHit(bandit, player, axe)
     BanditCompatibility.PlayerVoiceSound(player)
-    check(#calls == 0 and seen[#seen].source == "bandits", "combat: a stopped bandit blow lands nothing, and its cry is muted")
+    check(#calls == 0 and seen[#seen].source == "bandits",
+        "combat: a stopped bandit blow lands nothing, and its cry is muted")
     clock = clock + 1000
     PlayerDamageModel.BulletHit(bandit, gun, player)
     BanditCompatibility.PlayerVoiceSound(player)
@@ -3152,7 +3167,9 @@ do
         function n:getInventory()
             local inv = self.inventory
             return {
-                getFirstTypeRecurse = function(_, ty) for _, it in ipairs(inv) do if it.fullType == ty then return it end end end,
+                getFirstTypeRecurse = function(_, ty)
+                    for _, it in ipairs(inv) do if it.fullType == ty then return it end end
+                end,
                 AddItem = function(_, ty) local it = Item(ty); it.fullType = ty; inv[#inv + 1] = it; return it end,
                 getAllTypeRecurse = function(_, ty)
                     local found = {}
@@ -3204,7 +3221,9 @@ do
             -- (Lua arrays: the scan walks a Lua table as one, a Java list by size and get.)
             getZombieList = function() return { plain, bandit } end,
             getSurvivorList = function() return {} end,
-            getObjectListForLua = function() return { size = function() return #hidden end, get = function(_, i) return hidden[i + 1] end } end,
+            getObjectListForLua = function()
+                return { size = function() return #hidden end, get = function(_, i) return hidden[i + 1] end }
+            end,
         }
     end
     check(SF.npcId(eoh) == "42" and select(2, SF.npcId(eoh)) == "echoes", "npcs: an EoH NPC's id is its instance id")
@@ -3215,19 +3234,22 @@ do
     local found = {}
     SF.forEachNpc(function(npc, kind) found[#found + 1] = kind end)
     table.sort(found)
-    check(table.concat(found, ",") == "bandits,echoes", "npcs: the scan finds bandits and EoH's hidden survivors, not plain zombies")
+    check(table.concat(found, ",") == "bandits,echoes",
+        "npcs: the scan finds bandits and EoH's hidden survivors, not plain zombies")
     local bodiesSeen = 0
     SF.forEachBody(function() bodiesSeen = bodiesSeen + 1 end)
     check(bodiesSeen == 3, "npcs: every body, NPC or not, for a weapon mod's own scan")
     eoh.aiming = true
-    check(SF.npcInCombat(eoh) and not SF.npcInCombat(plain), "npcs: an aiming EoH NPC is fighting; a plain zombie isn't")
+    check(SF.npcInCombat(eoh) and not SF.npcInCombat(plain),
+        "npcs: an aiming EoH NPC is fighting; a plain zombie isn't")
     eoh.aiming = false
 
     -- Weapons NPCs carry.
     local issued = {}
     local chance = 100
     SF.addNpcWeapon("test_sword", { type = "Test.Sword", chance = function() return chance end,
-        issue = function(item, npcId) issued[#issued + 1] = tostring(npcId) end, keepOutOfLoot = { "Test.Sword", "Test.Hilt" } })
+        issue = function(item, npcId) issued[#issued + 1] = tostring(npcId) end,
+        keepOutOfLoot = { "Test.Sword", "Test.Hilt" } })
     check(Npcs.weaponFor("x", "Base.Axe").id == "test_sword" and Npcs.weaponFor(nil, "Test.Sword").id == "test_sword",
         "npcs: at 100% an armed NPC carries the weapon; one already holding it keeps it")
     chance = 0
@@ -3256,14 +3278,16 @@ do
     ProjectALife = {
         HumanDamage = {
             isActor = function(c) return c.alife == true end,
-            apply = function(attacker, target, weapon)
-                return ProjectALife.HumanDamage.shielded(target, "torso", weapon) and "blocked" or "hit"
+            apply = function(attacker, target, hitWeapon)
+                return ProjectALife.HumanDamage.shielded(target, "torso", hitWeapon) and "blocked" or "hit"
             end,
             shielded = function() return false end,
         },
         ProfileHydrator = {
             plan = function(actor) return { weapons = { melee = actor.melee } } end,
-            apply = function(shell, plan) shell.inventory[#shell.inventory + 1] = melee(plan.weapons.melee); return true end,
+            apply = function(shell, plan)
+                shell.inventory[#shell.inventory + 1] = melee(plan.weapons.melee); return true
+            end,
         },
         ModLootData = { excludeExact = {} },
         Animations = {
@@ -3278,7 +3302,8 @@ do
         if installer.name == "alife" then installer.fn() end
     end
     local plan = ProjectALife.ProfileHydrator.plan({ uid = 9, melee = "Base.Axe" })
-    check(plan.weapons.melee == "Test.Sword" and plan.sfNpcId == "9", "npcs: A-Life's plan rolls the weapon from the uid")
+    check(plan.weapons.melee == "Test.Sword" and plan.sfNpcId == "9",
+        "npcs: A-Life's plan rolls the weapon from the uid")
     check(ProjectALife.ProfileHydrator.plan({ uid = 9, melee = "Base.BareHands" }).weapons.melee == "Base.BareHands",
         "npcs: ... never for a bare-handed NPC")
     local shell = Npc({ isZombie = true, alife = true, modData = { ProjectALifeUID = 9 } })
@@ -3315,10 +3340,12 @@ do
     check(applied[#applied] == "hurt" and not SF.npcReacting(shell), "npcs: ... and come back after")
 
     -- Reactions: the defaults, and a survivor's backstop.
-    check(SF.playNpcReaction(plain, "test.parry") and plain.bump == "TestParry", "npcs: a zombie body reacts by BumpType")
+    check(SF.playNpcReaction(plain, "test.parry") and plain.bump == "TestParry",
+        "npcs: a zombie body reacts by BumpType")
     local ends = {}
     SF.onNpcReactionEnd(function(npc, id, outcome) ends[#ends + 1] = outcome.how end)
-    check(SF.playNpcReaction(eoh, "test.parry") and eoh.hitReaction == "TestParry", "npcs: a survivor reacts by hit reaction")
+    check(SF.playNpcReaction(eoh, "test.parry") and eoh.hitReaction == "TestParry",
+        "npcs: a survivor reacts by hit reaction")
     eoh.hitReaction = ""
     Npcs.onTick()
     check(ends[1] == "played", "npcs: a hit reaction its node ended is reported played")
@@ -3340,14 +3367,17 @@ do
     Npcs.onTick()
 
     -- Bandits: loadout and duels.
-    Bandit = { ApplyVisuals = function() end, SetHands = function(z, ty) z.primary = BanditCompatibility.InstanceItem(ty) end,
+    Bandit = { ApplyVisuals = function() end,
+        SetHands = function(z, ty) z.primary = BanditCompatibility.InstanceItem(ty) end,
         UpdateItemsToSpawnAtDeath = function() end }
     BanditCompatibility.InstanceItem = function(ty) return melee(ty) end
     local swung = {}
     BanditZombie = { Cache = {} }
     ZombieActions = { Smack = {
         onStart = function() return true end,
-        onWorking = function(b, task) swung[#swung + 1] = BanditZombie.Cache[task.eid] and "landed" or "missed"; return false end,
+        onWorking = function(b, task)
+            swung[#swung + 1] = BanditZombie.Cache[task.eid] and "landed" or "missed"; return false
+        end,
     } }
     BanditUtils.AreEnemies = function() return true end
     for _, installer in ipairs(Npcs.installers) do
@@ -3355,7 +3385,8 @@ do
     end
     local brain = { fullname = "Ann", bid = 1, weapons = { melee = "Base.Axe" } }
     Bandit.ApplyVisuals(bandit, brain)
-    check(brain.weapons.melee == "Test.Sword" and brain.sfNpcWeapon == "test_sword", "npcs: Bandits' brain rolls the weapon")
+    check(brain.weapons.melee == "Test.Sword" and brain.sfNpcWeapon == "test_sword",
+        "npcs: Bandits' brain rolls the weapon")
     issued = {}
     local swordBandit = Npc({ isZombie = true, modData = { brain = { fullname = "Ann", bid = 1 } } })
     Bandit.SetHands(swordBandit, "Test.Sword")
@@ -3396,13 +3427,14 @@ do
     -- Guard.
     require "StyleFramework/SF_Guard"
     local Relay = require "StyleFramework/SF_Relay"
-    local changes = {}
-    SF.onGuardChanged(function(c, on) changes[#changes + 1] = on end)
+    local guardChanges = {}
+    SF.onGuardChanged(function(c, on) guardChanges[#guardChanges + 1] = on end)
     check(not SF.isGuarding(player), "guard: down to start")
     SF.setGuarding(player, true)
-    check(SF.isGuarding(player) and player.vars.SFGuard == true and changes[1] == true, "guard: up, SFGuard set, listeners told")
+    check(SF.isGuarding(player) and player.vars.SFGuard == true and guardChanges[1] == true,
+        "guard: up, SFGuard set, listeners told")
     SF.setGuarding(player, true)
-    check(#changes == 1, "guard: no change, no news")
+    check(#guardChanges == 1, "guard: no change, no news")
     check(not SF.isGuarding(other), "guard: someone else's comes from SFGuard")
     other.vars.SFGuard = true
     check(SF.isGuarding(other), "guard: ... which the relay sets")
@@ -3456,7 +3488,8 @@ do
     local window = Thing("IsoWindow", 30, nil)
     function window:isSmashed() return self.smashed == true end
     function window:smashWindow() self.smashed = true end
-    check(select(2, SFE.repairObject(nil, window, 0.5)) == "no_health", "objects: a window has no full health to mend to")
+    check(select(2, SFE.repairObject(nil, window, 0.5)) == "no_health",
+        "objects: a window has no full health to mend to")
     ok, r = SFE.damageObject(nil, window, 50)
     check(ok and window.smashed and r.broke, "objects: ... and smashes at none left")
     check(select(2, SFE.damageObject(nil, window, 50)) == "destroyed", "objects: ... after which it can't be hurt")
@@ -3496,7 +3529,9 @@ do
             function s:getX() return self.x end
             function s:getY() return self.y end
             function s:getZ() return 0 end
-            function s:isBlockedTo(o) return walls[o.x .. "," .. o.y] == true or walls[self.x .. "," .. self.y] == true end
+            function s:isBlockedTo(o)
+                return walls[o.x .. "," .. o.y] == true or walls[self.x .. "," .. self.y] == true
+            end
             function s:isFree() return walls[key] ~= true end
             function s:isHoppableTo(o) return hops[o.x .. "," .. o.y] == true end
             s.floor = {}
@@ -3513,11 +3548,11 @@ do
             function s:getWall() return nil end
             function s:getHoppable() return nil end
             function s:getMovingObjects()
-                local here = {}
+                local onSquare = {}
                 for _, b in ipairs(bodies) do
-                    if math.floor(b.x) == x and math.floor(b.y) == y then here[#here + 1] = b end
+                    if math.floor(b.x) == x and math.floor(b.y) == y then onSquare[#onSquare + 1] = b end
                 end
-                return { size = function() return #here end, get = function(_, i) return here[i + 1] end }
+                return { size = function() return #onSquare end, get = function(_, i) return onSquare[i + 1] end }
             end
             squares[key] = s
         end
