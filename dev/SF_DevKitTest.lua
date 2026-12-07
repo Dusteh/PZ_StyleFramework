@@ -95,18 +95,9 @@ local function writeTestLog(lines, append)
 end
 SFTest._writeTestLog = writeTestLog
 
-function SFTest.run()
-    local lines, fails, checks = {}, 0, 0
-    local function check(ok, message)
-        checks = checks + 1
-        if not ok then
-            fails = fails + 1
-        end
-        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
-    end
-    local player = getSpecificPlayer(0)
-    local inventory = player:getInventory()
-
+-- SFTest.run's areas: each takes the run's context t (player, inventory, stats, lines, check) and adds its checks.
+local function checkRegistries(t)
+    local check = t.check
     -- The registries resolve the ids styles name.
     local okTag, tag = pcall(function() return ItemTag.get(ResourceLocation.of("base:crowbar")) end)
     check(okTag and tag ~= nil and tostring(tag) == "base:crowbar", "ItemTag base:crowbar resolves and prints its id")
@@ -115,7 +106,10 @@ function SFTest.run()
         "WeaponCategory base:longblade resolves")
     local okMissing, missing = pcall(function() return ItemTag.get(ResourceLocation.of("sftest:nothing")) end)
     check(not okMissing or missing == nil, "an unknown tag gives nil or an error (both mean no match)")
+end
 
+local function checkPreviewScene(t)
+    local check, lines = t.check, t.lines
     -- The chain editor's preview: the game's 3D scene and the editor AnimSet it loops clips in, and with the
     -- Style Framework - Preview mod, its Java reaching the scene's characters in this version of the game.
     check(UI3DScene ~= nil, "UI3DScene (the preview's 3D scene) is exposed to Lua")
@@ -126,7 +120,10 @@ function SFTest.run()
     else
         lines[#lines + 1] = "skip Style Framework - Preview isn't loaded: the preview is the mannequin"
     end
+end
 
+local function checkItemMatches(t)
+    local check, player = t.check, t.player
     -- Real items against compiled matches.
     local katana = instanceItem("Base.Katana")
     local crowbar = instanceItem("Base.Crowbar")
@@ -138,7 +135,10 @@ function SFTest.run()
     check(not fits({ primary = { categories = { "base:spear" } } }, katana), "a katana isn't a spear")
     check(fits({ primary = { tags = { "base:crowbar" } } }, crowbar), "a crowbar has the base:crowbar tag")
     check(fits({ primary = { ranged = false } }, katana), "a katana isn't ranged")
+end
 
+local function checkGrips(t)
+    local check, player = t.check, t.player
     -- Grips follow the game's equip rules, on real items.
     local function grips(fullType)
         local list = SF.gripsFor(instanceItem(fullType))
@@ -154,7 +154,10 @@ function SFTest.run()
     check(grips("Base.Apple") == "", "an apple isn't held (" .. grips("Base.Apple") .. ")")
     local okCatalogue = pcall(function() return SF.catalogue(player) end)
     check(okCatalogue, "the catalogue builds from the real inventory")
+end
 
+local function checkAcceptance(t)
+    local check = t.check
     -- Acceptance lists: the dev kit's added items, and the item scripts they name.
     check(SF.accepts("sf_dev_baton", "Base.Nightstick"), "acceptItems before registering reached the baton style")
     check(SF.accepts("sf_dev_blade_main", "Base.CrudeSword"), "acceptItems added the crude sword to a blade style")
@@ -163,9 +166,11 @@ function SFTest.run()
         local script = getScriptManager():FindItem(key)
         check(script ~= nil, key .. " is an item" .. (script and (": " .. script:getDisplayName()) or ""))
     end
+end
 
+local function checkAttacks(t)
+    local check, player, stats = t.check, t.player, t.stats
     -- Attacks: the stat calls heavy costs use, on the real character (restored after), and the dev katana.
-    local stats = player:getStats()
     local endurance, fatigue = stats:get(CharacterStat.ENDURANCE), stats:get(CharacterStat.FATIGUE)
     stats:remove(CharacterStat.ENDURANCE, 0.01)
     stats:add(CharacterStat.FATIGUE, 0.01)
@@ -179,7 +184,10 @@ function SFTest.run()
     check(katanaStyle ~= nil and katanaStyle.attacks ~= nil and katanaStyle.attacks.heavy ~= nil,
         "the dev katana style has a chain and a heavy move")
     check(type(SF.getNextMove(player)) == "string", "the next move reads (" .. tostring(SF.getNextMove(player)) .. ")")
+end
 
+local function checkLoadout(t)
+    local check, player, inventory = t.check, t.player, t.inventory
     -- The real player's loadout, with a ring worn at its location.
     local ring = inventory:AddItem("Base.Ring_Right_RingFinger_Gold")
     local location = ring:getBodyLocation()
@@ -189,7 +197,10 @@ function SFTest.run()
     check(type(loadout.signature) == "string" and loadout.signature ~= "", "the loadout has a signature")
     player:removeWornItem(ring)
     inventory:Remove(ring)
+end
 
+local function checkVariables(t)
+    local check, player = t.check, t.player
     -- Variables round-trip on the real character.
     -- The slots follow what's held: one live set (both, or primary and secondary).
     local slots = SF.getLoadout(player).slots
@@ -206,20 +217,11 @@ function SFTest.run()
             SF.VARIABLES[slot] .. " matches the " .. slot .. " style")
     end
     check(player:getVariableBoolean("SFActive") == any, "SFActive matches")
+end
 
-    -- Abilities, with the dev kit's Dev: Spark.
-    local spark = SF.getAbility("sf_dev_spark")
-    check(spark ~= nil, "the dev kit registered Dev: Spark")
-    if spark and SFDevKit then
-        local md = player:getModData()
-        local savedSlots = {}
-        for slot = 1, SF.ABILITY_SLOTS do
-            savedSlots[slot] = SF.getAbilitySlotId(player, slot)
-        end
-        check(SF.setAbilitySlot(player, 1, "sf_dev_spark") and SF.getAbilitySlot(player, 1) == spark,
-            "Dev: Spark goes in slot 1")
-        check(type(SF.abilitySlotKeyName(1)) == "string", "slot 1's key reads (" .. SF.abilitySlotKeyName(1) .. ")")
-
+local function checkSparkAim(t)
+    local check, player, lines = t.check, t.player, t.lines
+    do
         -- Its aim: straight ahead without the aim held, the cursor with it.
         local aimingWas = player:isAiming()
         local canAim = type(player.setIsAiming) == "function"
@@ -239,7 +241,12 @@ function SFTest.run()
         else
             lines[#lines + 1] = "skip aim held: no setIsAiming on the player, or a controller player"
         end
+    end
+end
 
+local function checkSparkUse(t)
+    local check, player, stats, lines = t.check, t.player, t.stats, t.lines
+    do
         -- Using it: the server side runs, it spends both resources, and its cooldown holds.
         if SF.abilityCooldownLeft(player, "sf_dev_spark") > 0 then
             lines[#lines + 1] = "skip using Dev: Spark: it's recharging (run again in 2 s)"
@@ -259,6 +266,12 @@ function SFTest.run()
             stats:set(CharacterStat.ENDURANCE, enduranceWas)
             SFDevKit.charge = SFDevKit.CHARGE
         end
+    end
+end
+
+local function checkStylesTab(t)
+    local check, player = t.check, t.player
+    do
         local window = getPlayerInfoPanel(0)
         check(SF.openAbilitiesTab(player) == true and window ~= nil and window.sfStylePage ~= nil,
             "the character window has a Styles tab, opened on the ability picker")
@@ -276,9 +289,32 @@ function SFTest.run()
             check(page.view == "abilities" and page.abilityPicker.slot == 1, "the HK row opens the picker on its slot")
             page:setView("main")
         end
+    end
+end
+
+local function checkAbilities(t)
+    local check, player = t.check, t.player
+    -- Abilities, with the dev kit's Dev: Spark.
+    local spark = SF.getAbility("sf_dev_spark")
+    check(spark ~= nil, "the dev kit registered Dev: Spark")
+    if spark and SFDevKit then
+        local md = player:getModData()
+        local savedSlots = {}
+        for slot = 1, SF.ABILITY_SLOTS do
+            savedSlots[slot] = SF.getAbilitySlotId(player, slot)
+        end
+        check(SF.setAbilitySlot(player, 1, "sf_dev_spark") and SF.getAbilitySlot(player, 1) == spark,
+            "Dev: Spark goes in slot 1")
+        check(type(SF.abilitySlotKeyName(1)) == "string", "slot 1's key reads (" .. SF.abilitySlotKeyName(1) .. ")")
+        checkSparkAim(t)
+        checkSparkUse(t)
+        checkStylesTab(t)
         md.SFAbilities.slots = savedSlots
     end
+end
 
+local function checkDodge(t)
+    local check, player, lines = t.check, t.player, t.lines
     -- Dodge: while aiming, the variables play the clip and a second dodge at once is refused.
     if SF.dodge then
         local aimingWas = player:isAiming()
@@ -294,7 +330,10 @@ function SFTest.run()
         end
         if canAim then pcall(player.setIsAiming, player, aimingWas) end
     end
+end
 
+local function checkTechniques(t)
+    local check, player = t.check, t.player
     -- Techniques: a run takes the swings (getCombo) and ends when stopped.
     if SF._Techniques and SF.getAbility("sf_dev_slash") then
         check(SF.isTechnique("sf_dev_slash"), "technique: Dev: Slash is one")
@@ -304,7 +343,10 @@ function SFTest.run()
         SF._Techniques.stop(player)
         check(SF.activeTechnique(player) == nil, "technique: stopped, the normal chain is back")
     end
+end
 
+local function checkNpcTargets(t)
+    local check, player, lines = t.check, t.player, t.lines
     -- NPCs nearby as effect targets: an NPC that isn't a zombie body travels by its NPC id, and is found again.
     local Effects = SF._Effects
     local npcs = 0
@@ -327,13 +369,19 @@ function SFTest.run()
     if npcs == 0 then
         lines[#lines + 1] = "skip NPC effect targets: no NPC within 10 tiles"
     end
+end
 
+local function checkNpcDamage(t)
+    local check, player = t.check, t.player
     -- NPC Damage from Players: the sandbox option as a multiplier, for real players only.
     local percent = tonumber(SandboxVars and SandboxVars.StyleFramework
         and SandboxVars.StyleFramework.NpcDamageFromPlayers) or 100
     check(math.abs(SF.npcDamageScale(player) - percent / 100) < 1e-9 and SF.npcDamageScale(nil) == 1,
         "NPC Damage from Players is " .. percent .. "%: players' hits on NPCs x" .. SF.npcDamageScale(player))
+end
 
+local function checkCursorTargeting(t)
+    local check, player, lines = t.check, t.player, t.lines
     -- Cursor targeting: the nearest zombie or NPC, with the mouse reading set to its feet and its chest.
     local nearest, nearestD = nil, 10
     local function consider(o)
@@ -368,6 +416,25 @@ function SFTest.run()
         check(okChest and chest == nearest, "the cursor on the chest of the " .. what .. " finds it (reads back "
             .. string.format("%.1f, %.1f", tonumber(cx) or -1, tonumber(cy) or -1) .. ")")
     end
+end
+
+local AREAS = { checkRegistries, checkPreviewScene, checkItemMatches, checkGrips, checkAcceptance, checkAttacks,
+    checkLoadout, checkVariables, checkAbilities, checkDodge, checkTechniques, checkNpcTargets, checkNpcDamage,
+    checkCursorTargeting }
+
+function SFTest.run()
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then
+            fails = fails + 1
+        end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+    end
+    local player = getSpecificPlayer(0)
+    local t = { player = player, inventory = player:getInventory(), stats = player:getStats(), lines = lines,
+        check = check }
+    for _, area in ipairs(AREAS) do area(t) end
 
     lines[#lines + 1] = string.format("%d checks, %d failed", checks, fails)
     for _, line in ipairs(lines) do print("[SFTest] " .. line) end
