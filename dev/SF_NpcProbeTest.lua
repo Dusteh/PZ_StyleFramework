@@ -23,7 +23,7 @@
 -- The player is healed after every test.
 require "StyleFramework/SF_NpcProbe"
 local P = NPCProbe
-local log, who, try = P.log, P.who, P.try
+local log, try = P.log, P.try
 
 local TEST_TIMEOUT_MS = 120000
 local ABORT, SKIP = {}, {}
