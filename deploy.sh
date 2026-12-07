@@ -15,8 +15,9 @@ done
 deploy StyleFramework
 # The dev kit is client Lua: it registers sample styles for the local player. SF_DevKit.lua comes before
 # SF_DevKitRuns.lua, which extends its SFDevKit, and SF_DevKitTest.lua before the test files that extend its SFTest
-# (the game loads them by name, and each sorts first).
-devkit StyleFramework --side client SF_DevKit.lua SF_DevKitRuns.lua SF_DevKitTest.lua SF_DevKitTestCombat.lua SF_DevKitTestWorld.lua
+# (the game loads them by name, and each sorts first). SF_DevKitRegression.lua (SFTest.regression) sorts before both
+# and looks SFTest/SFDevKit up only when it runs.
+devkit StyleFramework --side client SF_DevKit.lua SF_DevKitRegression.lua SF_DevKitRuns.lua SF_DevKitTest.lua SF_DevKitTestCombat.lua SF_DevKitTestWorld.lua
 # ...and the NPC probe (shared: it logs and test-blocks each way an NPC mod hurts a player; NPCProbe.run()), its
 # runner and its tests (SF_NpcProbeTest.lua requires the runner, which reads the tests only when run).
 devkit StyleFramework --side shared SF_NpcProbe.lua SF_NpcProbeRunner.lua SF_NpcProbeTest.lua
