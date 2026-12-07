@@ -31,6 +31,7 @@
 local SF = require "StyleFramework/SF_Npcs"
 local Npcs = SF._Npcs
 local wrap, pack = Npcs.wrap, Npcs.pack
+local ALifeHealth = require "StyleFramework/SF_NpcALifeHealth"
 
 local MUTE_MS = 250
 local CALM = { [""] = true, idle = true, none = true, exit = true }
@@ -74,6 +75,31 @@ local function presetFor(Animations, def)
     return preset
 end
 
+-- Its faction id (modData ProjectALifeFactionId, else the ALifeFactionId variable) as a string, or nil.
+local function factionIdOf(npc)
+    local md = npc.getModData and npc:getModData() or nil
+    local fid = type(md) == "table" and md.ProjectALifeFactionId or nil
+    if (fid == nil or fid == "") and npc.getVariableString then
+        fid = npc:getVariableString("ALifeFactionId")
+    end
+    if fid == nil or fid == "" then return nil end
+    return tostring(fid)
+end
+
+-- Catalog.current's record for a faction id, and the name it shows (general.name, about.title, name, else id).
+local function catalogRecord(idStr)
+    local A = rawget(_G, "ProjectALife")
+    local cat = type(A) == "table" and A.Catalog or nil
+    local cur = type(cat) == "table" and cat.current or nil
+    return type(cur) == "table" and type(cur.factions) == "table" and cur.factions[idStr] or nil
+end
+
+local function recordName(rec, idStr)
+    return (type(rec.general) == "table" and rec.general.name)
+        or (type(rec.about) == "table" and rec.about.title)
+        or rec.name or idStr
+end
+
 SF.registerNpcKind("alife", {
     is = function(character)
         local HumanDamage = alifeDamage()
@@ -106,22 +132,12 @@ SF.registerNpcKind("alife", {
         return npc.getAttackedBy and npc:getAttackedBy() or nil
     end,
     faction = function(npc)
-        local md = npc.getModData and npc:getModData() or nil
-        local fid = type(md) == "table" and md.ProjectALifeFactionId or nil
-        if (fid == nil or fid == "") and npc.getVariableString then
-            fid = npc:getVariableString("ALifeFactionId")
-        end
-        if fid == nil or fid == "" then return nil end
-        local idStr = tostring(fid)
+        local idStr = factionIdOf(npc)
+        if idStr == nil then return nil end
         local name = idStr
-        local A = rawget(_G, "ProjectALife")
-        local cat = type(A) == "table" and A.Catalog or nil
-        local cur = type(cat) == "table" and cat.current or nil
-        local rec = type(cur) == "table" and type(cur.factions) == "table" and cur.factions[idStr] or nil
+        local rec = catalogRecord(idStr)
         if type(rec) == "table" then
-            name = (type(rec.general) == "table" and rec.general.name)
-                or (type(rec.about) == "table" and rec.about.title)
-                or rec.name or idStr
+            name = recordName(rec, idStr)
         end
         return idStr, tostring(name)
     end,
@@ -184,109 +200,9 @@ SF.registerNpcKind("alife", {
         end
         return out
     end,
-    heal = function(npc, share)
-        local A = ProjectALife
-        local Health, Sim, Wounds = A and A.Health, A and A.ShellSimulation, A and A.Wounds
-        if type(Health) ~= "table" or type(Sim) ~= "table"
-                or type(Sim.setHealth) ~= "function" then
-            return nil
-        end
-        local data = npc:getModData()
-        local hours = type(Health.worldHours) == "function" and Health.worldHours() or 0
-        if type(Health.refreshInjuries) == "function" then
-            Health.refreshInjuries(data)
-        end
-        local list = (type(Health.injuriesOf) == "function" and Health.injuriesOf(npc, data)) or {}
-        local worst
-        local canBleed = type(Wounds) == "table" and type(Wounds.bleeding) == "function"
-        for _, injury in ipairs(list) do
-            local bleeding = canBleed and Wounds.bleeding(injury, hours)
-            local open = bleeding or (not injury.b and (tonumber(injury.s) or 0) > 0)
-            if open then
-                local better = not worst
-                    or (bleeding and not (canBleed and Wounds.bleeding(worst, hours)))
-                    or ((tonumber(injury.s) or 0) > (tonumber(worst.s) or 0))
-                if better then
-                    worst = injury
-                end
-            end
-        end
-        if worst then
-            worst.b = true
-            if tonumber(worst.s) and worst.s > 0 then
-                worst.s = math.max(0, worst.s - math.max(10, 40 * share))
-            end
-            if type(Health.applyInjuries) == "function" then
-                Health.applyInjuries(data, list, hours)
-            end
-            if type(Health.persistInjuries) == "function" then
-                Health.persistInjuries(data)
-            end
-        end
-        local stillBleeding = false
-        if canBleed then
-            for _, injury in ipairs(list) do
-                if Wounds.bleeding(injury, hours) then
-                    stillBleeding = true
-                end
-            end
-        end
-        local bledOut = data.ProjectALifeBleedOutAtMs ~= nil
-        if not stillBleeding then
-            data.ProjectALifeBleedOutAtMs = nil
-        end
-        local full = type(Sim.maximumFor) == "function" and tonumber(Sim.maximumFor(npc)) or 0
-        local now = type(Sim.trueHealth) == "function" and tonumber(Sim.trueHealth(npc)) or 0
-        local raised = full > 0 and now > 0 and now < full
-        if raised then
-            Sim.setHealth(npc, math.min(full, now + full * share))
-        elseif npc.getHealth and npc.setHealth then
-            local h = tonumber(npc:getHealth()) or 0
-            local cap = full > 0 and full or 1.0
-            if h > 0 and h < cap then
-                npc:setHealth(math.min(cap, h + cap * share))
-                raised = true
-            end
-        end
-        if not worst and not raised and not (bledOut and not stillBleeding) then
-            return "not_needed"
-        end
-        return { closed = worst and tostring(worst.k) or "" }
-    end,
-    damage = function(npc, attacker, share)
-        local A = ProjectALife
-        local Sim, Health = A and A.ShellSimulation, A and A.Health
-        if type(Sim) ~= "table" or type(Sim.setHealth) ~= "function" then
-            return nil
-        end
-        local full = type(Sim.maximumFor) == "function" and tonumber(Sim.maximumFor(npc)) or 0
-        local before = type(Sim.trueHealth) == "function" and tonumber(Sim.trueHealth(npc)) or 0
-        if full <= 0 or before <= 0 then
-            if npc.getHealth and npc.setHealth then
-                local h = tonumber(npc:getHealth()) or 0
-                if h <= 0 then return nil end
-                local cap = full > 0 and full or math.max(1.0, h)
-                local to = h - cap * share
-                if to <= 0 then
-                    npc:Kill(attacker)
-                    return { dead = true }
-                end
-                npc:setHealth(to)
-                return {}
-            end
-            return nil
-        end
-        local to = before - full * share
-        if to <= 0 then
-            npc:Kill(attacker)
-            return { dead = true }
-        end
-        Sim.setHealth(npc, to)
-        if type(Health) == "table" and type(Health.onEngineHit) == "function" then
-            pcall(Health.onEngineHit, npc, attacker, "Torso_Upper", nil, to, false, nil, false)
-        end
-        return {}
-    end,
+    -- Healing and damage (SF_NpcALifeHealth.lua): A-Life's wounds and health, its way.
+    heal = ALifeHealth.heal,
+    damage = ALifeHealth.damage,
     status = function(npc, name, on)
         if name == "fleeing" then
             local Animations = animations()
@@ -369,17 +285,10 @@ local function arm(plan, actor)
     end
 end
 
-local function installALife()
-    local A = ProjectALife
-    if type(A) ~= "table" then
-        return
-    end
-    local Fence = A.AIFence
-    local HumanDamage = A.HumanDamage
-    local Hydrator = A.ProfileHydrator
-    local Animations = animations()
-    local Hurt = A.HurtAnim
-    local done = {
+-- installALife's patches, in groups; each returns whether each of its wraps took, in order.
+-- Its hits on players (shooters noted) and the pain cries of stopped ones.
+local function hookPlayerHits(A)
+    return {
         wrap(A.Combat, "resolveAttack", function(original, actor, shell, ...)
             return SF.withAttacker(shell, original, actor, shell, ...)
         end),
@@ -401,6 +310,12 @@ local function installALife()
             end
             return original(category, source, name, ...)
         end),
+    }
+end
+
+-- Blows on its NPCs: players' (AIFence, "alife_fence") and other NPCs' (HumanDamage, "alife_duel").
+local function hookBlows(Fence, HumanDamage)
+    return {
         wrap(Fence, "weighBlow", function(original, shell, by, ...)
             return Npcs.during(wielder, by, original, shell, by, ...)
         end),
@@ -425,6 +340,12 @@ local function installALife()
             end
             return original(target, zone, weapon, ...)
         end),
+    }
+end
+
+-- Loadouts: registered weapons rolled into its plans, and issued when applied.
+local function hookLoadouts(Hydrator)
+    return {
         wrap(Hydrator, "plan", function(original, actor, ...)
             local results = pack(original(actor, ...))
             if results[1] ~= nil and Npcs.hasWeapons() then
@@ -443,6 +364,12 @@ local function installALife()
             end
             return unpack(results, 1, results.n)
         end),
+    }
+end
+
+-- Its hit reactions wait while one of ours plays.
+local function hookReactions(Animations, Hurt)
+    return {
         Animations ~= nil and wrap(Animations, "apply", function(original, shell, id, ...)
             if shell and Animations.reactions and Animations.reactions[id] == true and SF.npcReacting(shell) then
                 return true
@@ -456,14 +383,45 @@ local function installALife()
             return original(shell, ...)
         end),
     }
-    local Data = A.ModLootData
+end
+
+-- Its mod loot scan never hands out the types kept out of loot: whether its exclude list is there.
+local function keepLoot(Data)
     local loot = type(Data) == "table" and type(Data.excludeExact) == "table"
     if loot then
         Npcs.onLootKept(function(fullType)
             Data.excludeExact[fullType] = true
         end)
     end
-    done[#done + 1] = loot
+    return loot
+end
+
+-- The groups' results as one list, in order.
+local function joined(...)
+    local out = {}
+    for _, list in ipairs({ ... }) do
+        for _, ok in ipairs(list) do
+            out[#out + 1] = ok
+        end
+    end
+    return out
+end
+
+local function installALife()
+    local A = ProjectALife
+    if type(A) ~= "table" then
+        return
+    end
+    local Fence = A.AIFence
+    local HumanDamage = A.HumanDamage
+    local Hydrator = A.ProfileHydrator
+    local Animations = animations()
+    local Hurt = A.HurtAnim
+    local hits = hookPlayerHits(A)
+    local blows = hookBlows(Fence, HumanDamage)
+    local loadouts = hookLoadouts(Hydrator)
+    local reactions = hookReactions(Animations, Hurt)
+    local done = joined(hits, blows, loadouts, reactions, { keepLoot(A.ModLootData) })
     Npcs.logPatched("alife", { "Combat.resolveAttack", "ModuleGunner.grazePlayer", "Executor.woundPlayer",
         "AudioPolicy.playFrom", "SoundVolume.playSource", "AIFence.weighBlow", "AIFence.shield", "HumanDamage.apply",
         "HumanDamage.shielded", "ProfileHydrator.plan", "ProfileHydrator.apply", "Animations.apply", "HurtAnim.react",
