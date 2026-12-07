@@ -14,7 +14,8 @@
 --
 --   SFTest.powers()  Powers (SF_Powers.lua), over about 3 s, standing in the open: two docile zombies spawned 2
 --                    tiles east and west; the area around you holds both (a cone east only the east one, a power of
---                    the mind neither); a disarm takes a knife from the west one's hand; a push moves the east one at least a tile; the west one frozen is useless
+--                    the mind neither); a disarm takes a knife from the west one's hand; a push moves the east
+--                    one at least a tile; the west one frozen is useless
 --                    and thaws on time; a knockdown floors the east one; then any NPC within 8 tiles: frozen and
 --                    thawed, its mod's way or the default. Results added to the same log.
 --   SFTest.minds()   Calm, fleeing, Sense and reaching, over about 3 s: a docile zombie 3 tiles east is outlined by
@@ -151,8 +152,8 @@ function SFTest.run()
     check(grips("Base.Tshirt_DefaultTEXTURE") == "", "a T-shirt isn't held (" ..
         grips("Base.Tshirt_DefaultTEXTURE") .. ")")
     check(grips("Base.Apple") == "", "an apple isn't held (" .. grips("Base.Apple") .. ")")
-    local okCat = pcall(function() return SF.catalogue(player) end)
-    check(okCat, "the catalogue builds from the real inventory")
+    local okCatalogue = pcall(function() return SF.catalogue(player) end)
+    check(okCatalogue, "the catalogue builds from the real inventory")
 
     -- Acceptance lists: the dev kit's added items, and the item scripts they name.
     check(SF.accepts("sf_dev_baton", "Base.Nightstick"), "acceptItems before registering reached the baton style")
@@ -230,7 +231,8 @@ function SFTest.run()
         if canAim and player:getJoypadBind() == -1 then
             pcall(player.setIsAiming, player, true)
             local aimed = SF.abilityAimPoint(player, 5)
-            local okMouse, mx, my = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), player:getZ())
+            local okMouse, mx, my = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(),
+                player:getZ())
             pcall(player.setIsAiming, player, aimingWas)
             check(aimed.aimed and okMouse and math.abs(aimed.x - mx) < 0.05 and math.abs(aimed.y - my) < 0.05,
                 "aim held: the mouse cursor (" .. string.format("%.1f, %.1f", aimed.x, aimed.y) .. ")")
@@ -249,7 +251,8 @@ function SFTest.run()
             local okUse, why = SF.useAbilitySlot(player, 1)
             check(okUse, "slot 1 uses Dev: Spark" .. (okUse and "" or (" (" .. tostring(why) .. ")")))
             check(#SFDevKit.sparks == sparks + 1, "its server side ran")
-            check(math.abs(stats:get(CharacterStat.ENDURANCE) - 0.99) < 0.005 and SFDevKit.charge == SFDevKit.CHARGE - 1,
+            check(math.abs(stats:get(CharacterStat.ENDURANCE) - 0.99) < 0.005
+                and SFDevKit.charge == SFDevKit.CHARGE - 1,
                 "it spent 1% endurance and 1 dev charge")
             local okAgain, whyAgain = SF.useAbilitySlot(player, 1)
             check(not okAgain and whyAgain == "UI_SF_Ability_Recharging", "used again at once: recharging")
@@ -265,7 +268,8 @@ function SFTest.run()
             page:setView("main")
             local sections = 0
             for _ in pairs(page.mainButtons) do sections = sections + 1 end
-            check(sections == 4 + SF.ABILITY_SLOTS, "the Styles page has a section per input (attack/guard/sneak/rest + HK)")
+            check(sections == 4 + SF.ABILITY_SLOTS,
+                "the Styles page has a section per input (attack/guard/sneak/rest + HK)")
             check(page.mainButtons.guard.ability.enabled and not page.mainButtons.hk1.chain.enabled,
                 "the guard ability opens the block pick; HK chains are placeholders")
             page:openAbilities(1)
@@ -312,7 +316,8 @@ function SFTest.run()
                 if instanceof(npc, "IsoZombie") then
                     check(refKind == "zombie", kind .. " NPC (a zombie body) travels as a zombie")
                 else
-                    local found = Effects.findTarget(refKind, -1, { x = npc:getX(), y = npc:getY(), z = npc:getZ() }, npcId)
+                    local found = Effects.findTarget(refKind, -1, { x = npc:getX(), y = npc:getY(), z = npc:getZ() },
+                        npcId)
                     check(refKind == "npc" and found == npc, kind .. " NPC travels by its NPC id (" .. tostring(npcId)
                         .. ") and is found again")
                 end
@@ -418,7 +423,8 @@ function SFTest.powers()
     local function tick()
         local now = getTimestampMs()
         if stage == 1 and now - started >= 800 then
-            check(east:getX() - startX >= 1, string.format("the push moved the east zombie %.1f tiles", east:getX() - startX))
+            check(east:getX() - startX >= 1,
+                string.format("the push moved the east zombie %.1f tiles", east:getX() - startX))
             check(SFP.knockDown(east), "a knockdown floors the east zombie")
             stage = 2
         elseif stage == 2 and now - started >= 2200 then
@@ -445,7 +451,6 @@ end
 function SFTest.channel()
     local SFC = require "StyleFramework/SF_Channels"
     local p = getSpecificPlayer(0)
-    local worldTicks, stopped = 0, nil
     if not SFC.getAbility("sfdev_hold") then
         SFC.registerAbility({ id = "sfdev_hold", group = "Dev kit", name = "Dev: Hold",
             known = function() return SFTest.holdKnown == true end, range = 3, cost = { endurance = 0 }, cooldown = 0,
@@ -477,8 +482,10 @@ function SFTest.channel()
         check(SFC.isChanneling(p, "sfdev_hold") and (SFTest.holdTicks or 0) > 10, "it runs and ticks ("
             .. tostring(SFTest.holdTicks) .. " world ticks)")
         local left = stats:get(CharacterStat.ENDURANCE)
-        check(left < 0.9 and left > 0.75, string.format("its upkeep was paid (endurance %.2f after 1.5 s at 0.1)", left))
-        check(SFC.useAbility(p, "sfdev_hold") and not SFC.isChanneling(p, "sfdev_hold") and SFTest.holdStopped == "released",
+        check(left < 0.9 and left > 0.75,
+            string.format("its upkeep was paid (endurance %.2f after 1.5 s at 0.1)", left))
+        check(SFC.useAbility(p, "sfdev_hold") and not SFC.isChanneling(p, "sfdev_hold")
+            and SFTest.holdStopped == "released",
             "using it again ends it (" .. tostring(SFTest.holdStopped) .. ")")
         SFTest.holdKnown = false
         local summary = string.format("Style Framework channel: %d checks, %d failed", checks, fails)
@@ -517,8 +524,8 @@ function SFTest.minds()
     SFP.forEachNpc(function(o) if not npc and o:DistTo(p) <= 8 then npc = o end end)
     local before = npc and npc:DistTo(p)
     if npc then
-        check(SFP.applyStatus(npc, "calm", 1500, p) and SFP.hasStatus(npc, "calm"), "an NPC (" .. tostring(SFP.npcKind(npc))
-            .. ") is calmed")
+        check(SFP.applyStatus(npc, "calm", 1500, p) and SFP.hasStatus(npc, "calm"),
+            "an NPC (" .. tostring(SFP.npcKind(npc)) .. ") is calmed")
         check(SFP.judgeHit({ attacker = npc, target = p, source = "sftest" }) == true, "a calm NPC's hit is stopped")
         SFP.clearStatus(npc, "calm")
         check(SFP.applyStatus(npc, "fleeing", 3000, p), "the NPC is made to flee")
@@ -530,7 +537,8 @@ function SFTest.minds()
         if getTimestampMs() - started < 2500 then return end
         Events.OnTick.Remove(tick)
         if npc then
-            check(npc:isDead() or npc:DistTo(p) > before + 1 or SFP.npcKind(npc) ~= "bandits" and not instanceof(npc, "IsoZombie"),
+            check(npc:isDead() or npc:DistTo(p) > before + 1
+                or SFP.npcKind(npc) ~= "bandits" and not instanceof(npc, "IsoZombie"),
                 string.format("the NPC moved away (%.1f -> %.1f tiles; only zombie-bodied NPCs are walked by default)",
                     before, npc:DistTo(p)))
             SFP.clearStatus(npc, "fleeing")
@@ -773,20 +781,20 @@ end
 
 -- Fast travel API & UI smoke test (run from debug console: SFTest.fastTravel()).
 function SFTest.fastTravel()
-    local SF = require "StyleFramework/SF_FastTravel"
+    local FT = require "StyleFramework/SF_FastTravel"
     local p = getSpecificPlayer(0)
     if not p then print("[SFTest] no player 0") return false end
-    if not SF.getFastTravel("sf_devkit_ft") then
-        SF.registerFastTravel("sf_devkit_ft", { name = "DevKit Travel", maxAnchors = 3, castSeconds = 1.0 })
+    if not FT.getFastTravel("sf_devkit_ft") then
+        FT.registerFastTravel("sf_devkit_ft", { name = "DevKit Travel", maxAnchors = 3, castSeconds = 1.0 })
     end
-    local a = SF.saveTravelAnchor(p, "sf_devkit_ft", "DevKit Spot")
-    local ok = a ~= nil and SF.getTravelAnchor(p, "sf_devkit_ft", a.id) ~= nil
+    local a = FT.saveTravelAnchor(p, "sf_devkit_ft", "DevKit Spot")
+    local ok = a ~= nil and FT.getTravelAnchor(p, "sf_devkit_ft", a.id) ~= nil
     if a then
-        SF.updateTravelAnchor(p, "sf_devkit_ft", a.id, { name = "Renamed Spot" })
-        ok = ok and SF.getTravelAnchor(p, "sf_devkit_ft", a.id).name == "Renamed Spot"
-        SF.removeTravelAnchor(p, "sf_devkit_ft", a.id)
+        FT.updateTravelAnchor(p, "sf_devkit_ft", a.id, { name = "Renamed Spot" })
+        ok = ok and FT.getTravelAnchor(p, "sf_devkit_ft", a.id).name == "Renamed Spot"
+        FT.removeTravelAnchor(p, "sf_devkit_ft", a.id)
     end
-    local win = SF.openFastTravelUI and SF.openFastTravelUI(p, "sf_devkit_ft")
+    local win = FT.openFastTravelUI and FT.openFastTravelUI(p, "sf_devkit_ft")
     if win then win:close() end
     print("[SFTest] fastTravel " .. (ok and "PASS" or "FAIL"))
     return ok
@@ -794,7 +802,7 @@ end
 
 -- Generic NPC Abilities smoke test (run from debug console: SFTest.npcAbilities()).
 function SFTest.npcAbilities()
-    local SF = require "StyleFramework/SF_NpcAbilities"
+    local NA = require "StyleFramework/SF_NpcAbilities"
     local p = getSpecificPlayer(0)
     if not p then print("[SFTest] no player 0") return false end
     local npc = SFDevKit and SFDevKit.nearestNpc and SFDevKit.nearestNpc(p, 20) or nil
@@ -802,18 +810,18 @@ function SFTest.npcAbilities()
         print("[SFTest] npcAbilities SKIP (no NPC within 20 tiles; spawn one with SFDevKit.spawnNpc())")
         return true
     end
-    local known = SF.getNpcAbilities(npc)
-    print("[SFTest] npcAbilities npc=" .. tostring(SF.npcId(npc)) .. " kind=" .. tostring(SF.npcKind(npc))
+    local known = NA.getNpcAbilities(npc)
+    print("[SFTest] npcAbilities npc=" .. tostring(NA.npcId(npc)) .. " kind=" .. tostring(NA.npcKind(npc))
         .. " abilities=" .. (#known > 0 and table.concat(known, ",") or "none"))
     return true
 end
 
 -- Unified NPC Faction Apply List & Sandbox Faction Picker smoke test (run from debug console: SFTest.npcFactions()).
 function SFTest.npcFactions()
-    local SF = require "StyleFramework/SF_NpcFactions"
-    local lists = SF.getNpcApplyLists()
-    local factions = SF.discoverNpcFactions()
-    local win = SF.openNpcFactionsUI and SF.openNpcFactionsUI(getSpecificPlayer(0))
+    local NF = require "StyleFramework/SF_NpcFactions"
+    local lists = NF.getNpcApplyLists()
+    local factions = NF.discoverNpcFactions()
+    local win = NF.openNpcFactionsUI and NF.openNpcFactionsUI(getSpecificPlayer(0))
     if win then win:close() end
     local pickerOk = false
     if SF_SandboxFactionPicker then
@@ -830,6 +838,7 @@ function SFTest.npcFactions()
             pickerOk = true
         end
     end
-    print(string.format("[SFTest] npcFactions PASS lists=%d discovered=%d picker=%s", #lists, #factions, tostring(pickerOk)))
+    print(string.format("[SFTest] npcFactions PASS lists=%d discovered=%d picker=%s", #lists, #factions,
+        tostring(pickerOk)))
     return pickerOk
 end
