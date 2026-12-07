@@ -32,6 +32,11 @@
 --   SFTest.spawns()  The dev kit's NPC spawners (SFDevKit.spawnKind), over up to 12 s: one NPC of each NPC mod
 --                    (A-Life, Bandits, Echoes of Humanity, Knoxbound) spawned, and each found within 7 tiles as its
 --                    kind; a mod that isn't loaded is skipped. Results added to the same log. They stay in the world.
+--   SFTest.enhancements()  Progression and enhancements (SF_Enhancements.lua), at once, on the dev kit's sfdev_track
+--                    and sfdev_enh: registered (a track for the katana), slot 1 locked with no points, 2 points
+--                    unlock it, sfdev_enh equips there, slot 2 stays locked, SFDevKit.enhancements() lists it, it
+--                    unequips. Your state on sfdev_track is put back. Results added to the same log, ending with
+--                    "enhancements: N checks, 0 failed".
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local Match = require "StyleFramework/SF_Match"
@@ -700,6 +705,64 @@ function SFTest.bodies()
         finish()
     end
     Events.OnTick.Add(tick)
+end
+
+function SFTest.enhancements()
+    local p = getSpecificPlayer(0)
+    local track, enh = "sfdev_track", "sfdev_enh"
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    -- The player's own state on the dev track is put back at the end.
+    local md = p:getModData()
+    md.StyleFramework = md.StyleFramework or {}
+    md.StyleFramework.progression = md.StyleFramework.progression or {}
+    local progression = md.StyleFramework.progression
+    local was = progression[track]
+    progression[track] = nil
+    local def = SF.getProgressionTrack(track)
+    check(def ~= nil and def.thresholds[1] == 2 and def.thresholds[2] == 4,
+        "the dev kit registers sfdev_track, slots at 2 and 4 points")
+    local tracks = SF.findTracksForItem("Base.Katana")
+    local forKatana = false
+    for _, id in ipairs(tracks) do if id == track then forKatana = true end end
+    check(forKatana, "it's a track for the katana")
+    local e = SF.getEnhancement(enh)
+    check(e ~= nil and e.target == track, "sfdev_enh is registered for it")
+    local ok, why = SF.equipEnhancement(p, track, 1, enh)
+    check(not ok and why == "Slot not unlocked", "with no points, slot 1 is locked (" .. tostring(why) .. ")")
+    local points, unlocked, newly = SF.addProgressionPoints(p, track, 2)
+    check(points == 2 and unlocked == 1 and newly == 1, string.format(
+        "2 points unlock slot 1 (points=%s unlocked=%s newly=%s)", tostring(points), tostring(unlocked),
+        tostring(newly)))
+    ok, why = SF.equipEnhancement(p, track, 1, enh)
+    check(ok and SF.hasEnhancement(p, track, enh), "sfdev_enh equips in slot 1 (" .. tostring(why) .. ")")
+    ok, why = SF.equipEnhancement(p, track, 2, enh)
+    check(not ok and why == "Slot not unlocked", "slot 2 stays locked at 2 points (" .. tostring(why) .. ")")
+    local shown = SFDevKit.enhancements()
+    local listed = false
+    for _, l in ipairs(shown or {}) do
+        if l == track .. ": points=2 unlocked=1 equipped=" .. enh then listed = true end
+    end
+    check(listed, "SFDevKit.enhancements() lists it: points=2 unlocked=1 equipped=sfdev_enh")
+    ok, why = SF.unequipEnhancement(p, track, 1)
+    check(ok and not SF.hasEnhancement(p, track, enh), "it unequips (" .. tostring(why) .. ")")
+    ok = SF.unequipEnhancement(p, track, 1)
+    check(not ok, "an empty slot can't be unequipped")
+    progression[track] = was
+    local summary = string.format("Style Framework enhancements: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    local writer = openTestLog(true)
+    if writer then
+        for _, l in ipairs(lines) do writer:write(l .. "\n") end
+        writer:close()
+    end
+    return fails == 0
 end
 
 -- Fast travel API & UI smoke test (run from debug console: SFTest.fastTravel()).

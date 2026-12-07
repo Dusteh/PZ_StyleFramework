@@ -6,6 +6,10 @@
 --   SFDevKit.toggle(id)          enable / disable a style
 --   SFDevKit.trace(on)           the framework's own trace lines
 --   SFDevKit.give()              a katana, a nightstick and a flashlight, to try the sample styles
+--   SFDevKit.enhancements()      each progression track: "<trackId>: points=<n> unlocked=<n> equipped=<list>" for
+--                                you. The dev kit registers "sfdev_track" (the katana; slots at 2 and 4 points)
+--                                and the enhancement "sfdev_enh" for it
+--   SFDevKit.grantProgression(trackId, amount)  add points on a track to you
 --   SFDevKit.attacks()           the attacking style, the next move, heavy mode, endurance and fatigue
 --   SFDevKit.npcAdapter(name, on)  switch an NPC mod's adapter (echoes, alife, bandits) off (false) or on: its
 --                                patches call the mod straight through, to tell its bugs from ours
@@ -211,6 +215,50 @@ function SFDevKit.give()
     inventory:AddItem("Base.HandTorch")
     inventory:AddItem("Base.Nightstick")
     say("added a katana, a nightstick and a flashlight")
+end
+
+-- A dev progression track for the katana (slots unlocked at 2 and 4 points) and a dev enhancement for it
+-- (SF_Enhancements.lua, loaded with the shared Lua before this). SFTest.enhancements() uses them.
+SFDevKit.TRACK = "sfdev_track"
+SFDevKit.ENHANCEMENT = "sfdev_enh"
+SF.registerProgressionTrack{ id = SFDevKit.TRACK, name = "Dev: Katana track", thresholds = { 2, 4 },
+    items = { "Base.Katana" } }
+SF.registerEnhancement{ id = SFDevKit.ENHANCEMENT, name = "Dev: Keen edge", target = SFDevKit.TRACK,
+    description = "Does nothing: the dev kit's enhancement, to equip in the dev track's slots." }
+
+-- One line per progression track: "<trackId>: points=<n> unlocked=<n> equipped=<ids or none>".
+local function enhancementLine(character, trackId)
+    local prog = SF.getProgression(character, trackId) or { points = 0, unlockedSlots = 0 }
+    local equipped = SF.getEquippedEnhancements(character, trackId) or {}
+    return string.format("%s: points=%d unlocked=%d equipped=%s", trackId, prog.points, prog.unlockedSlots,
+        #equipped > 0 and table.concat(equipped, ",") or "none")
+end
+
+-- Each track's points, unlocked slots and equipped enhancements for the local player; returns the lines.
+function SFDevKit.enhancements()
+    local character = player()
+    local ids = {}
+    for id in pairs(SF.ProgressionTracks or {}) do ids[#ids + 1] = id end
+    table.sort(ids)
+    local lines = {}
+    for _, id in ipairs(ids) do
+        lines[#lines + 1] = enhancementLine(character, id)
+        say(lines[#lines])
+    end
+    if #ids == 0 then say("no progression tracks registered") end
+    return lines
+end
+
+-- Add amount (default the track's pointsPerUse) points on a track to the local player.
+function SFDevKit.grantProgression(trackId, amount)
+    if not SF.getProgressionTrack(trackId) then
+        say("no progression track " .. tostring(trackId))
+        return nil
+    end
+    local points, unlocked = SF.addProgressionPoints(player(), trackId, amount)
+    say(string.format("%s: +%s, points=%s unlocked=%s", trackId, tostring(amount), tostring(points),
+        tostring(unlocked)))
+    return points, unlocked
 end
 
 -- An NPC mod's adapter off (on = false) or back on, for comparing the mod's NPCs without Style Framework's patches.
