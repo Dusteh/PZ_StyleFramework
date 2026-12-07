@@ -130,7 +130,8 @@ end
 
 -- Registration ---------------------------------------------------------------------------------------------------
 
--- v unless it is nil or false (as `v ~= nil and v or default`), else default.
+-- v unless it is nil or false (as `v ~= nil and v or default`), else default. Only for the number fields, where
+-- false means "use the default"; boolean fields test `== nil` so false is kept.
 local function orDefault(v, default)
     return v ~= nil and v or default
 end
@@ -153,8 +154,7 @@ function SF.registerFastTravel(id, def)
         colour = def.colour or { 0.55, 0.75, 1.0 },
         maxAnchors = orDefault(def.maxAnchors, FT.DEFAULT_MAX_ANCHORS),
         castSeconds = orDefault(def.castSeconds, FT.DEFAULT_CAST_SECONDS),
-        -- Always true (false falls back to true too): kept as it is, tracked as bug gm-dvk.
-        drainEndurance = orDefault(def.drainEndurance, true),
+        drainEndurance = def.drainEndurance == nil or def.drainEndurance, -- nil -> true; false is kept
         fatigue = orDefault(def.fatigue, FT.DEFAULT_FATIGUE),
         cooldown = def.cooldown or 0,
         still = def.still ~= false,
