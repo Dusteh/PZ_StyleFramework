@@ -94,6 +94,15 @@
 -- use with what they hold (the pick, else the best auto fit), and it judges the hits on a raised guard. The
 -- framework's own, sf_block, blocks a melee blow from in front with any melee weapon.
 --
+-- Enhancements (SF_Enhancements.lua): progression tracks and the enhancement slots they unlock.
+-- SF.registerProgressionTrack / SF.getProgressionTrack define tracks; SF.findTracksForAbility and
+-- SF.findTracksForItem find the tracks an ability or item feeds. Points come from abilities used (SF_Abilities.lua)
+-- and settled swings with a track's items/tags (SF_Attacks.lua) via SF.addProgressionPoints; SF.getProgression
+-- reports points and slots, which unlock at the track's thresholds. SF.registerEnhancement, SF.getEnhancement and
+-- SF.getEnhancementsFor define what can be slotted; SF.equipEnhancement / SF.unequipEnhancement fill or clear a
+-- slot (relayed client->server in multiplayer); SF.getEquippedEnhancements and SF.hasEnhancement read it back;
+-- SF.onProgressionChanged subscribes to changes. State persists in modData under StyleFramework.progression.
+--
 -- Player picks, disabled styles, the player's chain and guard poses (SF_Moves.lua) and chosen layer (SF_Layers.lua)
 -- persist in the player's modData under "StyleFramework". (SF.choose's per-item picks stay in the API, but the
 -- Styles page no longer offers them: the chain is the player's.)
