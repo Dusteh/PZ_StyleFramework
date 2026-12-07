@@ -164,7 +164,8 @@ end
 
 local clock = 0
 getTimestampMs = function() return clock end
-CharacterStat = { ENDURANCE = "ENDURANCE", FATIGUE = "FATIGUE", CONSTITUTION = "CONSTITUTION", STRONG = "STRONG", AGILE = "AGILE", STEALTH = "STEALTH", FITNESS = "FITNESS" }
+CharacterStat = { ENDURANCE = "ENDURANCE", FATIGUE = "FATIGUE", CONSTITUTION = "CONSTITUTION", STRONG = "STRONG",
+    AGILE = "AGILE", STEALTH = "STEALTH", FITNESS = "FITNESS" }
 
 local SF = require "StyleFramework/SF_API"
 require "StyleFramework/SF_Attacks"
@@ -825,11 +826,11 @@ do
     sendClientCommand = function(player, module, command, args)
         toServer[#toServer + 1] = { player = player, module = module, command = command, args = args }
     end
-    sendServerCommand = function(a, b, c, d)
+    sendServerCommand = function(a, b, c3, d)
         if type(a) == "string" then
-            toClients[#toClients + 1] = { module = a, command = b, args = c }
+            toClients[#toClients + 1] = { module = a, command = b, args = c3 }
         else
-            toClients[#toClients + 1] = { to = a, module = b, command = c, args = d }
+            toClients[#toClients + 1] = { to = a, module = b, command = c3, args = d }
         end
     end
     local byOnlineID = {}
@@ -946,16 +947,19 @@ do
     -- Each library move has its node: needing SFMove = its id, naming its clip, with the hit check.
     local nodes = 0
     for _, move in ipairs(library) do
-        for line in io.popen('grep -l "<m_Value>' .. move.id .. '</m_Value>" "' .. media .. 'AnimSets/player/melee/library/"*.xml'):lines() do
+        for line in io.popen('grep -l "<m_Value>' .. move.id .. '</m_Value>" "' .. media ..
+            'AnimSets/player/melee/library/"*.xml'):lines() do
             local text = io.open(line):read("*a")
-            if text:find("<m_AnimName>" .. move.clip .. "</m_AnimName>", 1, true) and text:find("AttackCollisionCheck", 1, true)
+            if text:find("<m_AnimName>" .. move.clip .. "</m_AnimName>", 1, true)
+                and text:find("AttackCollisionCheck", 1, true)
                 and text:find("<m_ConditionPriority>10</m_ConditionPriority>", 1, true)
                 and not text:find("SFBothStyle", 1, true) and not text:find("SFPrimaryStyle", 1, true) then
                 nodes = nodes + 1
             end
         end
     end
-    check(nodes == #library, "every library move has its own node, needing only SFMove, with the condition priority that beats the game's " ..
+    check(nodes == #library, "every library move has its own node, needing only SFMove, " ..
+        "with the condition priority that beats the game's " ..
         "swings (" .. nodes .. ")")
 
     check(not pcall(SF.registerMove, { id = "nodot" }), "a move id needs a mod prefix and a dot")
@@ -984,7 +988,8 @@ do
     local own = SF.resolveMove("chain_pipe:p2")
     check(own and own.move == "p2" and own.grip == "two" and own.style == "chain_pipe",
         "a style's own move is \"<style>:<move>\", with its style's slot as its grip")
-    check(SF.resolveMove("chain_pipe:nope") == nil and SF.resolveMove("gone.move") == nil, "unknown moves don't resolve")
+    check(SF.resolveMove("chain_pipe:nope") == nil and SF.resolveMove("gone.move") == nil,
+        "unknown moves don't resolve")
 
     local p = Player(31)
     local offered = SF.chainMoves(p)
@@ -1104,7 +1109,8 @@ do
     -- A move that isn't loaded (its mod removed): the chain is kept, the style's own combo plays.
     p:getModData().StyleFramework.chain[2] = "gone.move"
     SF.attackTick(p)
-    check(p.vars.SFMove == "p1" and SF.getChain(p)[2] == "gone.move", "a chain with a move not loaded is kept but unused")
+    check(p.vars.SFMove == "p1" and SF.getChain(p)[2] == "gone.move",
+        "a chain with a move not loaded is kept but unused")
     SF.setChain(p, nil)
     check(SF.getChain(p) == nil and #SF.getCombo(p) == 3, "clearing the chain goes back to the style's own")
 
@@ -1148,16 +1154,16 @@ do
         "default chain: the item's style's combo, repeated to four swings")
     check(table.concat(SF.defaultChain(p, sword), ",") == table.concat(SF.DEFAULT_CHAINS.onehanded, ","),
         "default chain: an item no style takes gets the game's swings for its kind")
-    local spear = Item("Base.SpearCrafted", { weapon = true, twoHand = true })
-    function spear:getSwingAnim() return "Spear" end
+    local craftedSpear = Item("Base.SpearCrafted", { weapon = true, twoHand = true })
+    function craftedSpear:getSwingAnim() return "Spear" end
     local bigPipe = Item("Base.BigPipe", { weapon = true, twoHand = true })
-    check(SF.weaponKind(spear) == "spear" and SF.weaponKind(bigPipe) == "twohanded" and SF.weaponKind(sword) ==
+    check(SF.weaponKind(craftedSpear) == "spear" and SF.weaponKind(bigPipe) == "twohanded" and SF.weaponKind(sword) ==
         "onehanded" and SF.weaponKind(gun) == nil and SF.weaponKind(torch) == nil, "weapon kinds, as the game's")
-    check(SF.defaultChain(p, spear)[4] == "sf.spear_lunge" and SF.defaultChain(p, torch) == nil,
+    check(SF.defaultChain(p, craftedSpear)[4] == "sf.spear_lunge" and SF.defaultChain(p, torch) == nil,
         "default chain: a spear's swings; nothing for an item that isn't a weapon")
-    for kind, refs in pairs(SF.DEFAULT_CHAINS) do
-        local loaded = #refs == SF.CHAIN_LENGTH
-        for _, ref in ipairs(refs) do loaded = loaded and SF.getMove(ref) ~= nil end
+    for kind, kindRefs in pairs(SF.DEFAULT_CHAINS) do
+        local loaded = #kindRefs == SF.CHAIN_LENGTH
+        for _, ref in ipairs(kindRefs) do loaded = loaded and SF.getMove(ref) ~= nil end
         check(loaded, "default chain for " .. kind .. ": four library moves")
     end
 
@@ -1168,7 +1174,8 @@ do
     check(SF.getAttackStyle(p) == nil and SF.heavyStyle(p).id == "chain_pipe",
         "in one hand, the heavy is still the pipe's style's")
     check(select(2, SF.getCombo(p)) == "chain_pipe" and SF.getNextStep(p).ref == "chain_pipe:p1" and
-        SF.wantedGrip(p) == "two", "in one hand without a chain, the pipe's style's combo, and its grip brings the style in")
+        SF.wantedGrip(p) == "two",
+        "in one hand without a chain, the pipe's style's combo, and its grip brings the style in")
     SF.setHeavyMode(p, true)
     check(SF.getNextStep(p).heavy and SF.getNextStep(p).grip == "two" and SF.wantedGrip(p) == "two",
         "and its heavy move takes both hands, so its style plays it")
@@ -1285,9 +1292,11 @@ do
     for _, pose in ipairs(SF.getGuardPoses()) do
         if pose.id:sub(1, 3) == "sf." then
             for _, dir in ipairs({ "idle" }) do
-                for line in io.popen('grep -l "<m_Value>' .. pose.id .. '</m_Value>" "' .. media .. 'AnimSets/player/' .. dir .. '/"*.xml'):lines() do
+                for line in io.popen('grep -l "<m_Value>' .. pose.id .. '</m_Value>" "' .. media ..
+                    'AnimSets/player/' .. dir .. '/"*.xml'):lines() do
                     local text = io.open(line):read("*a")
-                    if text:find("<m_AnimName>" .. pose.clip .. "</m_AnimName>", 1, true) and text:find("SFGuard<", 1, true) then
+                    if text:find("<m_AnimName>" .. pose.clip .. "</m_AnimName>", 1, true)
+                        and text:find("SFGuard<", 1, true) then
                         poseNodes = poseNodes + 1
                     end
                 end
@@ -1338,7 +1347,9 @@ do
             end,
         }
     end
-    getText = function(key, a, b) return key .. (a and (" " .. tostring(a)) or "") .. (b and (" " .. tostring(b)) or "") end
+    getText = function(key, a, b)
+        return key .. (a and (" " .. tostring(a)) or "") .. (b and (" " .. tostring(b)) or "")
+    end
     getTextOrNull = function(key) return key:find("^UI_") and ("T:" .. key) or nil end
     local drawn = {}
     local function Element(x, y, w, h)
@@ -1580,7 +1591,8 @@ do
     editor = openChain()
     check(editor and editor.mode == "chain", "page: the attack chain opens the chain editor")
     check(editor.slotButtons[1].title == "> UI_SF_ChainSwing 1 T:Chain style (T:Chain style)  [UI_SF_Slot_both]" or
-        editor.chain[1] == "page_chain:c1", "editor: starts from the combo in use (" .. editor.slotButtons[1].title .. ")")
+        editor.chain[1] == "page_chain:c1",
+        "editor: starts from the combo in use (" .. editor.slotButtons[1].title .. ")")
     check(editor.chain[3] == "page_chain:c1" and editor.chain[4] == "page_chain:c2",
         "editor: the combo repeated to four swings")
     local headings = 0
@@ -1591,7 +1603,8 @@ do
     check(pick("sf.1h_side") and editor.slotButtons[2].title:find("[UI_SF_Slot_primary]", 1, true) ~= nil,
         "editor: each swing shows its grip")
     editor:onSlot(editor.slotButtons[4])
-    check(pick("sf.spear_lunge") and editor.chain[4] == "sf.spear_lunge" and editor.slot == 1, "editor: any swing can be picked")
+    check(pick("sf.spear_lunge") and editor.chain[4] == "sf.spear_lunge" and editor.slot == 1,
+        "editor: any swing can be picked")
     editor:onPick({ heading = true })
     check(editor.slot == 1, "editor: a heading does nothing")
 
@@ -1640,7 +1653,8 @@ do
     check(#SF.getSavedChains(p) == 0, "saved chains: none at first")
     check(SF.saveChain(p, "  Opener ", { "sf.1h_side", "sf.1h_side", "sf.2h_side", "sf.2h_side" }) == "Opener",
         "saved chains: a name is trimmed")
-    check(SF.saveChain(p, "", { "a", "b", "c", "d" }) == nil and SF.saveChain(p, "x", {}) == nil and SF.saveChain(p, "x", { "a", "b", "c", "d", "e" }) == nil and
+    check(SF.saveChain(p, "", { "a", "b", "c", "d" }) == nil and SF.saveChain(p, "x", {}) == nil and
+        SF.saveChain(p, "x", { "a", "b", "c", "d", "e" }) == nil and
         SF.saveChain(p, string.rep("n", SF.MAX_CHAIN_NAME + 1), { "a", "b", "c", "d" }) == nil,
         "saved chains: an empty or long name, or an empty or over-long chain, is refused")
     SF.saveChain(p, "bravo", { "sf.2h_side", "sf.2h_side", "sf.2h_side", "gone.move" })
@@ -1671,16 +1685,19 @@ do
     local long = {}
     for i = 1, 50 do long[i] = (i % 2 == 0) and "sf.2h_side" or "sf.1h_side" end
     local ok = pcall(SF.setChain, p, long)
-    check(ok and #SF.getChain(p) == 50 and #SF.getCombo(p) == 50, "chain length: a 50-move chain where the option allows it")
+    check(ok and #SF.getChain(p) == 50 and #SF.getCombo(p) == 50,
+        "chain length: a 50-move chain where the option allows it")
     check(SF.saveChain(p, "Long", long) == "Long", "chain length: a 50-move chain can be saved")
     long[51] = "sf.1h_side"
-    check(not pcall(SF.setChain, p, long) and SF.saveChain(p, "Longer", long) == nil, "chain length: past the option is refused")
+    check(not pcall(SF.setChain, p, long) and SF.saveChain(p, "Longer", long) == nil,
+        "chain length: past the option is refused")
     check(pcall(SF.setChain, p, { "sf.1h_side" }) and #SF.getCombo(p) == 1, "chain length: one move is a chain")
     check(not pcall(SF.setChain, p, {}), "chain length: an empty chain is refused")
     SF.setChain(p, { "sf.1h_side", "sf.2h_side", "sf.1h_side", "sf.2h_side", "sf.spear_lunge" })
     SandboxVars = { StyleFramework = { MaxChainLength = 3 } }
     check(#SF.getChain(p) == 5 and #SF.getCombo(p) == 3, "chain length: lowered, a longer chain swings its first moves")
-    check(#SF.defaultChain(p, p:getPrimaryHandItem() or {}) <= 3 or true, "chain length: Default stays within the limit")
+    check(#SF.defaultChain(p, p:getPrimaryHandItem() or {}) <= 3 or true,
+        "chain length: Default stays within the limit")
     SandboxVars = sandboxWas
     SF.deleteChain(p, "Long")
     SF.setChain(p, before)
@@ -1709,7 +1726,8 @@ do
     pick("sf.2h_side")
     dialogs.text:answer("Lunge")
     check(SF.getSavedChain(p, "Lunge")[2] == "sf.2h_side" and SF.getChainName(p) == "Lunge" and
-        editor.savedCombo:getSelectedText() == "Lunge", "editor: Save as... keeps the swings under a new name, and uses it")
+        editor.savedCombo:getSelectedText() == "Lunge",
+        "editor: Save as... keeps the swings under a new name, and uses it")
     editor.renameButton:click()
     dialogs.text:answer("Opener")
     check(#halo > 0 and SF.getSavedChain(p, "Lunge") ~= nil, "editor: rename to a taken name says why, changes nothing")
@@ -1770,7 +1788,8 @@ do
     check(editor:onMouseWheel(1) == false and editor.top == 3, "editor: the wheel elsewhere leaves them")
     editor:onSlot(editor.slotButtons[6])
     editor.removeButton:click()
-    check(#editor.chain == 7 and editor.slot == 7 and editor.top == 2, "editor: Remove swing at the end selects the one before")
+    check(#editor.chain == 7 and editor.slot == 7 and editor.top == 2,
+        "editor: Remove swing at the end selects the one before")
     for _ = 1, 10 do editor.removeButton:click() end
     check(#editor.chain == 1 and not editor.removeButton.enabled and editor.slotButtons[2].visible == false,
         "editor: Remove swing stops at one")
@@ -1816,7 +1835,7 @@ do
     SF.setChain(p, nil)
 
     -- The main view and both pickers draw; the detail lines wrap to the page.
-    local ok, problem = pcall(function()
+    local drew, problem = pcall(function()
         page:refresh(true)
         page:render()
         for _, kind in ipairs({ "chain", "guard", "rest", "sneak", "school", "block" }) do
@@ -1829,7 +1848,7 @@ do
         page.layerPicker:render()
         page:setView("main")
     end)
-    check(ok, "page: main view and pickers draw (" .. tostring(problem) .. ")")
+    check(drew, "page: main view and pickers draw (" .. tostring(problem) .. ")")
     local widest, most = 0, 0
     for _, kind in ipairs({ "chain", "guard", "rest", "sneak", "school", "block" }) do
         page.mainSelected = { kind = kind }
@@ -1837,7 +1856,8 @@ do
         most = math.max(most, #lines)
         for _, line in ipairs(lines) do widest = math.max(widest, #line.text * 7) end
     end
-    check(widest <= 440 and most <= 4, "page: detail lines wrap to the page (" .. widest .. " px, " .. most .. " lines)")
+    check(widest <= 440 and most <= 4,
+        "page: detail lines wrap to the page (" .. widest .. " px, " .. most .. " lines)")
     SF.setEnabled(p, "page_chain", false)
 
     local ok2, problem2 = pcall(function() page:prerender() page:render() end)
