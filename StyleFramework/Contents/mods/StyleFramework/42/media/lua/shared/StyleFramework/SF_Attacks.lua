@@ -187,6 +187,28 @@ function SF.attackInput(character, buttonDown, continuous)
     updateBan(character, state)
 end
 
+-- Award the weapon's (if any) progression tracks for a settled swing. Runs under pcall so it never breaks a swing; each
+-- distinct failure is printed once.
+local reportedAwardErrors = {}
+local function awardSwingProgression(character, weapon)
+    if not weapon then
+        return
+    end
+    local ok, err = pcall(function()
+        local tracks = SF.findTracksForItem(weapon)
+        for _, track in ipairs(tracks or {}) do
+            SF.addProgressionPoints(character, track)
+        end
+    end)
+    if not ok then
+        local key = tostring(err)
+        if not reportedAwardErrors[key] then
+            reportedAwardErrors[key] = true
+            print("[StyleFramework] progression award failed: " .. key)
+        end
+    end
+end
+
 -- A swing the game started: what it was is settled on the next tick, once the game has set the floor and shove
 -- flags (OnWeaponSwing comes just before it does).
 local function settle(character, state)
@@ -222,16 +244,7 @@ local function settle(character, state)
         SF._callStyle(style, "onSwing", attacks.onSwing, character, pending.slot, move, pending.weapon)
     end
 
-    if pending.weapon then
-        pcall(function()
-            local tracks = SF.findTracksForItem(pending.weapon)
-            if tracks then
-                for _, track in ipairs(tracks) do
-                    SF.addProgressionPoints(character, track)
-                end
-            end
-        end)
-    end
+    awardSwingProgression(character, pending.weapon)
 end
 
 -- attackTick(character): every player update (the client calls it).

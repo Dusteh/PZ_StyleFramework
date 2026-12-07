@@ -118,4 +118,31 @@ return function(T)
     settledSwing(s, swingBlade, { shove = true })
     prog = SF.getProgression(s, "prog_hook_swing_track")
     check(prog.points == 6 and prog.unlockedSlots == 1, "progression hook: a shove in an onSwing style adds nothing")
+
+    -- Failure: a throwing findTracksForItem never breaks a swing, and is reported once (not once per swing).
+    local realFind, realPrint = SF.findTracksForItem, print
+    local reports = 0
+    SF.findTracksForItem = function() error("prog hook boom") end
+    print = function(msg)
+        if tostring(msg):find("progression award failed", 1, true) then
+            reports = reports + 1
+        end
+    end
+    local f = Player(75)
+    SF.initVariables(f)
+    local swungBefore = swung
+    local okSwing, swingErr = pcall(function()
+        settledSwing(f, swingBlade)
+        settledSwing(f, swingBlade)
+    end)
+    SF.findTracksForItem, print = realFind, realPrint
+    check(okSwing, "progression hook: a failing award does not raise out of the swing (" .. tostring(swingErr) .. ")")
+    check(swung == swungBefore + 2, "progression hook: swings still settle (onSwing ran) when the award fails")
+    check(reports == 1, "progression hook: a failing award is reported exactly once (got " .. reports .. ")")
+    check(SF.getProgression(f, "prog_hook_swing_track").points == 0,
+        "progression hook: a failing award adds no points")
+    -- Restored: the next swing awards again.
+    settledSwing(f, swingBlade)
+    check(SF.getProgression(f, "prog_hook_swing_track").points == 3,
+        "progression hook: awards resume once the stub is restored")
 end
