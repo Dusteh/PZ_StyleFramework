@@ -1,0 +1,126 @@
+== createChildren chain
+preview:new 420,52,200,452
+preview:initialise
+preview:setup fake
+preview:play ClipA
+1: button 10,52,400,24 '> UI_SF_ChainSwing 1 T:UI_A (T:UI_G1)  [UI_SF_Slot_both]' tip=nil on=onSlot in=1 en=true vis=true
+2: button 10,76,400,24 '   UI_SF_ChainSwing 2 Bee (T:UI_G1)  [UI_SF_Slot_primary]' tip=nil on=onSlot in=2 en=true vis=true
+3: button 10,100,400,24 '   UI_SF_ChainSwing 3 Cee' tip=nil on=onSlot in=3 en=true vis=true
+4: button 10,124,400,24 '' tip=nil on=onSlot in=4 en=true vis=false
+5: button 10,148,400,24 '' tip=nil on=onSlot in=5 en=true vis=false
+6: button 10,172,400,24 '' tip=nil on=onSlot in=6 en=true vis=false
+7: button 10,206,126,24 'UI_SF_ChainAdd' tip=UI_SF_ChainAdd_tooltip on=onAddSwing in=nil en=true vis=nil
+8: button 146,206,126,24 'UI_SF_ChainRemove' tip=UI_SF_ChainRemove_tooltip on=onRemoveSwing in=nil en=true vis=nil
+9: list 10,240,400,264 ih=22 font=small border=true draw=drawRow down=onPick rows=T:UI_G1#|T:UI_A=m.a|Bee=m.b|UI_SF_MoveGroup_Other#|Cee=m.c
+10: preview 420,52,200,452
+11: button 10,514,126,24 'UI_SF_ChainSave' tip=UI_SF_ChainSave_tooltip on=onSave in=nil en=true vis=nil
+12: button 146,514,126,24 'UI_SF_ChainOwn' tip=UI_SF_ChainOwn_tooltip on=onOwn in=nil en=true vis=nil
+13: button 282,514,126,24 'UI_SF_ChainCancel' tip=UI_SF_ChainCancel_tooltip on=onCancel in=nil en=true vis=nil
+14: combo 10,548,200,24 [Mine|Broken|Preset1|PresetGone] sel=1
+15: button 220,548,92,24 'UI_SF_SavedUpdate' tip=UI_SF_SavedUpdate_tooltip on=onSavedUpdate in=nil en=true vis=nil
+16: button 322,548,92,24 'UI_SF_SavedSaveAs' tip=UI_SF_SavedSaveAs_tooltip on=onSavedSaveAs in=nil en=true vis=nil
+17: button 424,548,92,24 'UI_SF_SavedRename' tip=UI_SF_SavedRename_tooltip on=onSavedRename in=nil en=true vis=nil
+18: button 526,548,92,24 'UI_SF_SavedDelete' tip=UI_SF_SavedDelete_tooltip on=onSavedDelete in=nil en=true vis=nil
+addButton=7 removeButton=8 saveButton=11 ownButton=12 cancelButton=13 updateButton=15 saveAsButton=16 renameButton=17 deleteButton=18 savedCombo=14 list=9 preview=10 slots=1,2,3,4,5,6
+chain=m.a,m.b,m.c slot=1 top=1 slotsTop=52 slotsBottom=196 count=282,210 previewY=514 previewMove=m.a savedName=nil
+== createChildren guard
+getGuardPose Base.Katana
+preview:new 420,52,200,298
+preview:initialise
+preview:setup fake
+preview:play ClipG
+1: button 10,52,400,24 '> Guard1 (T:UI_PG)  [UI_SF_Slot_both]' tip=nil on=onSlot in=1 en=true vis=true
+2: list 10,86,400,264 ih=22 font=small border=true draw=drawRow down=onPick rows=T:UI_PG#|Guard1=p.g
+3: preview 420,52,200,298
+4: button 10,360,126,24 'UI_SF_ChainSave' tip=UI_SF_GuardSave_tooltip on=onSave in=nil en=true vis=nil
+5: button 146,360,126,24 'UI_SF_ChainOwn' tip=UI_SF_GuardDefault_tooltip on=onOwn in=nil en=true vis=nil
+6: button 282,360,126,24 'UI_SF_ChainCancel' tip=UI_SF_ChainCancel_tooltip on=onCancel in=nil en=true vis=nil
+addButton=- removeButton=- saveButton=4 ownButton=5 cancelButton=6 updateButton=- saveAsButton=- renameButton=- deleteButton=- savedCombo=- list=2 preview=3 slots=1
+chain=p.g slot=1 top=1 slotsTop=52 slotsBottom=76 count=nil,nil previewY=360 previewMove=p.g savedName=nil
+== createChildren technique
+getTechniqueChain t1
+preview:new 420,52,200,452
+preview:initialise
+preview:setup fake
+preview:play ClipC
+1: button 10,52,400,24 '> UI_SF_ChainSwing 1 Cee' tip=nil on=onSlot in=1 en=true vis=true
+2: button 10,76,400,24 '   UI_SF_ChainSwing 2 T:UI_A (T:UI_G1)  [UI_SF_Slot_both]' tip=nil on=onSlot in=2 en=true vis=true
+3: button 10,100,400,24 '' tip=nil on=onSlot in=3 en=true vis=false
+4: button 10,124,400,24 '' tip=nil on=onSlot in=4 en=true vis=false
+5: button 10,148,400,24 '' tip=nil on=onSlot in=5 en=true vis=false
+6: button 10,172,400,24 '' tip=nil on=onSlot in=6 en=true vis=false
+7: button 10,206,126,24 'UI_SF_ChainAdd' tip=UI_SF_ChainAdd_tooltip on=onAddSwing in=nil en=true vis=nil
+8: button 146,206,126,24 'UI_SF_ChainRemove' tip=UI_SF_ChainRemove_tooltip on=onRemoveSwing in=nil en=true vis=nil
+9: list 10,240,400,264 ih=22 font=small border=true draw=drawRow down=onPick rows=T:UI_G1#|T:UI_A=m.a|Bee=m.b|UI_SF_MoveGroup_Other#|Cee=m.c
+10: preview 420,52,200,452
+11: button 10,514,126,24 'UI_SF_ChainSave' tip=UI_SF_ChainSave_tooltip on=onSave in=nil en=true vis=nil
+12: button 146,514,126,24 'UI_SF_ChainOwn' tip=UI_SF_ChainOwn_tooltip on=onOwn in=nil en=true vis=nil
+13: button 282,514,126,24 'UI_SF_ChainCancel' tip=UI_SF_ChainCancel_tooltip on=onCancel in=nil en=true vis=nil
+14: combo 10,548,200,24 [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=1
+15: button 220,548,92,24 'UI_SF_SavedUpdate' tip=UI_SF_SavedUpdate_tooltip on=onSavedUpdate in=nil en=false vis=nil
+16: button 322,548,92,24 'UI_SF_SavedSaveAs' tip=UI_SF_SavedSaveAs_tooltip on=onSavedSaveAs in=nil en=true vis=nil
+17: button 424,548,92,24 'UI_SF_SavedRename' tip=UI_SF_SavedRename_tooltip on=onSavedRename in=nil en=false vis=nil
+18: button 526,548,92,24 'UI_SF_SavedDelete' tip=UI_SF_SavedDelete_tooltip on=onSavedDelete in=nil en=false vis=nil
+addButton=7 removeButton=8 saveButton=11 ownButton=12 cancelButton=13 updateButton=15 saveAsButton=16 renameButton=17 deleteButton=18 savedCombo=14 list=9 preview=10 slots=1,2,3,4,5,6
+chain=m.c,m.a slot=1 top=1 slotsTop=52 slotsBottom=196 count=282,210 previewY=514 previewMove=m.c savedName=nil
+== createChildren long chain, nothing saved
+preview:new 420,52,200,452
+preview:initialise
+preview:setup fake
+preview:play ClipA
+1: button 10,52,400,24 '> UI_SF_ChainSwing 1 T:UI_A (T:UI_G1)  [UI_SF_Slot_both]' tip=nil on=onSlot in=1 en=true vis=true
+2: button 10,76,400,24 '   UI_SF_ChainSwing 2 Bee (T:UI_G1)  [UI_SF_Slot_primary]' tip=nil on=onSlot in=2 en=true vis=true
+3: button 10,100,400,24 '   UI_SF_ChainSwing 3 Cee' tip=nil on=onSlot in=3 en=true vis=true
+4: button 10,124,400,24 '   UI_SF_ChainSwing 4 T:UI_A (T:UI_G1)  [UI_SF_Slot_both]' tip=nil on=onSlot in=4 en=true vis=true
+5: button 10,148,400,24 '   UI_SF_ChainSwing 5 Bee (T:UI_G1)  [UI_SF_Slot_primary]' tip=nil on=onSlot in=5 en=true vis=true
+6: button 10,172,400,24 '   UI_SF_ChainSwing 6 Cee' tip=nil on=onSlot in=6 en=true vis=true
+7: button 10,206,126,24 'UI_SF_ChainAdd' tip=UI_SF_ChainAdd_tooltip on=onAddSwing in=nil en=false vis=nil
+8: button 146,206,126,24 'UI_SF_ChainRemove' tip=UI_SF_ChainRemove_tooltip on=onRemoveSwing in=nil en=true vis=nil
+9: list 10,240,400,264 ih=22 font=small border=true draw=drawRow down=onPick rows=T:UI_G1#|T:UI_A=m.a|Bee=m.b|UI_SF_MoveGroup_Other#|Cee=m.c
+10: preview 420,52,200,452
+11: button 10,514,126,24 'UI_SF_ChainSave' tip=UI_SF_ChainSave_tooltip on=onSave in=nil en=true vis=nil
+12: button 146,514,126,24 'UI_SF_ChainOwn' tip=UI_SF_ChainOwn_tooltip on=onOwn in=nil en=true vis=nil
+13: button 282,514,126,24 'UI_SF_ChainCancel' tip=UI_SF_ChainCancel_tooltip on=onCancel in=nil en=true vis=nil
+14: combo 10,548,200,24 [UI_SF_SavedNone] sel=1
+15: button 220,548,92,24 'UI_SF_SavedUpdate' tip=UI_SF_SavedUpdate_tooltip on=onSavedUpdate in=nil en=false vis=nil
+16: button 322,548,92,24 'UI_SF_SavedSaveAs' tip=UI_SF_SavedSaveAs_tooltip on=onSavedSaveAs in=nil en=true vis=nil
+17: button 424,548,92,24 'UI_SF_SavedRename' tip=UI_SF_SavedRename_tooltip on=onSavedRename in=nil en=false vis=nil
+18: button 526,548,92,24 'UI_SF_SavedDelete' tip=UI_SF_SavedDelete_tooltip on=onSavedDelete in=nil en=false vis=nil
+addButton=7 removeButton=8 saveButton=11 ownButton=12 cancelButton=13 updateButton=15 saveAsButton=16 renameButton=17 deleteButton=18 savedCombo=14 list=9 preview=10 slots=1,2,3,4,5,6
+chain=m.a,m.b,m.c,m.a,m.b,m.c,m.a,m.b slot=1 top=1 slotsTop=52 slotsBottom=196 count=282,210 previewY=514 previewMove=m.a savedName=nil
+== onSavedPicked
+unsaved entry:  => chain=m.a,m.b,m.c slot=1 top=1 savedName=nil [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=1 upd=false ren=false del=false as=true
+saved: useSavedChain Mine; preview:play ClipC => chain=m.c,m.c slot=1 top=1 savedName=nil [Mine|Broken|Preset1|PresetGone] sel=1 upd=true ren=true del=true as=true
+broken: useSavedChain Broken; halo UI_SF_SavedCantUse Broken => chain=m.c,m.c slot=1 top=1 savedName=nil [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=1 upd=false ren=false del=false as=true
+preset: setChain m.a; preview:play ClipA => chain=m.a slot=1 top=1 savedName=nil [Mine|Broken|Preset1|PresetGone] sel=3 upd=false ren=false del=false as=true
+preset gone: halo UI_SF_SavedCantUse PresetGone => chain=m.a slot=1 top=1 savedName=nil [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=1 upd=false ren=false del=false as=true
+preset refused: setChain m.a; halo UI_SF_SavedCantUse Preset1 => chain=m.a slot=1 top=1 savedName=nil [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=1 upd=false ren=false del=false as=true
+no player:  => chain=m.a slot=1 top=1 savedName=nil [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=2 upd=false ren=false del=false as=true
+technique saved: setTechniqueChain t1 m.c,m.c; preview:play ClipC => chain=m.c,m.c slot=1 top=1 savedName=Mine [Mine|Broken|Preset1|PresetGone] sel=1 upd=true ren=true del=true as=true
+technique preset: setTechniqueChain t1 m.a; preview:play ClipA => chain=m.a slot=1 top=1 savedName=Preset1 [Mine|Broken|Preset1|PresetGone] sel=3 upd=false ren=false del=false as=true
+technique preset gone: halo UI_SF_SavedCantUse PresetGone => chain=m.a slot=1 top=1 savedName=Preset1 [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=1 upd=false ren=false del=false as=true
+technique refused: setTechniqueChain t1 m.c,m.c; halo UI_SF_SavedCantUse Mine => chain=m.a slot=1 top=1 savedName=Preset1 [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=1 upd=false ren=false del=false as=true
+technique preset refused: setTechniqueChain t1 m.a; halo UI_SF_SavedCantUse Preset1 => chain=m.a slot=1 top=1 savedName=Preset1 [UI_SF_SavedUnsaved|Mine|Broken|Preset1|PresetGone] sel=1 upd=false ren=false del=false as=true
+== render
+chain, a move with a clip: UI_SF_ChainTitle/10/10/0.95/0.9/0.6/1/small | UI_SF_ChainHelp/10/26/0.65/0.65/0.65/1/small | UI_SF_ChainCount 3 8/282/210/0.65/0.65/0.65/1/small | T:UI_A/520/514/0.9/0.9/0.9/1/small
+chain, a move without one: UI_SF_ChainTitle/10/10/0.95/0.9/0.6/1/small | UI_SF_ChainHelp/10/26/0.65/0.65/0.65/1/small | UI_SF_ChainCount 3 8/282/210/0.65/0.65/0.65/1/small | UI_SF_ChainNoPreview Bee/520/514/0.9/0.9/0.9/1/small
+chain, an unknown move: UI_SF_ChainTitle/10/10/0.95/0.9/0.6/1/small | UI_SF_ChainHelp/10/26/0.65/0.65/0.65/1/small | UI_SF_ChainCount 3 8/282/210/0.65/0.65/0.65/1/small | m.zzz/520/514/0.9/0.9/0.9/1/small
+chain, no move: UI_SF_ChainTitle/10/10/0.95/0.9/0.6/1/small | UI_SF_ChainHelp/10/26/0.65/0.65/0.65/1/small | UI_SF_ChainCount 3 8/282/210/0.65/0.65/0.65/1/small | /520/514/0.9/0.9/0.9/1/small
+chain, no preview: UI_SF_ChainTitle/10/10/0.95/0.9/0.6/1/small | UI_SF_ChainHelp/10/26/0.65/0.65/0.65/1/small | UI_SF_ChainCount 3 8/282/210/0.65/0.65/0.65/1/small
+guard, named item: UI_SF_GuardTitle Katana/10/10/0.95/0.9/0.6/1/small | UI_SF_GuardHelp/10/26/0.65/0.65/0.65/1/small | Guard1/520/360/0.9/0.9/0.9/1/small
+guard, unnamed item: UI_SF_GuardTitle Base.Katana/10/10/0.95/0.9/0.6/1/small | UI_SF_GuardHelp/10/26/0.65/0.65/0.65/1/small | Guard1/520/360/0.9/0.9/0.9/1/small
+technique, known ability: UI_SF_TechniqueTitle T:UI_TechName/10/10/0.95/0.9/0.6/1/small | UI_SF_ChainHelp/10/26/0.65/0.65/0.65/1/small | UI_SF_ChainCount 2 8/282/210/0.65/0.65/0.65/1/small | Cee/520/514/0.9/0.9/0.9/1/small
+technique, unknown ability: UI_SF_TechniqueTitle t9/10/10/0.95/0.9/0.6/1/small | UI_SF_ChainHelp/10/26/0.65/0.65/0.65/1/small | UI_SF_ChainCount 2 8/282/210/0.65/0.65/0.65/1/small | Cee/520/514/0.9/0.9/0.9/1/small
+== onJoypadDown
+B: finish => chain=m.a,m.b,m.c slot=1 sel=-1
+Y, nothing selected:  => chain=m.a,m.b,m.c slot=1 sel=-1
+Y, a move: preview:play ClipA => chain=m.a,m.b,m.c slot=2 sel=2
+Y, a heading:  => chain=m.a,m.b,m.c slot=2 sel=1
+LB: preview:play ClipA => chain=m.a,m.b,m.c slot=1 sel=1
+LB again: preview:play ClipC => chain=m.a,m.b,m.c slot=3 sel=1
+RB: preview:play ClipA => chain=m.a,m.b,m.c slot=1 sel=1
+A: base A jd => chain=m.a,m.b,m.c slot=1 sel=1
+LB, one swing: base LB jd => chain=m.a slot=1 sel=1
+guard RB: base RB jd => chain=p.g slot=1 sel=-1
+no Joypad, B: base B jd => chain=p.g slot=1 sel=-1
+no base handler:  => chain=p.g slot=1 sel=-1
