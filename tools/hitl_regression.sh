@@ -4,8 +4,13 @@
 #   tools/hitl_regression.sh                  the full pass (steps 1-5 below)
 #   tools/hitl_regression.sh --parse-log FILE only step 5's parsing of FILE
 #                                             (exit 0 pass, 1 fail, 2 malformed/missing)
+#   tools/hitl_regression.sh --check-branch-only
+#                                             only step 1, on the git repo of the current directory
+#                                             (exit 0 ok, 1 fail)
 #
-# Steps: (1) the branch is epic/gm-9oi, tracking the Forgejo remote (not github.com) and up to date;
+# Steps: (1) the branch is epic/gm-9oi or a branch containing origin/epic/gm-9oi (e.g. a bead branch
+# before merge), origin is the Forgejo remote (not github.com), and HEAD equals its upstream after a fetch
+# (origin/<branch> when no upstream is set);
 # (2) lint + offline tests; (3) the generated art/move library are unchanged; (4) deploy + autorun marker;
 # (5) wait for the in-game regression (dev/SF_DevKitRegression.lua) to write its log, then PASS/FAIL.
 #
@@ -55,6 +60,51 @@ parse_log() {
     return 1
 }
 
+# Step 1: branch, remote, up to date --------------------------------------------------------------------------------
+
+check_branch() {
+    local branch upstream url target local_rev target_rev counts
+    branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" || die "step 1: not inside a git repository"
+    [ "$branch" != HEAD ] \
+        || die "step 1: detached HEAD; check out $EPIC_BRANCH or a branch containing origin/$EPIC_BRANCH"
+    url="$(git remote get-url origin 2>/dev/null)" || die "step 1: no 'origin' remote configured"
+    case "$url" in
+        *github.com*) die "step 1: origin is the github.com mirror ($url); use the Forgejo clone" ;;
+    esac
+    if [ -n "${HITL_FORGEJO_HOST:-}" ] && [[ "$url" != *"$HITL_FORGEJO_HOST"* ]]; then
+        die "step 1: origin ($url) is not on the Forgejo host $HITL_FORGEJO_HOST"
+    fi
+    git fetch -q origin || die "step 1: git fetch origin failed"
+    git rev-parse -q --verify "origin/$EPIC_BRANCH^{commit}" >/dev/null \
+        || die "step 1: origin/$EPIC_BRANCH does not exist on $url"
+    if [ "$branch" = "$EPIC_BRANCH" ]; then
+        target="origin/$EPIC_BRANCH"
+    else
+        upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
+        target="${upstream:-origin/$branch}"
+    fi
+    git rev-parse -q --verify "$target^{commit}" >/dev/null \
+        || die "step 1: '$branch' has no upstream and $target does not exist (git push -u origin $branch)"
+    local_rev="$(git rev-parse HEAD)"
+    target_rev="$(git rev-parse "$target^{commit}")"
+    if [ "$local_rev" != "$target_rev" ]; then
+        counts="$(git rev-list --left-right --count "HEAD...$target")"
+        die "step 1: '$branch' is not up to date with $target (${counts%%[[:space:]]*} unpushed," \
+            "${counts##*[[:space:]]} unpulled commit(s); git pull / push first)"
+    fi
+    git merge-base --is-ancestor "origin/$EPIC_BRANCH" HEAD \
+        || die "step 1: '$branch' does not contain origin/$EPIC_BRANCH (git merge origin/$EPIC_BRANCH, then push)"
+    echo "OK: step 1: $branch from $url, up to date with $target, contains origin/$EPIC_BRANCH"
+}
+
+if [ "${1:-}" = "--check-branch-only" ]; then
+    if [ $# -ne 1 ]; then
+        echo "Usage: $0 --check-branch-only" >&2
+        exit 2
+    fi
+    check_branch
+    exit 0
+fi
 if [ "${1:-}" = "--parse-log" ]; then
     if [ $# -ne 2 ]; then
         echo "Usage: $0 --parse-log <file>" >&2
@@ -65,37 +115,12 @@ if [ "${1:-}" = "--parse-log" ]; then
     exit "$rc"
 fi
 if [ $# -ne 0 ]; then
-    echo "Usage: $0 [--parse-log <file>]" >&2
+    echo "Usage: $0 [--parse-log <file> | --check-branch-only]" >&2
     exit 2
 fi
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-
-# Step 1: branch, remote, up to date --------------------------------------------------------------------------------
-
-check_branch() {
-    local branch upstream url local_rev remote_rev
-    branch="$(git rev-parse --abbrev-ref HEAD)"
-    [ "$branch" = "$EPIC_BRANCH" ] \
-        || die "step 1: on branch '$branch', expected '$EPIC_BRANCH' (git checkout $EPIC_BRANCH)"
-    upstream="$(git rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null || true)"
-    [ "$upstream" = "origin/$EPIC_BRANCH" ] \
-        || die "step 1: $EPIC_BRANCH tracks '${upstream:-nothing}', expected origin/$EPIC_BRANCH"
-    url="$(git remote get-url origin)"
-    case "$url" in
-        *github.com*) die "step 1: origin is the github.com mirror ($url); use the Forgejo clone" ;;
-    esac
-    if [ -n "${HITL_FORGEJO_HOST:-}" ] && [[ "$url" != *"$HITL_FORGEJO_HOST"* ]]; then
-        die "step 1: origin ($url) is not on the Forgejo host $HITL_FORGEJO_HOST"
-    fi
-    git fetch origin || die "step 1: git fetch origin failed"
-    local_rev="$(git rev-parse HEAD)"
-    remote_rev="$(git rev-parse "origin/$EPIC_BRANCH")"
-    [ "$local_rev" = "$remote_rev" ] \
-        || die "step 1: $EPIC_BRANCH is not up to date with origin/$EPIC_BRANCH (git pull / push first)"
-    echo "OK: step 1: $EPIC_BRANCH from $url, up to date"
-}
 
 # Step 2: lint and offline tests ------------------------------------------------------------------------------------
 
