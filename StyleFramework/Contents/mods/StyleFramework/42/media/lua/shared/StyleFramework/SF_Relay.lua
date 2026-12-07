@@ -5,7 +5,8 @@
 --   a client joining sends "hello", and the server answers with every state it holds.
 --
 -- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy), guard (SFGuard),
--- guardPose (SFGuardPose), guardWalking (SFWalking), restPose (SFRestPose), sneakPose (SFSneakPose), guardAbility (the block ability the
+-- guardPose (SFGuardPose), guardWalking (SFWalking), restPose (SFRestPose), sneakPose (SFSneakPose), guardAbility
+-- (the block ability the
 -- guard uses, SF_Block.lua: not a variable, kept for the hits judged on that player), primaryLayer,
 -- secondaryLayer, bothLayer (layer ids, "" for none) }; the server adds the sender's online id. Untested in real
 -- multiplayer so far.
@@ -14,8 +15,8 @@ local SF = require "StyleFramework/SF_API"
 local Relay = {}
 Relay.MODULE = "StyleFramework"
 
-local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "sneakPose", "aimPose", "primaryLayer", "secondaryLayer",
-    "bothLayer", "guardAbility" }
+local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "sneakPose", "aimPose",
+    "primaryLayer", "secondaryLayer", "bothLayer", "guardAbility" }
 local MAX_LENGTH = 64
 local ID_PATTERN = "^[%w_%.%-]*$"
 
