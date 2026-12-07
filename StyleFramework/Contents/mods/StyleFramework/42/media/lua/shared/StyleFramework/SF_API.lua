@@ -108,6 +108,7 @@
 -- Styles page no longer offers them: the chain is the player's.)
 local Loadout = require "StyleFramework/SF_Loadout"
 local Match = require "StyleFramework/SF_Match"
+local Validate = require "StyleFramework/SF_StyleValidate"
 
 local SF = StyleFramework or {}
 StyleFramework = SF
@@ -122,7 +123,7 @@ SF.VARIABLES = {
     primaryLayer = "SFPrimaryLayer", secondaryLayer = "SFSecondaryLayer", bothLayer = "SFBothLayer",
 }
 
-local SLOT_SET = { primary = true, secondary = true, both = true }
+local SLOT_SET = Validate.SLOT_SET
 local styles = {}       -- id -> style
 local order = {}        -- ids, in registration order
 local listeners = {}    -- onStyleChanged functions
@@ -161,98 +162,8 @@ end
 
 local pending = {}  -- style id -> item keys accepted before the style registered
 
--- Validation of an acceptance list: nil, or a message naming what's wrong.
-local function checkItems(items)
-    if type(items) ~= "table" or #items == 0 then
-        return "items must be a non-empty list of full types (\"Base.Katana\") or \"empty\""
-    end
-    for i, key in ipairs(items) do
-        if type(key) ~= "string" or (key ~= "empty" and not key:find("^[^%.%s]+%.[^%.%s]+$")) then
-            return "items[" .. i .. "] must be a full type (\"Module.Type\") or \"empty\", not " .. tostring(key)
-        end
-    end
-    return nil
-end
-
--- Validation of a style's attacks: nil, or a message naming what's wrong.
-local MOVE_PATTERN = "^[%w_]+$"
-local function checkAttacks(attacks, slot)
-    if attacks == nil then
-        return nil
-    end
-    if type(attacks) ~= "table" then
-        return "attacks must be a table"
-    end
-    if slot == "secondary" then
-        return "attacks are for the attacking hand: slot \"primary\" or \"both\""
-    end
-    for field in pairs(attacks) do
-        if field ~= "combo" and field ~= "window" and field ~= "heavy" and field ~= "onSwing"
-                and field ~= "customChain" and field ~= "clips" then
-            return "attacks has an unknown field '" .. tostring(field) .. "'"
-        end
-    end
-    if attacks.customChain ~= nil and type(attacks.customChain) ~= "boolean" then
-        return "attacks.customChain must be true or false"
-    end
-    if attacks.clips ~= nil then
-        if type(attacks.clips) ~= "table" then
-            return "attacks.clips must be a table of move name = clip name"
-        end
-        for move, clip in pairs(attacks.clips) do
-            if type(move) ~= "string" or type(clip) ~= "string" or clip == "" then
-                return "attacks.clips must be a table of move name = clip name"
-            end
-        end
-    end
-    if type(attacks.combo) ~= "table" or #attacks.combo == 0 then
-        return "attacks.combo must be a non-empty list of move names"
-    end
-    for i, move in ipairs(attacks.combo) do
-        if type(move) ~= "string" or not move:find(MOVE_PATTERN) then
-            return "attacks.combo[" .. i .. "] must be a move name (letters, digits, _)"
-        end
-    end
-    if attacks.window ~= nil and (type(attacks.window) ~= "number" or attacks.window < 0) then
-        return "attacks.window must be a number of seconds"
-    end
-    if attacks.onSwing ~= nil and type(attacks.onSwing) ~= "function" then
-        return "attacks.onSwing must be a function"
-    end
-    local heavy = attacks.heavy
-    if heavy ~= nil then
-        if type(heavy) ~= "table" then
-            return "attacks.heavy must be { move = name } or { combo = { names } }, with endurance and fatigue"
-        end
-        local hasMove, hasCombo = heavy.move ~= nil, heavy.combo ~= nil
-        if hasMove == hasCombo then
-            return "attacks.heavy needs exactly one of move (a name) or combo (a list of names)"
-        end
-        if hasMove and (type(heavy.move) ~= "string" or not heavy.move:find(MOVE_PATTERN)) then
-            return "attacks.heavy.move must be a move name (letters, digits, _)"
-        end
-        if hasCombo then
-            if type(heavy.combo) ~= "table" or #heavy.combo == 0 then
-                return "attacks.heavy.combo must be a non-empty list of move names"
-            end
-            for i, move in ipairs(heavy.combo) do
-                if type(move) ~= "string" or not move:find(MOVE_PATTERN) then
-                    return "attacks.heavy.combo[" .. i .. "] must be a move name (letters, digits, _)"
-                end
-            end
-        end
-        for field, value in pairs(heavy) do
-            if field ~= "move" and field ~= "combo" and field ~= "endurance" and field ~= "fatigue" then
-                return "attacks.heavy has an unknown field '" .. tostring(field) .. "'"
-            end
-            if (field == "endurance" or field == "fatigue") and
-                (type(value) ~= "number" or value < 0 or value > 1) then
-                return "attacks.heavy." .. field .. " must be a number from 0 to 1"
-            end
-        end
-    end
-    return nil
-end
+-- Validation of acceptance lists and style definitions lives in SF_StyleValidate.lua.
+local checkItems = Validate.checkItems
 
 -- A type no item script has is warned about once (a typo, or a mod that isn't loaded); it's kept, and matches
 -- nothing until the item exists. Styles register while Lua loads, maybe before the item scripts, so the check
@@ -305,39 +216,11 @@ local function markAllDirty()
 end
 
 function SF.registerStyle(definition)
-    if type(definition) ~= "table" then
-        error("StyleFramework.registerStyle: expected a table", 2)
+    local problem = Validate.checkDefinition(definition, styles)
+    if problem then
+        error(problem, 2)
     end
     local id = definition.id
-    if type(id) ~= "string" or id == "" then
-        error("StyleFramework.registerStyle: id must be a non-empty string", 2)
-    end
-    if styles[id] then
-        error("StyleFramework.registerStyle: a style '" .. id .. "' is already registered", 2)
-    end
-    if not SLOT_SET[definition.slot] then
-        error("StyleFramework.registerStyle(" .. id .. "): slot must be \"primary\", \"secondary\" or \"both\"", 2)
-    end
-    for _, field in ipairs({ "matches", "known", "onActivate", "onDeactivate" }) do
-        if definition[field] ~= nil and type(definition[field]) ~= "function" then
-            error("StyleFramework.registerStyle(" .. id .. "): " .. field .. " must be a function", 2)
-        end
-    end
-    if definition.priority ~= nil and type(definition.priority) ~= "number" then
-        error("StyleFramework.registerStyle(" .. id .. "): priority must be a number", 2)
-    end
-    if definition.item ~= nil then
-        error("StyleFramework.registerStyle(" .. id .. "): `item` is replaced by `items`, a list of full types " ..
-            "(or \"empty\")", 2)
-    end
-    local problem = checkItems(definition.items)
-    if problem then
-        error("StyleFramework.registerStyle(" .. id .. "): " .. problem, 2)
-    end
-    problem = checkAttacks(definition.attacks, definition.slot)
-    if problem then
-        error("StyleFramework.registerStyle(" .. id .. "): " .. problem, 2)
-    end
     local compiled
     if definition.match ~= nil then
         compiled, problem = Match.compile(definition.match)
