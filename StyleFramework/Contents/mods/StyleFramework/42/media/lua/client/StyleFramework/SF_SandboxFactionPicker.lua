@@ -104,7 +104,9 @@ function SF_SelectedFactionsList:doDrawItem(y, item, alt)
 end
 
 function SF_SelectedFactionsList:onMouseDown(x, y)
-    if not self.items or #self.items == 0 then return end
+    if not self.items or #self.items == 0 then
+        return
+    end
     local row = self:rowAt(x, y)
     if row and row >= 1 and row <= #self.items then
         local item = self.items[row]
@@ -349,103 +351,135 @@ end
 local Picker = {}
 Picker.DEFAULT_HEIGHT = DEFAULT_HEIGHT
 
-function Picker.install()
-    local hooked = false
-
-    -- 1) New-game SandboxOptionsScreen
-    local screen = rawget(_G, "SandboxOptionsScreen")
-    if type(screen) == "table" and type(screen.createControlForSetting) == "function"
-        and not screen.sfFactionPickerHooked then
-        screen.sfFactionPickerHooked = true
-        local origCreate = screen.createControlForSetting
-        screen.createControlForSetting = function(self, setting, tooltip)
-            if type(setting) == "table" and SF.isSandboxFactionOption(setting.name) then
-                local ctrl = SF_SandboxFactionPicker:new(0, 0, 280, DEFAULT_HEIGHT, setting, tooltip)
-                ctrl:initialise()
-                ctrl:instantiate()
-                return ctrl
-            end
-            return origCreate(self, setting, tooltip)
+-- 1) New-game SandboxOptionsScreen: registered options get a picker instead of the original control.
+local function createControlHook(origCreate)
+    return function(self, setting, tooltip)
+        if type(setting) == "table" and SF.isSandboxFactionOption(setting.name) then
+            local ctrl = SF_SandboxFactionPicker:new(0, 0, 280, DEFAULT_HEIGHT, setting, tooltip)
+            ctrl:initialise()
+            ctrl:instantiate()
+            return ctrl
         end
-
-        if type(screen.onPanelChange) == "function" then
-            local origPanelChange = screen.onPanelChange
-            screen.onPanelChange = function(self)
-                origPanelChange(self)
-                local panel = self.currentPanel
-                if not panel or not panel.settingNames then return end
-                local panelWidth = panel.width or 600
-                for _, name in ipairs(panel.settingNames) do
-                    local control = panel.controls and panel.controls[name]
-                    local label = panel.labels and panel.labels[name]
-                    if control and control.sfFactionPicker and label then
-                        local minX = label:getX() + label:getWidth() + 12
-                        local rightEdge = math.min(panelWidth - 20, control:getX() + control:getWidth())
-                        local targetW = math.max(220, math.min(340, rightEdge - minX))
-                        local targetX = math.max(minX, rightEdge - targetW)
-                        if targetX + targetW > panelWidth - 16 then
-                            targetW = math.max(180, panelWidth - 16 - targetX)
-                        end
-                        control:setWidth(targetW)
-                        control:setX(targetX)
-                    end
-                end
-            end
-        end
-        hooked = true
+        return origCreate(self, setting, tooltip)
     end
+end
 
-    -- 2) In-game Admin Sandbox Options (ISServerSandboxOptionsUI)
-    local adminUI = rawget(_G, "ISServerSandboxOptionsUI")
-    if type(adminUI) == "table" and type(adminUI.createPanel) == "function" and not adminUI.sfFactionPickerHooked then
-        adminUI.sfFactionPickerHooked = true
-        local origAdminPanel = adminUI.createPanel
-        adminUI.createPanel = function(self, page)
-            local panel = origAdminPanel(self, page)
-            if not panel or type(panel.settingNames) ~= "table" or type(panel.controls) ~= "table" then
-                return panel
-            end
-            local totalShift = 0
-            for _, settingName in ipairs(panel.settingNames) do
-                local oldControl = panel.controls[settingName]
-                local label = panel.labels and panel.labels[settingName]
-                if totalShift ~= 0 then
-                    if label and label.setY then label:setY(label:getY() + totalShift) end
-                    if oldControl and oldControl.setY then oldControl:setY(oldControl:getY() + totalShift) end
-                end
-                if oldControl and not oldControl.sfFactionPicker and SF.isSandboxFactionOption(settingName) then
-                    local host = oldControl.parent or panel
-                    local ox, oy = oldControl:getX(), oldControl:getY()
-                    local oldH = oldControl:getHeight()
-                    local initText = oldControl.getText and oldControl:getText() or ""
-                    local picker = SF_SandboxFactionPicker:new(
-                        ox, oy, math.max(oldControl:getWidth(), 280), DEFAULT_HEIGHT,
-                        { name = settingName, text = initText }, oldControl.tooltip
-                    )
-                    picker:initialise()
-                    picker:instantiate()
-                    picker:setText(initText)
-                    if host.removeChild then host:removeChild(oldControl) end
-                    host:addChild(picker)
-                    self.controls[settingName] = picker
-                    panel.controls[settingName] = picker
-                    local delta = picker:getHeight() - oldH
-                    totalShift = totalShift + delta
-                    panel.MAX_WIDTH = math.max(panel.MAX_WIDTH or 0, picker:getRight() + 10)
-                end
-            end
-            if totalShift ~= 0 then
-                local host = (page and page.groupBox and panel.contents) or panel
-                if host.getScrollHeight and host.setScrollHeight then
-                    host:setScrollHeight(host:getScrollHeight() + totalShift)
-                end
-            end
+-- Right-aligns one picker control next to its label within the panel width.
+local function layoutPickerControl(panel, name, panelWidth)
+    local control = panel.controls and panel.controls[name]
+    local label = panel.labels and panel.labels[name]
+    if not (control and control.sfFactionPicker and label) then
+        return
+    end
+    local minX = label:getX() + label:getWidth() + 12
+    local rightEdge = math.min(panelWidth - 20, control:getX() + control:getWidth())
+    local targetW = math.max(220, math.min(340, rightEdge - minX))
+    local targetX = math.max(minX, rightEdge - targetW)
+    if targetX + targetW > panelWidth - 16 then
+        targetW = math.max(180, panelWidth - 16 - targetX)
+    end
+    control:setWidth(targetW)
+    control:setX(targetX)
+end
+
+local function panelChangeHook(origPanelChange)
+    return function(self)
+        origPanelChange(self)
+        local panel = self.currentPanel
+        if not panel or not panel.settingNames then return end
+        local panelWidth = panel.width or 600
+        for _, name in ipairs(panel.settingNames) do
+            layoutPickerControl(panel, name, panelWidth)
+        end
+    end
+end
+
+local function hookSandboxScreen()
+    local screen = rawget(_G, "SandboxOptionsScreen")
+    if type(screen) ~= "table" or type(screen.createControlForSetting) ~= "function"
+        or screen.sfFactionPickerHooked then
+        return false
+    end
+    screen.sfFactionPickerHooked = true
+    screen.createControlForSetting = createControlHook(screen.createControlForSetting)
+    if type(screen.onPanelChange) == "function" then
+        screen.onPanelChange = panelChangeHook(screen.onPanelChange)
+    end
+    return true
+end
+
+-- 2) In-game Admin Sandbox Options (ISServerSandboxOptionsUI): text boxes are swapped for pickers after build.
+local function shiftAdminRow(panel, settingName, shift)
+    if shift == 0 then return end
+    local control = panel.controls[settingName]
+    local label = panel.labels and panel.labels[settingName]
+    if label and label.setY then label:setY(label:getY() + shift) end
+    if control and control.setY then control:setY(control:getY() + shift) end
+end
+
+-- Replaces oldControl by a picker in its host; returns the extra height the picker takes.
+local function replaceAdminControl(ui, panel, settingName, oldControl)
+    local host = oldControl.parent or panel
+    local ox, oy = oldControl:getX(), oldControl:getY()
+    local oldH = oldControl:getHeight()
+    local initText = oldControl.getText and oldControl:getText() or ""
+    local picker = SF_SandboxFactionPicker:new(
+        ox, oy, math.max(oldControl:getWidth(), 280), DEFAULT_HEIGHT,
+        { name = settingName, text = initText }, oldControl.tooltip
+    )
+    picker:initialise()
+    picker:instantiate()
+    picker:setText(initText)
+    if host.removeChild then host:removeChild(oldControl) end
+    host:addChild(picker)
+    ui.controls[settingName] = picker
+    panel.controls[settingName] = picker
+    local delta = picker:getHeight() - oldH
+    panel.MAX_WIDTH = math.max(panel.MAX_WIDTH or 0, picker:getRight() + 10)
+    return delta
+end
+
+local function growAdminScroll(panel, page, totalShift)
+    if totalShift == 0 then return end
+    local host = (page and page.groupBox and panel.contents) or panel
+    if host.getScrollHeight and host.setScrollHeight then
+        host:setScrollHeight(host:getScrollHeight() + totalShift)
+    end
+end
+
+local function adminCreatePanelHook(origAdminPanel)
+    return function(self, page)
+        local panel = origAdminPanel(self, page)
+        if not panel or type(panel.settingNames) ~= "table" or type(panel.controls) ~= "table" then
             return panel
         end
-        hooked = true
+        local totalShift = 0
+        for _, settingName in ipairs(panel.settingNames) do
+            shiftAdminRow(panel, settingName, totalShift)
+            local oldControl = panel.controls[settingName]
+            if oldControl and not oldControl.sfFactionPicker and SF.isSandboxFactionOption(settingName) then
+                totalShift = totalShift + replaceAdminControl(self, panel, settingName, oldControl)
+            end
+        end
+        growAdminScroll(panel, page, totalShift)
+        return panel
     end
+end
 
-    return hooked
+local function hookAdminUI()
+    local adminUI = rawget(_G, "ISServerSandboxOptionsUI")
+    if type(adminUI) ~= "table" or type(adminUI.createPanel) ~= "function" or adminUI.sfFactionPickerHooked then
+        return false
+    end
+    adminUI.sfFactionPickerHooked = true
+    adminUI.createPanel = adminCreatePanelHook(adminUI.createPanel)
+    return true
+end
+
+function Picker.install()
+    local screenHooked = hookSandboxScreen()
+    local adminHooked = hookAdminUI()
+    return screenHooked or adminHooked
 end
 
 Picker.install()
