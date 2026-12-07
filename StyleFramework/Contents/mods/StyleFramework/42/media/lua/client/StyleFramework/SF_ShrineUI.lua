@@ -120,7 +120,8 @@ function SFShrineWindow:createChildren()
     self:addChild(self.execBtn)
 
     -- Refresh button (for item / target lists)
-    self.refreshBtn = ISButton:new(rightX + 180, self.height - 36, 90, 26, "Refresh", self, SFShrineWindow.refreshPicker)
+    self.refreshBtn = ISButton:new(rightX + 180, self.height - 36, 90, 26, "Refresh", self,
+        SFShrineWindow.refreshPicker)
     self.refreshBtn:initialise()
     self.refreshBtn:instantiate()
     self:addChild(self.refreshBtn)
@@ -240,7 +241,8 @@ function SFShrineWindow:onExecute()
             self.player, self.shrineDef.id, act.id, self.shrineObj, act, self.selectedPayload, onDone
         ))
     else
-        local ok, msg = SF.executeShrineAction(self.player, self.shrineDef.id, act.id, self.shrineObj, self.selectedPayload)
+        local ok, msg = SF.executeShrineAction(self.player, self.shrineDef.id, act.id, self.shrineObj,
+            self.selectedPayload)
         onDone(ok, msg)
     end
 end
@@ -267,7 +269,10 @@ function SFShrineWindow:prerender()
             self:drawText(line2, rightX, top + 40, 0.85, 0.85, 0.88, 1, FONT_SMALL)
         end
         if act.kind == "item" then
-            local selName = self.selectedPayload and ((self.selectedPayload.getDisplayName and self.selectedPayload:getDisplayName()) or self.selectedPayload:getFullType()) or "(drag item here or pick below)"
+            local selName = self.selectedPayload
+                and ((self.selectedPayload.getDisplayName and self.selectedPayload:getDisplayName())
+                    or self.selectedPayload:getFullType())
+                or "(drag item here or pick below)"
             self:drawText("Item: " .. selName, rightX, top + 64, 0.95, 0.9, 0.65, 1, FONT_SMALL)
         elseif act.kind == "character" then
             self:drawText("Select survivor to summon:", rightX, top + 64, 0.9, 0.9, 0.95, 1, FONT_SMALL)
@@ -382,7 +387,8 @@ end
 if Events and Events.OnServerCommand then
     Events.OnServerCommand.Add(function(module, command, args)
         if module == "StyleFramework" and command == "shrineSummonOffer" and type(args) == "table" then
-            UI.promptSummon(args.from, getSpecificPlayer and getSpecificPlayer(0), args.x, args.y, args.z, args.allowDecline)
+            UI.promptSummon(args.from, getSpecificPlayer and getSpecificPlayer(0), args.x, args.y, args.z,
+                args.allowDecline)
         end
     end)
 end

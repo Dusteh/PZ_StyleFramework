@@ -97,7 +97,8 @@ function SF_SelectedFactionsList:doDrawItem(y, item, alt)
         self:drawRectBorder(btnX, btnY, btnW, btnH, 0.75, 0.75, 0.35, 0.35)
     end
     local lw = measureX(UIFont.Small, btnLabel)
-    self:drawText(btnLabel, btnX + math.floor((btnW - lw) / 2), btnY + math.floor((btnH - fh) / 2), 1, 1, 1, 1, UIFont.Small)
+    self:drawText(btnLabel, btnX + math.floor((btnW - lw) / 2), btnY + math.floor((btnH - fh) / 2),
+        1, 1, 1, 1, UIFont.Small)
 
     return y + h
 end
@@ -178,8 +179,10 @@ function SF_SandboxFactionPicker:createChildren()
     self.combo:initialise()
     self:addChild(self.combo)
 
-    self.customBtn = ISButton:new(comboW + GAP, 0, CUSTOM_BTN_W, TOP_H, "+", self, SF_SandboxFactionPicker.onAddCustomClick)
-    self.customBtn.tooltip = tr("UI_SF_NF_AddCustomTooltip", "Add a custom faction ID (e.g. echoes:[KS] or alife:alife_kettle)")
+    self.customBtn = ISButton:new(comboW + GAP, 0, CUSTOM_BTN_W, TOP_H, "+", self,
+        SF_SandboxFactionPicker.onAddCustomClick)
+    self.customBtn.tooltip = tr("UI_SF_NF_AddCustomTooltip",
+        "Add a custom faction ID (e.g. echoes:[KS] or alife:alife_kettle)")
     self.customBtn:initialise()
     self:addChild(self.customBtn)
 
@@ -351,7 +354,8 @@ function Picker.install()
 
     -- 1) New-game SandboxOptionsScreen
     local screen = rawget(_G, "SandboxOptionsScreen")
-    if type(screen) == "table" and type(screen.createControlForSetting) == "function" and not screen.sfFactionPickerHooked then
+    if type(screen) == "table" and type(screen.createControlForSetting) == "function"
+        and not screen.sfFactionPickerHooked then
         screen.sfFactionPickerHooked = true
         local origCreate = screen.createControlForSetting
         screen.createControlForSetting = function(self, setting, tooltip)
