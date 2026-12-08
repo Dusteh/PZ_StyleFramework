@@ -5,9 +5,8 @@ root="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1091
 source "$root/tools/common/lib.sh" "$@"
 
-# The preview companion's ZombieBuddy-style Java (StyleFrameworkPreview/java), built first, against Faded Java
-# Loader's ZombieBuddy API (tools/build_java_fjl.sh): no ZombieBuddy jar is needed to build.
-"$root/tools/build_java_fjl.sh" >/dev/null || { echo "Not deployed: the Java build failed (see above)." >&2; exit 1; }
+# The preview companion's ZombieBuddy Java (StyleFrameworkPreview/java), built first against ZombieBuddy.jar.
+"$root/tools/common/build_java.sh" >/dev/null || { echo "Not deployed: the Java build failed (see above)." >&2; exit 1; }
 for mod in "${MODS[@]}"; do
     clear_copies "$mod"
 done
