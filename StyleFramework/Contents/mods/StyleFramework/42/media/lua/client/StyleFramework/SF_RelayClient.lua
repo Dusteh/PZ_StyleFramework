@@ -117,7 +117,7 @@ local function onServerCommand(module, command, args)
 end
 
 function RelayClient.sendEnhancementChange(character, trackId, slotIndex, enhId)
-    sendClientCommand(character, Relay.MODULE, "relayEnhancement", {
+    sendClientCommand(character, Relay.MODULE, "equipEnhancement", {
         trackId = trackId,
         slotIndex = slotIndex,
         enhId = enhId,
@@ -126,7 +126,7 @@ function RelayClient.sendEnhancementChange(character, trackId, slotIndex, enhId)
 end
 
 function RelayClient.sendUnequipEnhancement(character, trackId, slotIndex)
-    sendClientCommand(character, Relay.MODULE, "relayUnequipEnhancement", {
+    sendClientCommand(character, Relay.MODULE, "unequipEnhancement", {
         trackId = trackId,
         slotIndex = slotIndex,
         player = character:getOnlineID()
@@ -149,4 +149,6 @@ Events.OnCreatePlayer.Add(onCreatePlayer)
 Events.OnServerCommand.Add(onServerCommand)
 Events.OnTick.Add(onTick)
 
+-- SF_Enhancements.lua sends equips/unequips through SF.RelayClient on a multiplayer client.
+SF.RelayClient = RelayClient
 return RelayClient

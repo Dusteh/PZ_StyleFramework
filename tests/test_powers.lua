@@ -1,0 +1,441 @@
+-- Characterization tests of SF_Powers.lua's SF.charactersInArea (radius, ordering, except/cone/sight/mindful/
+-- players/wants/max), SF.reachPoint (stopping short of walls, holes, busy squares and edges; hops) and the timed
+-- statuses (SF.applyStatus/hasStatus/clearStatus/forgetCharacter, Powers.statusTick/pacified/pacifiedGuard, now in
+-- SF_Statuses.lua): every return's values and arity, and what is logged. Loaded by tests/offline.lua (T: check).
+-- Stubs instanceof, getCell, getTimestampMs, isClient and isServer; all put back at the end (also on error).
+
+local check, SF, P
+
+local function pack(...)
+    return { n = select("#", ...), ... }
+end
+
+local function listOf(items)
+    return { size = function() return #items end, get = function(_, i) return items[i + 1] end }
+end
+
+-- A stub world: squares only on floor 0 (w.holes: none there), walls (not free, blocked to), busy squares (not
+-- free), hops, and extra moving objects per square.
+local function Square(w, x, y)
+    local key = x .. "," .. y
+    local s = { x = x, y = y }
+    function s:getX() return self.x end
+    function s:getY() return self.y end
+    function s:getZ() return 0 end
+    function s:isBlockedTo(o)
+        return w.walls[o.x .. "," .. o.y] == true or w.walls[key] == true
+    end
+    function s:isFree(countChars)
+        if w.walls[key] == true then return false end
+        if countChars then return w.busy[key] ~= true end
+        return true
+    end
+    function s:isHoppableTo(o) w.hopAsked = w.hopAsked + 1 return w.hops[o.x .. "," .. o.y] == true end
+    function s:getDoorOrWindow() return nil end
+    function s:getGarageDoor() return nil end
+    function s:getThumpableWall() return nil end
+    function s:getWall() return nil end
+    function s:getHoppable() return nil end
+    function s:getMovingObjects()
+        local here = {}
+        for _, b in ipairs(w.bodies) do
+            if math.floor(b.x) == x and math.floor(b.y) == y then here[#here + 1] = b end
+        end
+        for _, o in ipairs(w.extra[key] or {}) do here[#here + 1] = o end
+        return listOf(here)
+    end
+    return s
+end
+
+local function World()
+    local w = { walls = {}, busy = {}, holes = {}, hops = {}, extra = {}, squares = {}, bodies = {}, hopAsked = 0 }
+    function w.sq(x, y, z)
+        local key = x .. "," .. y
+        if z ~= 0 or w.holes[key] then return nil end
+        w.squares[key] = w.squares[key] or Square(w, x, y)
+        return w.squares[key]
+    end
+    return w
+end
+
+local function Char(w, name, kind, x, y, fields)
+    local c = { ["class"] = kind, name = name, x = x, y = y, vars = {}, useless = false, md = {} }
+    for k, v in pairs(fields or {}) do c[k] = v end
+    function c:getX() return self.x end
+    function c:getY() return self.y end
+    function c:getZ() return 0 end
+    function c:setX(v) self.x = v end
+    function c:setY(v) self.y = v end
+    function c:isDead() return self.dead == true end
+    function c:getModData() return self.md end
+    function c:isExistInTheWorld() return self.removed ~= true end
+    function c:isUseless() return self.useless end
+    function c:setUseless(v) self.useless = v end
+    function c:setTarget(v) self.target, self.targetSets = v, (self.targetSets or 0) + 1 end
+    function c:pathToLocationF(px, py) self.pathTo, self.paths = { px, py }, (self.paths or 0) + 1 end
+    if not c.noBan then
+        function c:isBannedAttacking() return self.banned == true end
+        function c:setBannedAttacking(v) self.banned = v end
+    end
+    if not c.ghost then w.bodies[#w.bodies + 1] = c end
+    return c
+end
+
+local function names(list)
+    local out = {}
+    for i, c in ipairs(list) do out[i] = c.name end
+    return table.concat(out, ",")
+end
+
+-- charactersInArea --------------------------------------------------------------------------------------------
+
+local function areaCast(w)
+    local c = { w = w }
+    c.me = Char(w, "me", "IsoPlayer", 10.5, 10.5, { isPlayer = true })
+    c.a = Char(w, "a", "IsoZombie", 12.5, 10.5)                    -- d 2, east, mindless
+    c.b = Char(w, "b", "IsoZombie", 10.5, 11.5, { piNpc = true })  -- d 1, south, an NPC
+    c.p = Char(w, "p", "IsoPlayer", 7.6, 10.5, { isPlayer = true }) -- d 2.9, west, a real player
+    c.s = Char(w, "s", "IsoPlayer", 10.5, 8.0, { piNpc = true })   -- d 2.5, north, an NPC player body
+    c.e = Char(w, "e", "IsoZombie", 10.5, 13.5)                    -- d 3, on the edge
+    Char(w, "far", "IsoZombie", 14.5, 10.5)
+    Char(w, "dead", "IsoZombie", 11.5, 10.5, { dead = true })
+    w.extra["10,11"] = { c.a, { name = "thing" } } -- a seen twice; not a character
+    return c
+end
+
+local function area(...)
+    local r = pack(SF.charactersInArea(...))
+    check(r.n == 1 and type(r[1]) == "table", "powers area: one value, a list")
+    return names(r[1])
+end
+
+local function areaBasics(c)
+    check(area(10.5, 10.5, 0, 3) == "me,b,a,s,p,e", "powers area: nearest first, edge kept, dead/far not, once each")
+    check(area(10.5, 10.5, 0.7, 3, {}) == "me,b,a,s,p,e", "powers area: z floored (" .. area(10.5, 10.5, 0.7, 3) .. ")")
+    check(area(10.5, 10.5, 0, 3, { except = c.me }) == "b,a,s,p,e", "powers area: except")
+    check(area(10.5, 10.5, 0, 2.99, { except = c.me }) == "b,a,s,p", "powers area: radius")
+    check(area(10.5, 10.5, 1, 3) == "", "powers area: no squares on that floor")
+    check(area(10.5, 10.5, 0, 3, { max = 2 }) == "me,b", "powers area: max")
+    check(area(10.5, 10.5, 0, 3, { max = 0 }) == "", "powers area: max 0")
+    check(area(10.5, 10.5, 0, 3, { max = 99 }) == "me,b,a,s,p,e", "powers area: max over")
+end
+
+local function areaCones(c)
+    check(area(10.5, 10.5, 0, 3, { cone = { 0, 1, 60 } }) == "me,b,e", "powers area: cone south (caster at 0)")
+    check(area(10.5, 10.5, 0, 3, { except = c.me, cone = { 1, 0 } }) == "a", "powers area: cone east, 90 default")
+    check(area(10.5, 10.5, 0, 3, { except = c.me, cone = { 1, 0, 180 } }) == "a",
+        "powers area: cone 180 drops the exact sides")
+    check(area(10.5, 10.5, 0, 3, { except = c.me, cone = { 1, 0, 181 } }) == "b,a,s,e",
+        "powers area: cone 181 keeps the sides")
+    check(area(10.5, 10.5, 0, 3, { except = c.me, cone = { 0, 0, 10 } }) == "b,a,s,p,e",
+        "powers area: a cone with no way is everything")
+    check(area(10.5, 10.5, 0, 3, { except = c.me, cone = { -1, 0, 10 } }) == "p", "powers area: cone west")
+end
+
+local function areaFilters(c)
+    check(area(10.5, 10.5, 0, 3, { mindful = true }) == "me,b,s,p", "powers area: mindful skips the mindless")
+    check(area(10.5, 10.5, 0, 3, { players = false }) == "b,a,s,e", "powers area: players = false")
+    check(area(10.5, 10.5, 0, 3, { players = true }) == "me,b,a,s,p,e", "powers area: players = true")
+    local asked = {}
+    local got = area(10.5, 10.5, 0, 3, { except = c.me, cone = { 0, 1, 60 },
+        wants = function(o) asked[#asked + 1] = o.name return o ~= c.e end })
+    table.sort(asked)
+    check(got == "b" and table.concat(asked, ",") == "b,e", "powers area: wants, after the cone (" .. got .. ")")
+    c.w.walls["12,10"] = true
+    check(area(10.5, 10.5, 0, 3, { except = c.me }) == "b,s,p,e", "powers area: walls hide (sight)")
+    check(area(10.5, 10.5, 0, 3, { except = c.me, sight = false }) == "b,a,s,p,e", "powers area: sight = false")
+    c.w.walls["12,10"] = nil
+    c.w.holes["7,10"] = true
+    check(area(10.5, 10.5, 0, 3, { except = c.me, sight = false }) == "b,a,s,e", "powers area: no square, no one")
+    c.w.holes["7,10"] = nil
+end
+
+local function charactersInArea(w)
+    local c = areaCast(w)
+    areaBasics(c)
+    areaCones(c)
+    areaFilters(c)
+    w.bodies, w.extra = {}, {}
+end
+
+-- reachPoint ------------------------------------------------------------------------------------------------------
+
+local function reach(...)
+    local r = pack(SF.reachPoint(...))
+    return r.n, r[1], r[2]
+end
+
+local function near(a, b)
+    return a ~= nil and math.abs(a - b) < 1e-9
+end
+
+local function reachStraight(w)
+    local n, x, y = reach(10.5, 10.5, 12.5, 10.5, 0)
+    check(n == 2 and near(x, 12.5) and near(y, 10.5), "powers reach: all the way when clear")
+    n, x, y = reach(10.5, 10.5, 12.5, 10.5, 0, {})
+    check(n == 2 and near(x, 12.5) and near(y, 10.5), "powers reach: opts {}")
+    w.walls["15,10"] = true
+    n, x, y = reach(10.5, 10.5, 17.5, 10.5, 0)
+    check(n == 2 and near(x, 14.75) and near(y, 10.5), "powers reach: stops before a wall " .. tostring(x))
+    w.walls["15,10"] = nil
+    w.busy["12,10"] = true
+    n, x = reach(10.5, 10.5, 17.5, 10.5, 0)
+    check(n == 2 and near(x, 11.75), "powers reach: stops before someone in the way " .. tostring(x))
+    n, x, y = reach(11.9, 10.5, 17.5, 10.5, 0)
+    check(n == 2 and x == nil and y == nil, "powers reach: not even a step -> nil, nil")
+    w.busy["12,10"] = nil
+    w.busy["10,10"] = true
+    n, x, y = reach(10.5, 10.5, 12.5, 10.5, 0)
+    check(n == 2 and near(x, 12.5) and near(y, 10.5), "powers reach: ignores the caster on the starting square")
+    w.busy["10,10"] = nil
+    w.holes["13,10"] = true
+    n, x = reach(10.5, 10.5, 17.5, 10.5, 0)
+    check(n == 2 and near(x, 12.75), "powers reach: stops before a hole " .. tostring(x))
+    n, x = reach(13.5, 10.5, 17.5, 10.5, 0)
+    check(n == 1 and x == nil, "powers reach: no start square -> one nil")
+    w.holes["13,10"] = nil
+end
+
+local function reachNone()
+    local n, x = reach(10.5, 10.5, 10.505, 10.5, 0)
+    check(n == 1 and x == nil, "powers reach: no length -> one nil")
+    n, x = reach(10.5, 10.5, 12.5, 10.5, 0.5)
+    check(n == 1 and x == nil, "powers reach: z not floored -> one nil")
+    local m, nx, ny = reach(10.5, 10.5, 10.5, 8.5, 0)
+    check(m == 2 and nx == 10.5 and near(ny, 8.5), "powers reach: north")
+end
+
+local function reachEdges(w)
+    local fence = SF.edgeBlocks
+    SF.edgeBlocks = function(_, b) return b.x == 13 end
+    w.hops["13,10"] = true
+    w.hopAsked = 0
+    local n, x = reach(10.5, 10.5, 14.5, 10.5, 0)
+    check(n == 2 and near(x, 12.75) and w.hopAsked == 0, "powers reach: a fence stops a step " .. tostring(x))
+    n, x = reach(10.5, 10.5, 14.5, 10.5, 0, { hop = true })
+    check(n == 2 and near(x, 14.5) and w.hopAsked == 4, "powers reach: ... not a hop " .. w.hopAsked)
+    w.hops["13,10"] = nil
+    n, x = reach(10.5, 10.5, 14.5, 10.5, 0, { hop = true })
+    check(n == 2 and near(x, 12.75), "powers reach: no hop there, stopped")
+    SF.edgeBlocks = function(a, b, ex, ey) return ey == 1 and b.y == 11 and a.x == 11 end
+    n, x = reach(10.5, 10.5, 12.5, 12.5, 0)
+    check(n == 2 and x < 11 and x > 10.5, "powers reach: a diagonal stopped on its y edge " .. tostring(x))
+    SF.edgeBlocks = fence
+    w.holes["11,10"] = true
+    n, x = reach(10.5, 10.5, 12.5, 12.5, 0)
+    check(n == 2 and x < 11 and x > 10.5, "powers reach: a diagonal with no square beside stops")
+    w.holes["11,10"] = nil
+    n, x = reach(10.5, 10.5, 12.5, 12.5, 0)
+    check(n == 2 and near(x, 12.5), "powers reach: a clear diagonal")
+end
+
+-- Statuses ----------------------------------------------------------------------------------------------------------
+
+local function registerKind(c)
+    local calls = {}
+    c.calls = calls
+    SF.registerNpcKind("powerspin", { is = function(ch) return ch.piNpc == true end,
+        status = function(npc, name, on)
+            calls[#calls + 1] = npc.name .. ":" .. name .. ":" .. tostring(on)
+            return npc.own == true
+        end })
+end
+
+local function statusCast(c)
+    local w = c.w
+    c.zed = Char(w, "zed", "IsoZombie", 20.5, 20.5)
+    c.npc = Char(w, "npc", "IsoZombie", 22.5, 20.5, { piNpc = true })
+    c.own = Char(w, "own", "IsoZombie", 24.5, 20.5, { piNpc = true, own = true })
+    c.surv = Char(w, "surv", "IsoPlayer", 26.5, 20.5, { piNpc = true, isPlayer = true })
+    c.pl = Char(w, "pl", "IsoPlayer", 28.5, 20.5, { isPlayer = true })
+end
+
+local function same(r, n, a, b)
+    return r.n == n and r[1] == a and r[2] == b
+end
+
+local function statusRefusals(c)
+    check(same(pack(SF.applyStatus(c.zed, "bogus", 1000)), 2, false, "unknown"), "powers status: unknown")
+    check(same(pack(SF.applyStatus(nil, "bogus", 1000)), 2, false, "unknown"), "powers status: unknown first")
+    check(same(pack(SF.applyStatus(nil, "frozen", 1000)), 2, false, "dead"), "powers status: no target")
+    c.zed.dead = true
+    check(same(pack(SF.applyStatus(c.zed, "frozen", 1000)), 2, false, "dead"), "powers status: dead")
+    c.zed.dead = false
+    check(same(pack(SF.applyStatus(c.zed, "calm", 1000)), 2, false, "mindless"), "powers status: calm mindless")
+    check(same(pack(SF.applyStatus(c.zed, "fleeing", 1000)), 2, false, "mindless"), "powers status: flee mindless")
+    check(same(pack(SF.applyStatus(c.pl, "calm", 1000)), 2, false, "refused"), "powers status: not an NPC")
+    check(same(pack(SF.applyStatus(c.npc, "calm", 0)), 1, true), "powers status: calm 0 ms")
+    check(same(pack(SF.hasStatus(c.npc, "calm")), 1, true), "powers status: has")
+    check(same(pack(SF.hasStatus(nil, "calm")), 1, false), "powers status: has nil")
+    check(same(pack(SF.hasStatus(c.zed, "calm")), 1, false), "powers status: has not")
+    check(pack(P.statusTick()).n == 0 and not SF.hasStatus(c.npc, "calm"), "powers status: 0 ms ends on the tick")
+    check(pack(P.statusTick()).n == 0, "powers status: an idle tick returns nothing")
+end
+
+local function statusFreeze(c)
+    local zed = c.zed
+    zed.useless, zed.target = true, c.pl
+    local printed = c.clearPrinted()
+    check(same(pack(SF.applyStatus(zed, "frozen", 1000)), 1, true) and zed.useless and zed.target == nil,
+        "powers freeze: a zombie, useless and no target")
+    local line = printed[#printed] or ""
+    check(#printed == 1 and line:find("[StyleFramework] status_applied ", 1, true) == 1
+        and line:find(" status=frozen", 1, true) and line:find(" ms=1000", 1, true)
+        and line:find(" npc=-", 1, true) and #line == #"[StyleFramework] status_applied status=frozen ms=1000 npc=-",
+        "powers freeze: logged: " .. line)
+    check(same(pack(SF.applyStatus(zed, "frozen", 500)), 1, true) and #printed == 1, "powers freeze: again, no log")
+    zed.x, zed.target = 21.5, c.pl
+    c.now = c.now + 900
+    P.statusTick()
+    check(zed.x == 20.5 and zed.target == nil and SF.hasStatus(zed, "frozen"), "powers freeze: held, max kept")
+    check(same(pack(SF.applyStatus(zed, "frozen", 500)), 1, true), "powers freeze: extended")
+    c.now = c.now + 300
+    P.statusTick()
+    check(SF.hasStatus(zed, "frozen"), "powers freeze: ... past the first end")
+    c.now = c.now + 200
+    P.statusTick()
+    check(not SF.hasStatus(zed, "frozen") and zed.useless == true, "powers freeze: ends, put back as it was")
+    zed.useless = false
+    SF.applyStatus(zed, "frozen", 1000)
+    zed.dead = true
+    P.statusTick()
+    check(not SF.hasStatus(zed, "frozen") and zed.useless == true, "powers freeze: a dead one ends, not put back")
+    zed.dead, zed.useless = false, false
+end
+
+local function statusSurvivors(c)
+    local pl, surv, calls = c.pl, c.surv, c.calls
+    pl.banned = true
+    check(SF.applyStatus(pl, "frozen", 1000) and pl.banned == true, "powers freeze: a player body")
+    pl.x = 29.5
+    P.statusTick()
+    check(pl.x == 28.5 and pl.targetSets == nil, "powers freeze: held, its target untouched")
+    check(pack(SF.clearStatus(pl, "frozen")).n == 0 and pl.banned == true, "powers freeze: cleared, put back")
+    check(pack(SF.clearStatus(pl, "frozen")).n == 0, "powers status: clearing nothing")
+    local ghost = Char(c.w, "ghost", "IsoPlayer", 30.5, 20.5, { noBan = true, ghost = true })
+    check(SF.applyStatus(ghost, "frozen", 10) == true, "powers freeze: a body with no attack ban")
+    SF.clearStatus(ghost, "frozen")
+    check(SF.applyStatus(surv, "frozen", 1000) and surv.banned and calls[#calls] == "surv:frozen:true",
+        "powers freeze: an NPC kind asked first, the default when it declines")
+    SF.clearStatus(surv, "frozen")
+    check(surv.banned == false and calls[#calls] == "surv:frozen:true", "powers freeze: default undo, kind not asked")
+    check(SF.applyStatus(surv, "calm", 1000) and surv.targetSets == nil, "powers calm: a player-bodied NPC")
+    SF.clearStatus(surv, "calm")
+    check(SF.applyStatus(c.own, "frozen", 1000) and not c.own.useless and calls[#calls] == "own:frozen:true",
+        "powers freeze: its kind's own way")
+    SF.clearStatus(c.own, "frozen")
+    check(calls[#calls] == "own:frozen:false", "powers freeze: ... ended its kind's way")
+end
+
+local function statusMind(c)
+    local npc, pl = c.npc, c.pl
+    npc.target = pl
+    check(SF.applyStatus(npc, "calm", 1000) and npc.target == nil, "powers calm: a zombie-bodied NPC drops its target")
+    check(same(pack(P.pacified(npc)), 1, true) and same(pack(P.pacified(nil)), 1, false)
+        and same(pack(P.pacified(pl)), 1, false), "powers calm: pacified")
+    check(same(pack(P.pacifiedGuard({ attacker = npc })), 1, true), "powers calm: the guard stops its hits")
+    check(pack(P.pacifiedGuard({ attacker = pl })).n == 0 and pack(P.pacifiedGuard({})).n == 0,
+        "powers calm: ... and returns nothing otherwise")
+    check(SF.judgeHit({ attacker = npc, target = pl, source = "test" }) == true, "powers calm: the hit guard is on")
+    npc.target = pl
+    P.statusTick()
+    check(npc.target == nil, "powers calm: kept without a target")
+    SF.clearStatus(npc, "calm")
+    check(SF.applyStatus(npc, "fleeing", 5000, pl) and npc.paths == nil, "powers flee: from a source")
+    P.statusTick()
+    check(npc.paths == 1 and near(npc.pathTo[1], 22.5 - 8) and near(npc.pathTo[2], 20.5), "powers flee: walks off")
+    c.now = c.now + 999
+    P.statusTick()
+    check(npc.paths == 1, "powers flee: not again too soon")
+    c.now = c.now + 1
+    P.statusTick()
+    check(npc.paths == 2, "powers flee: again a second later")
+    SF.clearStatus(npc, "fleeing")
+    local still = Char(c.w, "still", "IsoZombie", 28.5, 20.5, { piNpc = true, ghost = true })
+    SF.applyStatus(still, "fleeing", 5000, pl)
+    SF.applyStatus(npc, "fleeing", 5000)
+    P.statusTick()
+    check(still.paths == nil and npc.paths == 2, "powers flee: nowhere to run from, no walk")
+    SF.clearStatus(still, "fleeing")
+    SF.clearStatus(npc, "fleeing")
+end
+
+local function statusBodies(c)
+    local zed = c.zed
+    SF.applyStatus(zed, "frozen", 5000)
+    zed.md = {}
+    local printed = c.clearPrinted()
+    zed.x = 23
+    check(pack(P.statusTick()).n == 0 and not SF.hasStatus(zed, "frozen") and zed.x == 23 and zed.useless,
+        "powers status: a reused body is dropped, not held or put back")
+    local line = printed[#printed] or ""
+    check(#printed == 1 and line:find("[StyleFramework] status_dropped ", 1, true) == 1
+        and line:find(" status=frozen", 1, true) and line:find(" why=body_gone", 1, true), "powers status: " .. line)
+    zed.useless, zed.x = false, 20.5
+    SF.applyStatus(zed, "frozen", 5000)
+    SF.push(zed, 19.5, 20.5, 2, 4)
+    SF.push(c.pl, 27.5, 20.5, 2, 4)
+    check(pack(SF.forgetCharacter(zed)).n == 0 and not SF.hasStatus(zed, "frozen") and not zed.useless
+        and P.pushing() == 1, "powers status: forgetCharacter, only its own pushes")
+    check(pack(SF.forgetCharacter(zed)).n == 0, "powers status: forgetting twice")
+    SF.forgetCharacter(c.pl)
+    check(P.pushing() == 0, "powers status: the other push dropped")
+end
+
+-- SF_Statuses.lua, loaded on its own, defines and registers nothing.
+local function standalone(T)
+    local path = T.shared .. "StyleFramework/SF_Statuses.lua"
+    local f = io.open(path)
+    if not f then return end
+    f:close()
+    local before = {}
+    for k in pairs(_G) do before[k] = true end
+    local ticks = #Events.OnTick.fns
+    local ok, mod = pcall(dofile, path)
+    local added = {}
+    for k in pairs(_G) do if not before[k] then added[#added + 1] = tostring(k) end end
+    check(ok and type(mod) == "table" and type(mod.setup) == "function", "powers statuses: a module with setup")
+    check(#added == 0 and #Events.OnTick.fns == ticks, "powers statuses: no globals or events on its own: "
+        .. table.concat(added, ","))
+end
+
+local function body(c)
+    SF = require "StyleFramework/SF_Powers"
+    P = SF._Powers
+    registerKind(c)
+    charactersInArea(c.w)
+    reachStraight(c.w)
+    reachNone()
+    reachEdges(c.w)
+    statusCast(c)
+    statusRefusals(c)
+    statusFreeze(c)
+    statusSurvivors(c)
+    statusMind(c)
+    statusBodies(c)
+    standalone(c.T)
+end
+
+return function(T)
+    assert(type(T) == "table" and type(T.check) == "function", "test_powers: T.check is required")
+    check = T.check
+    local was = { instanceof = instanceof, getCell = getCell, getTimestampMs = getTimestampMs, isClient = isClient,
+        isServer = isServer, print = print }
+    instanceof = function(o, kind)
+        if type(o) ~= "table" then return false end
+        if kind == "IsoGameCharacter" then return o["class"] ~= nil end
+        if kind == "IsoZombie" or kind == "IsoPlayer" then return o["class"] == kind end
+        return was.instanceof(o, kind)
+    end
+    isClient, isServer = function() return false end, function() return false end
+    local c = { T = T, now = 100000, w = World(), printed = {} }
+    c.clearPrinted = function() c.printed = {} return c.printed end
+    print = function(s) c.printed[#c.printed + 1] = tostring(s) end
+    getTimestampMs = function() return c.now end
+    getCell = function() return { getGridSquare = function(_, x, y, z) return c.w.sq(x, y, z) end } end
+    local ok, err = pcall(body, c)
+    instanceof, getCell, getTimestampMs, isClient, isServer = was.instanceof, was.getCell, was.getTimestampMs,
+        was.isClient, was.isServer
+    print = was.print
+    if not ok then error(err, 0) end
+end

@@ -66,6 +66,7 @@
 -- Prepared for multiplayer but untested.
 local SF = require "StyleFramework/SF_Npcs"
 require "StyleFramework/SF_Environment"
+local Statuses = require "StyleFramework/SF_Statuses"
 local Npcs = SF._Npcs
 
 local Powers = {}
@@ -75,10 +76,8 @@ SF.PUSH_SPEED = 6 -- tiles a second
 Powers.MAX_STEP = 0.4 -- tiles a push moves in one tick at most, so a hitch never carries a body past a wall
 Powers.LINE_STEP = 0.25
 
-local MIND = { calm = true, fleeing = true }
 Powers.FLEE_EVERY_MS = 1000
 Powers.FLEE_TILES = 8
-local KNOWN = { frozen = true, calm = true, fleeing = true }
 
 local function log(event, fields)
     local parts = { "[StyleFramework] " .. event }
@@ -139,30 +138,42 @@ local function inCone(cone, dx, dy, d)
     return cos >= math.cos(math.rad((cone[3] or 90) / 2))
 end
 
+-- Whether o, at (dx, dy) and d from the area's centre, is one the area's opts want (and in sight unless not asked).
+local function wanted(area, o, dx, dy, d)
+    local opts = area.opts
+    return d <= area.radius and inCone(opts.cone, dx, dy, d)
+        and not (opts.mindful and SF.isMindless(o))
+        and not (opts.players == false and SF.isRealPlayer(o))
+        and (not opts.wants or opts.wants(o))
+        and (opts.sight == false or SF.clearLine(area.x, area.y, o:getX(), o:getY(), area.z))
+end
+
+-- Adds the living characters on square (each once, never opts.except) that the area wants to area.found.
+local function scanSquare(area, square)
+    local opts, seen, found = area.opts, area.seen, area.found
+    local objects = square and square:getMovingObjects()
+    for i = 0, (objects and objects:size() or 0) - 1 do
+        local o = objects:get(i)
+        if o and not seen[o] and instanceof(o, "IsoGameCharacter") and o ~= opts.except and not o:isDead() then
+            seen[o] = true
+            local dx, dy = o:getX() - area.x, o:getY() - area.y
+            local d = math.sqrt(dx * dx + dy * dy)
+            if wanted(area, o, dx, dy, d) then
+                found[#found + 1] = { c = o, d = d }
+            end
+        end
+    end
+end
+
 function SF.charactersInArea(x, y, z, radius, opts)
     opts = opts or {}
-    local found, seen = {}, {}
+    local found = {}
     local cell = getCell()
     z = math.floor(z)
+    local area = { x = x, y = y, z = z, radius = radius, opts = opts, found = found, seen = {} }
     for sx = math.floor(x - radius), math.floor(x + radius) do
         for sy = math.floor(y - radius), math.floor(y + radius) do
-            local square = cell:getGridSquare(sx, sy, z)
-            local objects = square and square:getMovingObjects()
-            for i = 0, (objects and objects:size() or 0) - 1 do
-                local o = objects:get(i)
-                if o and not seen[o] and instanceof(o, "IsoGameCharacter") and o ~= opts.except and not o:isDead() then
-                    seen[o] = true
-                    local dx, dy = o:getX() - x, o:getY() - y
-                    local d = math.sqrt(dx * dx + dy * dy)
-                    if d <= radius and inCone(opts.cone, dx, dy, d)
-                            and not (opts.mindful and SF.isMindless(o))
-                            and not (opts.players == false and SF.isRealPlayer(o))
-                            and (not opts.wants or opts.wants(o))
-                            and (opts.sight == false or SF.clearLine(x, y, o:getX(), o:getY(), z)) then
-                        found[#found + 1] = { c = o, d = d }
-                    end
-                end
-            end
+            scanSquare(area, cell:getGridSquare(sx, sy, z))
         end
     end
     table.sort(found, function(a, b) return a.d < b.d end)
@@ -329,171 +340,28 @@ end
 
 -- Statuses -----------------------------------------------------------------------------------------------------------
 
-local statuses = {} -- target -> name -> { untilMs, undo }
-local statusCount = 0
+-- SF_Statuses.lua: setup defines SF.applyStatus, SF.hasStatus, SF.forgetCharacter, SF.clearStatus,
+-- Powers.statusTick, Powers.pacified and Powers.pacifiedGuard, and adds the "sf_pacified" hit guard.
+Statuses.setup(SF, { Powers = Powers, Npcs = Npcs, log = log, sameBody = sameBody, bodyData = bodyData,
+    pushes = pushes })
 
--- calm and fleeing for any NPC: its hits do nothing (the guard below), a zombie body forgets its target, and a
--- fleeing zombie body is walked away from the source.
-local function defaultMind(target, name, source)
-    if instanceof(target, "IsoZombie") then
-        target:setTarget(nil)
-    end
-    local flee = nil
-    if name == "fleeing" and source and instanceof(target, "IsoZombie") then
-        flee = { fromX = source:getX(), fromY = source:getY(), nextMs = 0 }
-    end
-    return function() end, nil, flee
+-- Places and things ---------------------------------------------------------------------------------------------------
+
+-- Whether an edge from a to b (ex, ey) stops a body: walk.opts.hop lets it over fences and low walls.
+local function edgeStops(walk, a, b, ex, ey)
+    if walk.opts.hop and a:isHoppableTo(b) then return false end
+    return SF.edgeBlocks(a, b, ex, ey)
 end
 
-local function defaultFreeze(target)
-    if instanceof(target, "IsoZombie") then
-        -- Useless only stops it choosing a target, so it also loses the one it has and is held where it stands.
-        local was = target:isUseless()
-        target:setUseless(true)
-        target:setTarget(nil)
-        return function() if not target:isDead() then target:setUseless(was) end end,
-            { x = target:getX(), y = target:getY(), zombie = true }
-    end
-    local x, y = target:getX(), target:getY()
-    local banned = target.isBannedAttacking and target:isBannedAttacking() or false
-    if target.setBannedAttacking then target:setBannedAttacking(true) end
-    return function()
-        if target.setBannedAttacking then target:setBannedAttacking(banned) end
-    end, { x = x, y = y }
-end
-
-function SF.applyStatus(target, name, ms, source)
-    if not KNOWN[name] then
-        return false, "unknown"
-    end
-    if not target or target:isDead() then
-        return false, "dead"
-    end
-    if MIND[name] and SF.isMindless(target) then
-        return false, "mindless"
-    end
-    local now = getTimestampMs()
-    local mine = statuses[target]
-    local entry = mine and mine[name]
-    if entry then
-        entry.untilMs = math.max(entry.untilMs, now + ms)
+-- Whether a body is stopped stepping from square into next (the square of (nx, ny)): the x edge, then the y edge.
+local function crossingStops(walk, square, next, nx, ny)
+    local mx, my = math.floor(nx) - square:getX(), math.floor(ny) - square:getY()
+    local stepX = mx ~= 0 and walk.cell:getGridSquare(square:getX() + mx, square:getY(), walk.z) or nil
+    if mx ~= 0 and (not stepX or edgeStops(walk, square, stepX, mx, 0)) then
         return true
     end
-    local undo, hold, flee
-    local ok, done = Npcs.callKind(target, "status", target, name, true, ms, source)
-    if ok and done then
-        undo = function() Npcs.callKind(target, "status", target, name, false, 0, source) end
-    elseif name == "frozen" then
-        undo, hold = defaultFreeze(target)
-    elseif MIND[name] and SF.isNpc(target) then
-        undo, hold, flee = defaultMind(target, name, source)
-    else
-        return false, "refused"
-    end
-    if not mine then
-        mine = {}
-        statuses[target] = mine
-    end
-    mine[name] = { untilMs = now + ms, undo = undo, hold = hold, flee = flee, md = bodyData(target) }
-    statusCount = statusCount + 1
-    log("status_applied", { status = name, ms = ms, npc = SF.npcKind(target) or "-" })
-    return true
+    return my ~= 0 and edgeStops(walk, stepX or square, next, 0, my)
 end
-
-function SF.hasStatus(target, name)
-    local mine = statuses[target]
-    return mine ~= nil and mine[name] ~= nil
-end
-
-local function finish(target, mine, name)
-    local entry = mine[name]
-    mine[name] = nil
-    statusCount = statusCount - 1
-    if entry.undo then
-        pcall(entry.undo)
-    end
-end
-
--- Before a mod removes a body (a test's zombie, say): its statuses ended (put back) and its pushes dropped, so
--- nothing acts on the body once the game hands it out again.
-function SF.forgetCharacter(target)
-    local mine = statuses[target]
-    if mine then
-        for name in pairs(mine) do finish(target, mine, name) end
-        statuses[target] = nil
-    end
-    for i = #pushes, 1, -1 do
-        if pushes[i].target == target then table.remove(pushes, i) end
-    end
-end
-
-function SF.clearStatus(target, name)
-    local mine = statuses[target]
-    if mine and mine[name] then
-        finish(target, mine, name)
-    end
-end
-
-function Powers.statusTick()
-    if statusCount <= 0 then
-        return
-    end
-    local now = getTimestampMs()
-    for target, mine in pairs(statuses) do
-        local dead = target:isDead()
-        local any = false
-        for name, entry in pairs(mine) do
-            if not sameBody(target, entry.md) then
-                -- Gone from the world, or someone else now: dropped, nothing put back on whoever it is.
-                mine[name] = nil
-                statusCount = statusCount - 1
-                log("status_dropped", { status = name, why = "body_gone" })
-            elseif dead or now >= entry.untilMs then
-                finish(target, mine, name)
-            else
-                any = true
-                if entry.hold then
-                    target:setX(entry.hold.x)
-                    target:setY(entry.hold.y)
-                    if entry.hold.zombie then target:setTarget(nil) end
-                end
-                if MIND[name] and instanceof(target, "IsoZombie") then
-                    target:setTarget(nil)
-                end
-                local f = entry.flee
-                if f and now >= f.nextMs then
-                    f.nextMs = now + Powers.FLEE_EVERY_MS
-                    local dx, dy = target:getX() - f.fromX, target:getY() - f.fromY
-                    local l = math.sqrt(dx * dx + dy * dy)
-                    if l > 0.01 then
-                        target:pathToLocationF(target:getX() + dx / l * Powers.FLEE_TILES,
-                            target:getY() + dy / l * Powers.FLEE_TILES, target:getZ())
-                    end
-                end
-            end
-        end
-        if not any then
-            statuses[target] = nil
-        end
-    end
-end
-
--- A calm or fleeing NPC's hits do nothing, whatever mod lands them.
-function Powers.pacified(character)
-    return character ~= nil and (SF.hasStatus(character, "calm") or SF.hasStatus(character, "fleeing"))
-end
-
-function Powers.pacifiedGuard(hit)
-    if hit.attacker and Powers.pacified(hit.attacker) then
-        return true
-    end
-end
-
-if SF.addHitGuard then
-    SF.addHitGuard("sf_pacified", Powers.pacifiedGuard)
-end
-
--- Places and things ----------------------------------------------------------------------------------------------------
 
 function SF.reachPoint(x0, y0, x1, y1, z, opts)
     opts = opts or {}
@@ -504,6 +372,8 @@ function SF.reachPoint(x0, y0, x1, y1, z, opts)
     if not square or length < 0.01 then
         return nil
     end
+    local startSquare = square
+    local walk = { cell = cell, z = z, opts = opts }
     local ux, uy = dx / length, dy / length
     local bestX, bestY = nil, nil
     local travelled = 0
@@ -511,20 +381,11 @@ function SF.reachPoint(x0, y0, x1, y1, z, opts)
         travelled = math.min(travelled + Powers.LINE_STEP, length)
         local nx, ny = x0 + ux * travelled, y0 + uy * travelled
         local next = cell:getGridSquare(math.floor(nx), math.floor(ny), z)
-        if not next or not next:isFree(false) then
+        if not next or not next:isFree(next ~= startSquare) then
             break
         end
         if next ~= square then
-            local mx, my = math.floor(nx) - square:getX(), math.floor(ny) - square:getY()
-            local stepX = mx ~= 0 and cell:getGridSquare(square:getX() + mx, square:getY(), z) or nil
-            local function blocked(a, b, ex, ey)
-                if opts.hop and a:isHoppableTo(b) then return false end
-                return SF.edgeBlocks(a, b, ex, ey)
-            end
-            if mx ~= 0 and (not stepX or blocked(square, stepX, mx, 0)) then
-                break
-            end
-            if my ~= 0 and blocked(stepX or square, next, 0, my) then
+            if crossingStops(walk, square, next, nx, ny) then
                 break
             end
             square = next

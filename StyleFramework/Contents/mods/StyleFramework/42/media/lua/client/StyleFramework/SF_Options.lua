@@ -26,9 +26,12 @@ if not SFO.openKey then
     -- slots moved here, so its players keep them). The Abilities window is unbound by default (K is Open Styles);
     -- the Abilities tab and the right-click menu open it too.
     SFO.abilityKeys = {
-        options:addKeyBind("ability1", getText("UI_SF_Options_Ability1"), Keyboard.KEY_COMMA, "UI_SF_Options_Ability_tooltip"),
-        options:addKeyBind("ability2", getText("UI_SF_Options_Ability2"), Keyboard.KEY_PERIOD, "UI_SF_Options_Ability_tooltip"),
-        options:addKeyBind("ability3", getText("UI_SF_Options_Ability3"), Keyboard.KEY_SLASH, "UI_SF_Options_Ability_tooltip"),
+        options:addKeyBind("ability1", getText("UI_SF_Options_Ability1"), Keyboard.KEY_COMMA,
+            "UI_SF_Options_Ability_tooltip"),
+        options:addKeyBind("ability2", getText("UI_SF_Options_Ability2"), Keyboard.KEY_PERIOD,
+            "UI_SF_Options_Ability_tooltip"),
+        options:addKeyBind("ability3", getText("UI_SF_Options_Ability3"), Keyboard.KEY_SLASH,
+            "UI_SF_Options_Ability_tooltip"),
     }
     SFO.abilitiesKey = options:addKeyBind("abilitiesKey", getText("UI_SF_Options_AbilitiesKey"), Keyboard.KEY_NONE,
         "UI_SF_Options_AbilitiesKey_tooltip")

@@ -187,6 +187,60 @@ function SF.attackInput(character, buttonDown, continuous)
     updateBan(character, state)
 end
 
+-- Award the weapon's (if any) progression tracks for a settled swing. Runs under pcall so it never breaks a swing; each
+-- distinct failure is printed once.
+local reportedAwardErrors = {}
+local function awardSwingProgression(character, weapon)
+    if not weapon then
+        return
+    end
+    local ok, err = pcall(function()
+        local tracks = SF.findTracksForItem(weapon)
+        for _, track in ipairs(tracks or {}) do
+            SF.addProgressionPoints(character, track)
+        end
+    end)
+    if not ok then
+        local key = tostring(err)
+        if not reportedAwardErrors[key] then
+            reportedAwardErrors[key] = true
+            print("[StyleFramework] progression award failed: " .. key)
+        end
+    end
+end
+
+-- A settled heavy swing: its endurance and fatigue, the next heavy, and the normal chain back at its start.
+local function settleHeavy(character, state, heavy)
+    local stats = character:getStats()
+    if (heavy.endurance or 0) > 0 then
+        stats:remove(CharacterStat.ENDURANCE, heavy.endurance)
+    end
+    if (heavy.fatigue or 0) > 0 then
+        stats:add(CharacterStat.FATIGUE, heavy.fatigue)
+    end
+    if heavy.combo then
+        state.heavyStep = state.heavyStep % #heavy.combo + 1
+    end
+    state.step = 1
+    state.clickConsumed = true -- this click is spent: the next heavy needs a fresh one (updateBan)
+end
+
+-- A settled swing's step: a heavy one pays and advances the heavy chain, else the normal chain advances.
+local function advanceSteps(character, state, pending, attacks)
+    if pending.heavy and attacks and isHeavyMove(attacks, pending.move) then
+        settleHeavy(character, state, attacks.heavy)
+    elseif pending.steps > 0 then
+        state.step = state.step % pending.steps + 1
+    end
+end
+
+local function traceSwing(state, pending)
+    if SF.trace then
+        print("[StyleFramework] swing source=" .. tostring(pending.source) .. " move=" .. tostring(pending.move) ..
+            " heavy=" .. tostring(pending.heavy == true) .. " next step=" .. tostring(state.step))
+    end
+end
+
 -- A swing the game started: what it was is settled on the next tick, once the game has set the floor and shove
 -- flags (OnWeaponSwing comes just before it does).
 local function settle(character, state)
@@ -198,37 +252,13 @@ local function settle(character, state)
     local style = pending.styleId and SF.getStyle(pending.styleId)
     local attacks = style and style.attacks
     local move = pending.move
-    if pending.heavy and attacks and isHeavyMove(attacks, move) then
-        local stats = character:getStats()
-        if (attacks.heavy.endurance or 0) > 0 then
-            stats:remove(CharacterStat.ENDURANCE, attacks.heavy.endurance)
-        end
-        if (attacks.heavy.fatigue or 0) > 0 then
-            stats:add(CharacterStat.FATIGUE, attacks.heavy.fatigue)
-        end
-        if attacks.heavy.combo then
-            state.heavyStep = state.heavyStep % #attacks.heavy.combo + 1
-        end
-        state.step = 1
-        state.clickConsumed = true -- this click is spent: the next heavy needs a fresh one (updateBan)
-    elseif pending.steps > 0 then
-        state.step = state.step % pending.steps + 1
-    end
-    if SF.trace then
-        print("[StyleFramework] swing source=" .. tostring(pending.source) .. " move=" .. tostring(move) ..
-            " heavy=" .. tostring(pending.heavy == true) .. " next step=" .. tostring(state.step))
-    end
+    advanceSteps(character, state, pending, attacks)
+    traceSwing(state, pending)
     if attacks and attacks.onSwing then
         SF._callStyle(style, "onSwing", attacks.onSwing, character, pending.slot, move, pending.weapon)
-        pcall(function()
-            local tracks = SF.findTracksForItem(pending.weapon)
-            if tracks then
-                for _, track in ipairs(tracks) do
-                    SF.addProgressionPoints(character, track)
-                end
-            end
-        end)
     end
+
+    awardSwingProgression(character, pending.weapon)
 end
 
 -- attackTick(character): every player update (the client calls it).

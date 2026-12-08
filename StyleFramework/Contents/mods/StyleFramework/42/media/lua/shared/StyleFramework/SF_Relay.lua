@@ -5,7 +5,8 @@
 --   a client joining sends "hello", and the server answers with every state it holds.
 --
 -- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy), guard (SFGuard),
--- guardPose (SFGuardPose), guardWalking (SFWalking), restPose (SFRestPose), sneakPose (SFSneakPose), guardAbility (the block ability the
+-- guardPose (SFGuardPose), guardWalking (SFWalking), restPose (SFRestPose), sneakPose (SFSneakPose), guardAbility
+-- (the block ability the
 -- guard uses, SF_Block.lua: not a variable, kept for the hits judged on that player), primaryLayer,
 -- secondaryLayer, bothLayer (layer ids, "" for none) }; the server adds the sender's online id. Untested in real
 -- multiplayer so far.
@@ -14,23 +15,29 @@ local SF = require "StyleFramework/SF_API"
 local Relay = {}
 Relay.MODULE = "StyleFramework"
 
-local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "sneakPose", "aimPose", "primaryLayer", "secondaryLayer",
-    "bothLayer", "guardAbility" }
+local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "sneakPose", "aimPose",
+    "primaryLayer", "secondaryLayer", "bothLayer", "guardAbility" }
 local MAX_LENGTH = 64
 local ID_PATTERN = "^[%w_%.%-]*$"
 
+-- SF[name](character) when the framework has it, or fallback (also for a nil or false answer).
+local function ask(name, character, fallback)
+    local fn = SF[name]
+    return fn and fn(character) or fallback
+end
+
 -- The state of a local player, as it's sent.
 function Relay.snapshot(character)
-    local state = { move = SF.getNextMove and SF.getNextMove(character) or "",
-        heavy = SF.isHeavyMode and SF.isHeavyMode(character) or false,
-        guard = SF.isGuarding and SF.isGuarding(character) or false,
-        guardPose = SF.getShownGuardPose and SF.getShownGuardPose(character) or "",
-        guardWalking = SF.getShownGuardWalking and SF.getShownGuardWalking(character) or false,
-        restPose = SF.getShownRestPose and SF.getShownRestPose(character) or "",
-        sneakPose = SF.getShownSneakPose and SF.getShownSneakPose(character) or "",
-        aimPose = SF.getShownAimPose and SF.getShownAimPose(character) or "",
-        guardAbility = SF.getActiveGuardAbilityId and SF.getActiveGuardAbilityId(character) or "" }
-    local layers = SF.getActiveLayers and SF.getActiveLayers(character) or {}
+    local state = { move = ask("getNextMove", character, ""),
+        heavy = ask("isHeavyMode", character, false),
+        guard = ask("isGuarding", character, false),
+        guardPose = ask("getShownGuardPose", character, ""),
+        guardWalking = ask("getShownGuardWalking", character, false),
+        restPose = ask("getShownRestPose", character, ""),
+        sneakPose = ask("getShownSneakPose", character, ""),
+        aimPose = ask("getShownAimPose", character, ""),
+        guardAbility = ask("getActiveGuardAbilityId", character, "") }
+    local layers = ask("getActiveLayers", character, {})
     for _, slot in ipairs(SF.SLOTS) do
         local style = SF.getActiveStyle(character, slot)
         state[slot] = style and style.id or ""

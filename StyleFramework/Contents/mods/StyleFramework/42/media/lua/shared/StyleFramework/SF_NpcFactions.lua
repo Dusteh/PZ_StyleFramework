@@ -1,7 +1,8 @@
 -- Unified NPC Faction Apply Lists: allows any Style Framework mod (Photon Sword, Awakened, third-party mods) to
 -- register its own per-mod apply list of NPC factions/clans from whichever NPC mods are loaded (Echoes of Humanity,
 -- Project A-Life, Bandits, Knoxbound Survivors). Members of selected factions are guaranteed to receive that mod's
--- registered NPC equipment (SF.addNpcWeapon { applyList = id }) and/or abilities (SF.registerNpcAbilityKit { applyList = id }).
+-- registered NPC equipment (SF.addNpcWeapon { applyList = id }) and/or abilities
+-- (SF.registerNpcAbilityKit { applyList = id }).
 --
 --   local SF = require "StyleFramework/SF_NpcFactions"
 --
@@ -9,7 +10,8 @@
 --       name = "My Mod",
 --       description = "Selected factions' NPCs carry My Mod gear and powers.",
 --       colour = { 0.4, 0.85, 1.0 },
---       sandboxOption = "MyMod.NpcApplyFactions", -- optional: renders a pre-populated faction picker in Sandbox Settings
+--       -- optional: renders a pre-populated faction picker in Sandbox Settings
+--       sandboxOption = "MyMod.NpcApplyFactions",
 --   })
 --
 --   SF.registerSandboxFactionOption(optionName, listId) -- marks a sandbox string option to use the faction picker UI
@@ -108,17 +110,27 @@ local function sandboxReaderFor(optionName)
     end
 end
 
-function SF.registerNpcApplyList(id, def)
-    if type(id) ~= "string" or not id:find("^[%w_%.:%-]+$") or #id > 64 then
-        error("StyleFramework.registerNpcApplyList: id must be letters, digits, _ . : - (at most 64)", 2)
-    end
-    def = type(def) == "table" and def or {}
-    local isNew = lists[id] == nil
+local function validListId(id)
+    return type(id) == "string" and id:find("^[%w_%.:%-]+$") ~= nil and #id <= 64
+end
+
+-- def's sandbox option name (nil when unset) and sandbox function (def.sandbox, else a reader of that option).
+local function sandboxOf(def)
     local sandboxOption = type(def.sandboxOption) == "string" and def.sandboxOption ~= "" and def.sandboxOption or nil
     local sandboxFn = def.sandbox
     if type(sandboxFn) ~= "function" and sandboxOption then
         sandboxFn = sandboxReaderFor(sandboxOption)
     end
+    return sandboxOption, sandboxFn
+end
+
+function SF.registerNpcApplyList(id, def)
+    if not validListId(id) then
+        error("StyleFramework.registerNpcApplyList: id must be letters, digits, _ . : - (at most 64)", 2)
+    end
+    def = type(def) == "table" and def or {}
+    local isNew = lists[id] == nil
+    local sandboxOption, sandboxFn = sandboxOf(def)
     lists[id] = {
         id = id,
         name = def.name or id,
@@ -177,9 +189,9 @@ function SF.addCustomNpcFaction(kind, factionId, name)
     return entry
 end
 
-function SF.discoverNpcFactions()
-    local byKey = {}
-    local function add(kind, id, name)
+-- add(kind, id, name): files a faction in byKey under its key; the first one filed for a key wins.
+local function factionAdder(byKey)
+    return function(kind, id, name)
         local key = SF.makeFactionKey(kind, id)
         if not key or byKey[key] then return end
         byKey[key] = {
@@ -190,28 +202,33 @@ function SF.discoverNpcFactions()
             name = (type(name) == "string" and name ~= "") and name or tostring(id),
         }
     end
+end
 
-    -- 1) Ask every loaded NPC kind for its static/registered factions list.
+-- A kind's factions() list, or nil when the kind isn't present or has none to give.
+local function kindFactionList(kind)
+    if not kind or type(kind.present) ~= "function" then return nil end
+    local okP, yes = pcall(kind.present)
+    if not (okP and yes and type(kind.factions) == "function") then return nil end
+    local okF, list = pcall(kind.factions)
+    if okF and type(list) == "table" then return list end
+    return nil
+end
+
+-- 1) Ask every loaded NPC kind for its static/registered factions list.
+local function addKindFactions(add)
     for _, kindId in ipairs(Combat.kindOrder or {}) do
-        local kind = Combat.kinds[kindId]
-        if kind and type(kind.present) == "function" then
-            local okP, yes = pcall(kind.present)
-            if okP and yes and type(kind.factions) == "function" then
-                local okF, list = pcall(kind.factions)
-                if okF and type(list) == "table" then
-                    for _, f in ipairs(list) do
-                        if type(f) == "table" and f.id ~= nil then
-                            add(kindId, f.id, f.name)
-                        elseif type(f) == "string" then
-                            add(kindId, f, f)
-                        end
-                    end
-                end
+        for _, f in ipairs(kindFactionList(Combat.kinds[kindId]) or {}) do
+            if type(f) == "table" and f.id ~= nil then
+                add(kindId, f.id, f.name)
+            elseif type(f) == "string" then
+                add(kindId, f, f)
             end
         end
     end
+end
 
-    -- 2) Scan live loaded NPCs so dynamically created factions appear automatically.
+-- 2) Scan live loaded NPCs so dynamically created factions appear automatically.
+local function addLiveFactions(add)
     pcall(function()
         SF.forEachNpc(function(npc)
             local _, fid, kindId, label = SF.npcFaction(npc)
@@ -220,23 +237,30 @@ function SF.discoverNpcFactions()
             end
         end)
     end)
+end
 
-    -- 3) Include custom-added entries and any already-saved faction keys across apply lists.
+-- 3) Include custom-added entries and any already-saved faction keys across apply lists.
+local function addSavedFactions(add)
     for _, entry in pairs(customFactions) do
         add(entry.kind, entry.id, entry.name)
     end
     local root = store()
     for _, id in ipairs(listOrder) do
         local m = root[id]
-        if type(m) == "table" then
-            for key, on in pairs(m) do
-                if on == true and type(key) == "string" then
-                    local k, fid = key:match("^([^:]+):(.+)$")
-                    if k and fid then add(k, fid, fid) end
-                end
-            end
+        for key, on in pairs(type(m) == "table" and m or {}) do
+            local k, fid
+            if on == true and type(key) == "string" then k, fid = key:match("^([^:]+):(.+)$") end
+            if k and fid then add(k, fid, fid) end
         end
     end
+end
+
+function SF.discoverNpcFactions()
+    local byKey = {}
+    local add = factionAdder(byKey)
+    addKindFactions(add)
+    addLiveFactions(add)
+    addSavedFactions(add)
 
     local out = {}
     for _, entry in pairs(byKey) do

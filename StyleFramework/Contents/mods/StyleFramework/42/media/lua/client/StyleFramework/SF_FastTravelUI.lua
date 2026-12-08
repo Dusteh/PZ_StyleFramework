@@ -333,20 +333,24 @@ function SF_FastTravelWindow:createChildren()
 
     local row1Y = self.listBox:getBottom() + 8
     local halfW = math.floor((leftW - 6) / 2)
-    self.saveBtn = ISButton:new(pad, row1Y, halfW, btnH, tr("UI_SF_FT_SaveHere", "Save Here"), self, SF_FastTravelWindow.onSaveClick)
+    self.saveBtn = ISButton:new(pad, row1Y, halfW, btnH, tr("UI_SF_FT_SaveHere", "Save Here"), self,
+        SF_FastTravelWindow.onSaveClick)
     self.saveBtn:initialise()
     self:addChild(self.saveBtn)
 
-    self.renameBtn = ISButton:new(pad + halfW + 6, row1Y, leftW - halfW - 6, btnH, tr("UI_SF_FT_Rename", "Rename"), self, SF_FastTravelWindow.onRenameClick)
+    self.renameBtn = ISButton:new(pad + halfW + 6, row1Y, leftW - halfW - 6, btnH, tr("UI_SF_FT_Rename", "Rename"),
+        self, SF_FastTravelWindow.onRenameClick)
     self.renameBtn:initialise()
     self:addChild(self.renameBtn)
 
     local row2Y = row1Y + btnH + 6
-    self.deleteBtn = ISButton:new(pad, row2Y, halfW, btnH, tr("UI_SF_FT_Delete", "Delete"), self, SF_FastTravelWindow.onDeleteClick)
+    self.deleteBtn = ISButton:new(pad, row2Y, halfW, btnH, tr("UI_SF_FT_Delete", "Delete"), self,
+        SF_FastTravelWindow.onDeleteClick)
     self.deleteBtn:initialise()
     self:addChild(self.deleteBtn)
 
-    self.travelBtn = ISButton:new(pad + halfW + 6, row2Y, leftW - halfW - 6, btnH, tr("UI_SF_FT_Travel", "Travel"), self, SF_FastTravelWindow.onTravelClick)
+    self.travelBtn = ISButton:new(pad + halfW + 6, row2Y, leftW - halfW - 6, btnH, tr("UI_SF_FT_Travel", "Travel"),
+        self, SF_FastTravelWindow.onTravelClick)
     self.travelBtn:initialise()
     self.travelBtn.backgroundColor = { r = 0.18, g = 0.36, b = 0.52, a = 0.95 }
     self.travelBtn.backgroundColorMouseOver = { r = 0.25, g = 0.48, b = 0.68, a = 1.0 }
@@ -365,12 +369,17 @@ end
 function SF_FastTravelWindow:prerender()
     ISCollapsableWindow.prerender(self)
     local topY = self:titleBarHeight() + 10
-    local header = string.format("%s (%d / %d)", tr("UI_SF_FT_Locations", "Saved Locations"), #self.anchors, self.maxAnchors)
+    local header = string.format("%s (%d / %d)", tr("UI_SF_FT_Locations", "Saved Locations"), #self.anchors,
+        self.maxAnchors)
     self:drawText(header, 12, topY, 0.92, 0.95, 1.0, 1.0, UIFont.Small)
 
     local def = SF.getFastTravel(self.providerId)
-    local castSec = def and (type(def.castSeconds) == "function" and def.castSeconds(self.character) or def.castSeconds) or 3.0
-    local footer = string.format(tr("UI_SF_FT_CostSummary", "Cast: %.1fs  •  Drains all stamina & causes tiredness"), tonumber(castSec) or 3.0)
+    local castSec = def
+        and (type(def.castSeconds) == "function" and def.castSeconds(self.character) or def.castSeconds)
+        or 3.0
+    local footer = string.format(
+        tr("UI_SF_FT_CostSummary", "Cast: %.1fs  •  Drains all stamina & causes tiredness"),
+        tonumber(castSec) or 3.0)
     self:drawText(footer, 12, self.height - 22, 0.78, 0.82, 0.88, 0.95, UIFont.Small)
 end
 
