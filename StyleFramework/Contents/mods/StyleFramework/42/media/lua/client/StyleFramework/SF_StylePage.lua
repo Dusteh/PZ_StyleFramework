@@ -90,7 +90,7 @@ function SFStylePage:player()
 end
 
 -- Switch between the sections and the two pickers.
-function SFStylePage:setView(view, slot, group)
+function SFStylePage:setView(view, slot, group, targetItem)
     self.view = view
     local main = view == "main"
     for _, pair in pairs(self.mainButtons) do
@@ -103,6 +103,7 @@ function SFStylePage:setView(view, slot, group)
     if view == "abilities" then
         self.abilityPicker.slot = slot
         self.abilityPicker.group = group
+        self.abilityPicker.targetItem = targetItem
         self.abilityPicker:refresh(true)
     elseif view == "layers" then
         self.layerPicker:refresh(true)
@@ -135,6 +136,10 @@ end
 
 function SFStylePage:openAbilities(slot, group)
     self:setView("abilities", slot, group)
+end
+
+function SFStylePage:openItemAbilities(item, slot, group)
+    self:setView("abilities", slot, group, item)
 end
 
 function SFStylePage:openLayers()
@@ -181,6 +186,18 @@ function SFStylePage:openTechnique(slot)
         return
     end
     self.mainSelected = { kind = "technique", slot = slot }
+    SFChainEditor.open(self.playerNum, { mode = "technique", ability = ability.id },
+        function() self:refresh(true) end)
+end
+
+-- openItemSlotTechnique(item, slot): the chain editor on an item-bound technique's casting animation chain.
+function SFStylePage:openItemSlotTechnique(item, slot)
+    local player = self:player()
+    local ability = player and item and SF.getItemAbilitySlot(player, item, slot)
+    if not ability or not ability.technique then
+        return
+    end
+    self.mainSelected = { kind = "itemTechnique", item = item, slot = slot }
     SFChainEditor.open(self.playerNum, { mode = "technique", ability = ability.id },
         function() self:refresh(true) end)
 end

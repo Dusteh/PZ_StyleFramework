@@ -60,6 +60,12 @@ local function techniqueDetail(page, sel)
     return ability and tr(ability.description) or "", getText("UI_SF_Detail_Technique")
 end
 
+local function itemTechniqueDetail(page, sel)
+    local player = page:player()
+    local ability = player and sel.item and SF.getItemAbilitySlot(player, sel.item, sel.slot)
+    return ability and tr(ability.description) or "", getText("UI_SF_Detail_Technique")
+end
+
 -- The description and state for a selection (both "" for an unknown kind).
 local function selectionDetail(page, view, sel)
     if sel.kind == "chain" then
@@ -72,6 +78,8 @@ local function selectionDetail(page, view, sel)
         return blockDetail(view)
     elseif sel.kind == "technique" then
         return techniqueDetail(page, sel)
+    elseif sel.kind == "itemTechnique" then
+        return itemTechniqueDetail(page, sel)
     end
     return "", ""
 end

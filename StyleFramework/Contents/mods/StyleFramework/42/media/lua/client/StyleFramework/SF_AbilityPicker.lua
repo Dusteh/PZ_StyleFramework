@@ -156,14 +156,22 @@ function SFAbilityPicker:player()
 end
 
 -- What the rows show: the abilities known and what's in each slot; the rows are rebuilt when it changes.
-local function rowsKey(player)
+local function rowsKey(player, targetItem)
     local parts = {}
     for _, ability in ipairs(SF.knownAbilities(player)) do
         parts[#parts + 1] = ability.id
     end
     parts[#parts + 1] = "|"
-    for slot = 1, SF.ABILITY_SLOTS do
-        parts[#parts + 1] = tostring(SF.getAbilitySlotId(player, slot))
+    if targetItem and SF.getItemAbilitySlotCount then
+        local count = SF.getItemAbilitySlotCount(targetItem, player)
+        parts[#parts + 1] = "item:" .. tostring(count)
+        for slot = 1, count do
+            parts[#parts + 1] = tostring(SF.getItemAbilitySlotId(targetItem, slot))
+        end
+    else
+        for slot = 1, SF.ABILITY_SLOTS do
+            parts[#parts + 1] = tostring(SF.getAbilitySlotId(player, slot))
+        end
     end
     return table.concat(parts, ",")
 end
@@ -214,7 +222,7 @@ function SFAbilityPicker:refresh(force)
     if not player then
         return
     end
-    local key = rowsKey(player)
+    local key = rowsKey(player, self.targetItem)
     if not force and key == self.key then
         self:updateButtons()
         return
@@ -258,7 +266,12 @@ function SFAbilityPicker:updateButtons()
     self.saveButton:setVisible(targeted)
     self.saveButton:setEnable(ability ~= nil)
     if targeted then
-        self.saveButton:setTooltip(getText("UI_SF_PickerSave_tooltip", self.slot))
+        if self.targetItem then
+            local name = self.targetItem.getDisplayName and self.targetItem:getDisplayName() or ""
+            self.saveButton:setTooltip(getText("UI_SF_PickerSaveItem_tooltip", name .. " #" .. self.slot))
+        else
+            self.saveButton:setTooltip(getText("UI_SF_PickerSave_tooltip", self.slot))
+        end
     end
     self.cancelButton:setVisible(targeted)
 end
@@ -295,7 +308,13 @@ end
 function SFAbilityPicker:onSave()
     local player, ability = self:player(), self:selectedAbility()
     if player and ability and self.slot then
-        if SF.getAbilitySlotId(player, self.slot) == ability.id then
+        if self.targetItem then
+            if SF.getItemAbilitySlotId(self.targetItem, self.slot) == ability.id then
+                SF.setItemAbilitySlot(player, self.targetItem, self.slot, nil)
+            else
+                SF.setItemAbilitySlot(player, self.targetItem, self.slot, ability.id)
+            end
+        elseif SF.getAbilitySlotId(player, self.slot) == ability.id then
             SF.setAbilitySlot(player, self.slot, nil)
         else
             SF.setAbilitySlot(player, self.slot, ability.id)
@@ -323,9 +342,18 @@ local function drawHighlight(list, y, item, selected)
     end
 end
 
--- "In slot N [key]" for the (last) slot the ability is in, else nil.
-local function slotText(player, ability)
+-- "In slot N [key]" for the (last) slot the ability is in (or item slot N when targeting an item), else nil.
+local function slotText(player, ability, targetItem)
     local text
+    if targetItem and SF.getItemAbilitySlotCount then
+        local count = SF.getItemAbilitySlotCount(targetItem, player)
+        for slot = 1, count do
+            if SF.getItemAbilitySlotId(targetItem, slot) == ability.id then
+                text = getText("UI_SF_Abilities_InSlot", slot)
+            end
+        end
+        return text
+    end
     for slot = 1, SF.ABILITY_SLOTS do
         if SF.getAbilitySlotId(player, slot) == ability.id then
             local key = SF.abilitySlotKeyName and SF.abilitySlotKeyName(slot) or ""
@@ -336,9 +364,9 @@ local function slotText(player, ability)
 end
 
 -- On the right of an ability's row: the seconds until it's ready, else the slot it's in.
-local function drawState(list, player, ability, textY)
+local function drawState(list, player, ability, textY, targetItem)
     local left = SF.abilityCooldownLeft(player, ability.id)
-    local inSlot = slotText(player, ability)
+    local inSlot = slotText(player, ability, targetItem)
     if left > 0 then
         drawRight(list, getText("UI_SF_Ability_Recharging", string.format("%.1f", left)), textY, COLOR.warn)
     elseif inSlot then
@@ -365,7 +393,7 @@ function SFAbilityPicker.drawRow(list, y, item)
         UIFont.Small)
     local player = picker and picker:player()
     if player then
-        drawState(list, player, ability, textY)
+        drawState(list, player, ability, textY, picker and picker.targetItem)
     end
     return y + item.height
 end
