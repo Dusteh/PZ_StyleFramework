@@ -25,7 +25,11 @@ local function Square(w, x, y)
     function s:isBlockedTo(o)
         return w.walls[o.x .. "," .. o.y] == true or w.walls[key] == true
     end
-    function s:isFree() return w.walls[key] ~= true and w.busy[key] ~= true end
+    function s:isFree(countChars)
+        if w.walls[key] == true then return false end
+        if countChars then return w.busy[key] ~= true end
+        return true
+    end
     function s:isHoppableTo(o) w.hopAsked = w.hopAsked + 1 return w.hops[o.x .. "," .. o.y] == true end
     function s:getDoorOrWindow() return nil end
     function s:getGarageDoor() return nil end
@@ -180,6 +184,10 @@ local function reachStraight(w)
     n, x, y = reach(11.9, 10.5, 17.5, 10.5, 0)
     check(n == 2 and x == nil and y == nil, "powers reach: not even a step -> nil, nil")
     w.busy["12,10"] = nil
+    w.busy["10,10"] = true
+    n, x, y = reach(10.5, 10.5, 12.5, 10.5, 0)
+    check(n == 2 and near(x, 12.5) and near(y, 10.5), "powers reach: ignores the caster on the starting square")
+    w.busy["10,10"] = nil
     w.holes["13,10"] = true
     n, x = reach(10.5, 10.5, 17.5, 10.5, 0)
     check(n == 2 and near(x, 12.75), "powers reach: stops before a hole " .. tostring(x))
