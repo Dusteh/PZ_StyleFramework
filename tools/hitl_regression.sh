@@ -98,9 +98,13 @@ check_art() {
 deploy_and_arm() {
     ./deploy.sh || die "step 2: ./deploy.sh failed"
     rm -f "$STORAGE_DIR/$LOG_NAME" "$FALLBACK_DIR/$LOG_NAME"
-    mkdir -p "$STORAGE_DIR"
-    : > "$STORAGE_DIR/$MARKER_NAME"
-    echo "OK: step 2: deployed; autorun marker $STORAGE_DIR/$MARKER_NAME"
+    mkdir -p "$STORAGE_DIR" "$FALLBACK_DIR"
+    # Both places the Lua side reads (mod storage, and ~/Zomboid/Lua via getFileReader); non-empty, since an
+    # emptied ~/Zomboid/Lua marker means already used.
+    echo autorun > "$STORAGE_DIR/$MARKER_NAME"
+    echo autorun > "$FALLBACK_DIR/$MARKER_NAME"
+    echo "OK: step 2: deployed; autorun markers $STORAGE_DIR/$MARKER_NAME and $FALLBACK_DIR/$MARKER_NAME"
+    echo "(console.txt shows '[SFTest] autorun marker: found at ...' or '... not found (checked ...)')"
 }
 
 # Step 3: wait for the in-game regression ---------------------------------------------------------------------------
