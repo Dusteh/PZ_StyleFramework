@@ -19,7 +19,8 @@ description = "Run offline Lua 5.1 unit tests"
 run = "lua5.1 tests/offline.lua"
 
 [tasks.art-check]
-description = "Regenerate the art (Pillow via uv) and move library; fail if git shows a diff"
+description = "Regenerate the art (pinned Pillow 13.0.0 via uv) and move library; fail if git shows a diff"
+env = { PILLOW_VERSION = "13.0.0" }
 run = "bash tools/art_check.sh"
 
 [tasks.verify]
