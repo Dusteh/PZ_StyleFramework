@@ -116,14 +116,35 @@ R.UI = {
 R.STORAGE_DIR = "~/Zomboid/mod_storage/" .. MOD_ID .. "/"
 R.LUA_DIR = "~/Zomboid/Lua/"
 
--- Writes lines and closes; nil on success, else the error.
+-- Writes lines, flushes if supported, and closes; nil on success, else the error.
 local function writeLines(writer, lines)
     local ok, err = pcall(function()
         for _, line in ipairs(lines) do writer:write(line .. "\n") end
+        if writer.flush then writer:flush() end
         writer:close()
     end)
     if not ok then return "write error: " .. tostring(err) end
     return nil
+end
+
+-- Confirms mod storage actually persisted REGRESSION DONE when storage:reader() is available.
+local function storageHasDone(storage, name)
+    if type(storage.reader) ~= "function" then return true end
+    local okR, reader = pcall(storage.reader, storage, name)
+    if not okR then return false, "reader error: " .. tostring(reader) end
+    if not reader then return false, "reader returned nil after writing " .. name end
+    local found = false
+    local okRead, err = pcall(function()
+        while true do
+            local line = reader:readLine()
+            if not line then break end
+            if line:gsub("\r$", "") == "REGRESSION DONE" then found = true break end
+        end
+    end)
+    pcall(reader.close, reader)
+    if not okRead then return false, "readLine error: " .. tostring(err) end
+    if not found then return false, "wrote " .. name .. " but reader did not find REGRESSION DONE" end
+    return true
 end
 
 -- The mod storage, or nil and why not.
@@ -147,6 +168,8 @@ local function writeToStorage(lines)
     local okE, kept = pcall(storage.exists, storage, R.LOG_NAME)
     if not okE then return "exists error: " .. tostring(kept) end
     if not kept then return "refused " .. R.LOG_NAME .. " (exists() false after writing)" end
+    local okDone, whyDone = storageHasDone(storage, R.LOG_NAME)
+    if not okDone then return whyDone end
     return nil
 end
 
@@ -162,6 +185,9 @@ local function writeLog(lines)
     local why = writeToStorage(lines)
     if not why then
         print("[SFTest] log: " .. R.STORAGE_DIR .. R.LOG_NAME)
+        if not writeToLuaDir(lines) then
+            print("[SFTest] log: " .. R.LUA_DIR .. R.LOG_NAME)
+        end
         return true
     end
     print("[SFTest] log: mod storage failed: " .. why .. "; trying " .. R.LUA_DIR .. R.LOG_NAME)

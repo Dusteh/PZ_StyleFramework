@@ -17,7 +17,11 @@ local function saveGlobals()
 end
 
 local function sink(into)
-    return { write = function(_, s) into[#into + 1] = s end, close = function() into.closed = true end }
+    return {
+        write = function(_, s) into[#into + 1] = s end,
+        flush = function() into.flushed = true end,
+        close = function() into.closed = true end,
+    }
 end
 
 -- ctx.luaFiles: name -> content of ~/Zomboid/Lua files (getFileReader/getFileWriter); ctx.fwFails makes
@@ -61,7 +65,7 @@ local function stubWorld(ctx, storage)
     SFDevKit = nil
 end
 
-local function modStorage(files, writerErrors)
+local function modStorage(files, writerErrors, readLines)
     local s = { files = files or {}, out = {}, deleted = {} }
     function s.writer(_, name)
         if writerErrors then error("writer exploded") end
@@ -72,6 +76,21 @@ local function modStorage(files, writerErrors)
     function s.delete(_, name)
         s.deleted[#s.deleted + 1] = name
         s.files[name] = nil
+    end
+    if readLines ~= nil then
+        function s.reader(_, name)
+            if not s.files[name] then return nil end
+            local lines = readLines == "out" and s.out or readLines
+            local i = 0
+            return {
+                readLine = function()
+                    i = i + 1
+                    local line = lines[i]
+                    return line and line:gsub("\r?\n$", "") or nil
+                end,
+                close = function() end,
+            }
+        end
     end
     return s
 end
@@ -228,9 +247,48 @@ local function failLines(check, ctx)
         "regression diag: the failing names follow the totals: " .. list)
 end
 
+-- Mod storage succeeds: flushes before closing, verifies reader content, and mirrors to ~/Zomboid/Lua.
+local function storageMirrorAndFlush(check, ctx)
+    local st = modStorage({}, false, "out")
+    stubWorld(ctx, st)
+    stubSuites(ctx)
+    if not load(check, ctx) then return end
+    SFRegression.run()
+    check(drive(ctx), "regression diag: mirror run finishes")
+    check(st.out.flushed == true and st.out.closed == true,
+        "regression diag: mod storage writer is flushed and closed")
+    local luaOut = ctx.out["StyleFrameworkRegression.log"]
+    check(luaOut ~= nil and luaOut[#luaOut] == "REGRESSION DONE\n",
+        "regression diag: log is also mirrored to ~/Zomboid/Lua when mod storage succeeds")
+    check(indexOf(ctx, "[SFTest] log: ~/Zomboid/mod_storage/StyleFramework/StyleFrameworkRegression.log") ~= nil,
+        "regression diag: mod storage path is reported")
+    check(indexOf(ctx, "[SFTest] log: ~/Zomboid/Lua/StyleFrameworkRegression.log") ~= nil,
+        "regression diag: mirrored ~/Zomboid/Lua path is also reported")
+end
+
+-- Mod storage claims exists() == true but reader sees empty/incomplete file: reported as failure and falls back.
+local function storageEmptyFallback(check, ctx)
+    local st = modStorage({}, false, {})
+    stubWorld(ctx, st)
+    stubSuites(ctx)
+    if not load(check, ctx) then return end
+    SFRegression.run()
+    check(drive(ctx), "regression diag: empty storage run finishes")
+    check(saidMatching(ctx, "^%[SFTest%] log: mod storage failed: .*REGRESSION DONE") ~= nil,
+        "regression diag: empty/incomplete mod storage file is caught by reader check")
+    check(indexOf(ctx, "[SFTest] log: ~/Zomboid/mod_storage/StyleFramework/StyleFrameworkRegression.log") == nil,
+        "regression diag: empty/incomplete mod storage file is not reported as written")
+    local luaOut = ctx.out["StyleFrameworkRegression.log"]
+    check(luaOut ~= nil and luaOut[#luaOut] == "REGRESSION DONE\n",
+        "regression diag: incomplete mod storage falls back to getFileWriter")
+    check(indexOf(ctx, "[SFTest] log: ~/Zomboid/Lua/StyleFrameworkRegression.log") ~= nil,
+        "regression diag: fallback ~/Zomboid/Lua path is reported")
+end
+
 return function(T)
     local check = T.check
-    for _, scenario in ipairs({ markerInLuaDir, markerInStorage, markerAbsent, logFallback, failLines }) do
+    for _, scenario in ipairs({ markerInLuaDir, markerInStorage, markerAbsent, logFallback, failLines,
+        storageMirrorAndFlush, storageEmptyFallback }) do
         local restore = saveGlobals()
         local ok, err = pcall(scenario, check, { here = T.here })
         restore()

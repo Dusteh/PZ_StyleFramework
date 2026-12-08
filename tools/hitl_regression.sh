@@ -22,6 +22,7 @@ MARKER_NAME="regression.autorun"
 ZOMBOID_DIR="${ZOMBOID_DIR:-$HOME/Zomboid}"
 STORAGE_DIR="$ZOMBOID_DIR/mod_storage/StyleFramework"
 FALLBACK_DIR="$ZOMBOID_DIR/Lua"
+CONSOLE_LOG="$ZOMBOID_DIR/console.txt"
 
 die() {
     echo "HITL REGRESSION: FAIL ($*)" >&2
@@ -30,18 +31,32 @@ die() {
 
 # Step 2's parsing ------------------------------------------------------------------------------------------------
 
+# Strips CR and optional PZ console.txt Lua log prefixes; keeps only the latest REGRESSION START block if present.
+normalize_log() {
+    local file="$1"
+    tr -d '\r' < "$file" \
+        | sed -E 's/^LOG[[:space:]]*:[[:space:]]*Lua[[:space:]]+f:[0-9]+>[[:space:]]*//' \
+        | awk '
+            $0 == "REGRESSION START" { buf = $0 ORS; seen = 1; next }
+            seen { buf = buf $0 ORS; next }
+            { all = all $0 ORS }
+            END { printf "%s", (seen ? buf : all) }
+        '
+}
+
 # Prints the log's FAIL lines and the verdict; returns 0 pass, 1 fail, 2 malformed.
 parse_log() {
-    local file="$1" summary checks failed
+    local file="$1" content summary checks failed
     if [ ! -r "$file" ]; then
         echo "HITL REGRESSION: MALFORMED (cannot read $file)" >&2
         return 2
     fi
-    if ! grep -qx 'REGRESSION DONE' "$file"; then
+    content="$(normalize_log "$file")"
+    if ! printf '%s\n' "$content" | grep -qx 'REGRESSION DONE'; then
         echo "HITL REGRESSION: MALFORMED (no 'REGRESSION DONE' line in $file)" >&2
         return 2
     fi
-    summary="$(grep -E '^REGRESSION: [0-9]+ checks, [0-9]+ failed$' "$file" | tail -n 1 || true)"
+    summary="$(printf '%s\n' "$content" | grep -E '^REGRESSION: [0-9]+ checks, [0-9]+ failed$' | tail -n 1 || true)"
     if [ -z "$summary" ]; then
         echo "HITL REGRESSION: MALFORMED (no 'REGRESSION: N checks, F failed' line in $file)" >&2
         return 2
@@ -49,7 +64,7 @@ parse_log() {
     [[ "$summary" =~ ^REGRESSION:\ ([0-9]+)\ checks,\ ([0-9]+)\ failed$ ]]
     checks="${BASH_REMATCH[1]}"
     failed="${BASH_REMATCH[2]}"
-    grep -E '^FAIL ' "$file" || true
+    printf '%s\n' "$content" | grep -E '^(FAIL |\[SFTest\]   - )' || true
     if [ "$failed" -eq 0 ]; then
         echo "HITL REGRESSION: PASS ($checks checks, 0 failed)"
         return 0
@@ -91,21 +106,47 @@ deploy_and_arm() {
 
 # Step 2: wait for the in-game regression ---------------------------------------------------------------------------
 
+check_dedicated_logs() {
+    local file rc
+    for file in "$STORAGE_DIR/$LOG_NAME" "$FALLBACK_DIR/$LOG_NAME"; do
+        if [ -f "$file" ] && grep -qE '^REGRESSION DONE[[:space:]]*$' "$file"; then
+            echo "Log: $file"
+            rc=0
+            parse_log "$file" || rc=$?
+            [ "$rc" -eq 2 ] && die "step 2: malformed log $file"
+            exit "$rc"
+        fi
+    done
+}
+
 wait_for_log() {
-    local timeout_min="${HITL_TIMEOUT_MIN:-30}" poll="${HITL_POLL_SEC:-5}" deadline file rc
+    local timeout_min="${HITL_TIMEOUT_MIN:-30}" poll="${HITL_POLL_SEC:-5}" deadline console_start_line cur_lines rc
     deadline=$(( $(date +%s) + timeout_min * 60 ))
+    console_start_line=0
+    if [ -r "$CONSOLE_LOG" ]; then
+        console_start_line="$(wc -l < "$CONSOLE_LOG")"
+    fi
     echo "Start Project Zomboid with -debug and load any single-player save"
-    echo "(waiting up to $timeout_min min for $LOG_NAME in $STORAGE_DIR or $FALLBACK_DIR)"
+    echo "(waiting up to $timeout_min min for $LOG_NAME in $STORAGE_DIR or $FALLBACK_DIR; fallback: $CONSOLE_LOG)"
     while [ "$(date +%s)" -lt "$deadline" ]; do
-        for file in "$STORAGE_DIR/$LOG_NAME" "$FALLBACK_DIR/$LOG_NAME"; do
-            if [ -f "$file" ] && grep -qx 'REGRESSION DONE' "$file"; then
-                echo "Log: $file"
+        check_dedicated_logs
+        if [ -r "$CONSOLE_LOG" ]; then
+            cur_lines="$(wc -l < "$CONSOLE_LOG")"
+            if [ "$cur_lines" -lt "$console_start_line" ]; then
+                console_start_line=0
+            fi
+            if tail -n +"$((console_start_line + 1))" "$CONSOLE_LOG" \
+                | tr -d '\r' \
+                | grep -qE '^(LOG[[:space:]]*:[[:space:]]*Lua[[:space:]]+f:[0-9]+>[[:space:]]*)?REGRESSION DONE$'; then
+                sleep 2
+                check_dedicated_logs
+                echo "Log: $CONSOLE_LOG (fallback; dedicated $LOG_NAME not found in $STORAGE_DIR or $FALLBACK_DIR)"
                 rc=0
-                parse_log "$file" || rc=$?
-                [ "$rc" -eq 2 ] && die "step 2: malformed log $file"
+                parse_log "$CONSOLE_LOG" || rc=$?
+                [ "$rc" -eq 2 ] && die "step 2: malformed log $CONSOLE_LOG"
                 exit "$rc"
             fi
-        done
+        fi
         sleep "$poll"
     done
     die "step 2: timed out after $timeout_min min waiting for 'REGRESSION DONE'"
