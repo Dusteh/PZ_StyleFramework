@@ -3,9 +3,8 @@ package dusteh.styleframeworkpreview;
 import me.zed_0xff.zombie_buddy.Exposer;
 
 /**
- * The jar's two ways in, one exposure. ZombieBuddy calls main (mod.info's javaJarFile= and javaPkgName=); Faded Java
- * Loader loads the jar as its own plugin from META-INF/faded-java-mod.json and calls FjlEntry. Either way, Lua gets
- * the preview helper (Preview) through ZombieBuddy's public Exposer API, which FJL provides too.
+ * ZombieBuddy entry point (mod.info's javaJarFile= and javaPkgName=). Exposes the preview helper (Preview) to Lua
+ * through ZombieBuddy's public Exposer API.
  */
 public final class Main {
     private Main() {
