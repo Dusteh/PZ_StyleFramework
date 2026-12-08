@@ -372,6 +372,7 @@ function SF.reachPoint(x0, y0, x1, y1, z, opts)
     if not square or length < 0.01 then
         return nil
     end
+    local startSquare = square
     local walk = { cell = cell, z = z, opts = opts }
     local ux, uy = dx / length, dy / length
     local bestX, bestY = nil, nil
@@ -380,7 +381,7 @@ function SF.reachPoint(x0, y0, x1, y1, z, opts)
         travelled = math.min(travelled + Powers.LINE_STEP, length)
         local nx, ny = x0 + ux * travelled, y0 + uy * travelled
         local next = cell:getGridSquare(math.floor(nx), math.floor(ny), z)
-        if not next or not next:isFree(false) then
+        if not next or not next:isFree(next ~= startSquare) then
             break
         end
         if next ~= square then

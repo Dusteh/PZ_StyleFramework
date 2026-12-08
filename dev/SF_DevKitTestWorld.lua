@@ -47,30 +47,39 @@ function SFTest.powers()
     end
     local east, west = spawn(2), spawn(-2)
     if not east or not west then return print("[SFTest] powers: couldn't spawn the test zombies") end
-    east:setUseless(false)
-    west:setUseless(false)
     local function has(list, c) for _, o in ipairs(list) do if o == c then return true end end return false end
-    local x, y, z = p:getX(), p:getY(), p:getZ()
-    local around = SFP.charactersInArea(x, y, z, 3, { except = p })
-    check(has(around, east) and has(around, west) and not has(around, p), "the area around you holds both zombies")
-    local cone = SFP.charactersInArea(x, y, z, 3, { except = p, cone = { 1, 0, 90 } })
-    check(has(cone, east) and not has(cone, west), "a cone east holds only the east zombie")
-    check(not has(SFP.charactersInArea(x, y, z, 3, { except = p, mindful = true }), east),
-        "a power of the mind skips zombies")
-    local knife = instanceItem("Base.KitchenKnife")
-    west:setPrimaryHandItem(knife)
-    check(SFP.disarm(west, p) == knife and west:getPrimaryHandItem() == nil, "a disarm takes the west zombie's knife")
-    local startX = east:getX()
-    SFP.push(east, x, y, 2)
-    check(SFP.applyStatus(west, "frozen", 1500) and west:isUseless(), "a frozen zombie is useless")
-    local npc
-    SFP.forEachNpc(function(o) if not npc and o:DistTo(p) <= 8 then npc = o end end)
-    local npcFrozen = npc and SFP.applyStatus(npc, "frozen", 1500)
-    local started = getTimestampMs()
-    local stage = 1
+    local spawnAt = getTimestampMs()
+    local started, startX, npc, npcFrozen = nil, nil, nil, nil
+    local stage = 0
+    local function startChecks()
+        east:setUseless(false)
+        west:setUseless(false)
+        local x, y, z = p:getX(), p:getY(), p:getZ()
+        local around = SFP.charactersInArea(x, y, z, 3, { except = p })
+        check(has(around, east) and has(around, west) and not has(around, p), "the area around you holds both zombies")
+        local cone = SFP.charactersInArea(x, y, z, 3, { except = p, cone = { 1, 0, 90 } })
+        check(has(cone, east) and not has(cone, west), "a cone east holds only the east zombie")
+        check(not has(SFP.charactersInArea(x, y, z, 3, { except = p, mindful = true }), east),
+            "a power of the mind skips zombies")
+        local knife = instanceItem("Base.KitchenKnife")
+        west:setPrimaryHandItem(knife)
+        check(SFP.disarm(west, p) == knife and west:getPrimaryHandItem() == nil,
+            "a disarm takes the west zombie's knife")
+        startX = east:getX()
+        SFP.push(east, x, y, 2)
+        check(SFP.applyStatus(west, "frozen", 1500) and west:isUseless(), "a frozen zombie is useless")
+        SFP.forEachNpc(function(o) if not npc and o:DistTo(p) <= 8 then npc = o end end)
+        npcFrozen = npc and SFP.applyStatus(npc, "frozen", 1500)
+        started = getTimestampMs()
+        stage = 1
+    end
     local function tick()
         local now = getTimestampMs()
-        if stage == 1 and now - started >= 800 then
+        if stage == 0 then
+            -- Newly spawned zombies aren't in the world until the next update; freezing earlier triggers body_gone.
+            if (not east:isExistInTheWorld() or not west:isExistInTheWorld()) and now - spawnAt < 1000 then return end
+            startChecks()
+        elseif stage == 1 and now - started >= 800 then
             check(east:getX() - startX >= 1,
                 string.format("the push moved the east zombie %.1f tiles", east:getX() - startX))
             check(SFP.knockDown(east), "a knockdown floors the east zombie")
@@ -159,30 +168,41 @@ function SFTest.minds()
     end
     local list = addZombiesInOutfit(math.floor(p:getX() + 3), math.floor(p:getY()), p:getZ(), 1, "Generic01", 50)
     local zed = list and list:size() > 0 and list:get(0) or nil
-    if zed then
-        zed:setUseless(true)
-        check(SFP.sense(p, 6, 1500, { 0.6, 0.9, 1 }) >= 1, "Sense outlines the zombie 3 tiles east")
-        local rx = SFP.reachPoint(p:getX(), p:getY(), p:getX() + 6, p:getY(), math.floor(p:getZ()))
-        check(rx == nil or rx < p:getX() + 6, "reaching east stops short of 6 tiles or nothing is clear ("
-            .. tostring(rx) .. ")")
-    else
-        lines[#lines + 1] = "skip Sense: couldn't spawn a zombie"
+    if zed then zed:setUseless(true) end
+    local spawnAt = getTimestampMs()
+    local started, npc, before = nil, nil, nil
+    local function startChecks()
+        if zed then
+            check(SFP.sense(p, 6, 1500, { 0.6, 0.9, 1 }) >= 1, "Sense outlines the zombie 3 tiles east")
+            local rx = SFP.reachPoint(p:getX(), p:getY(), p:getX() + 6, p:getY(), math.floor(p:getZ()))
+            check(rx == nil or rx < p:getX() + 6, "reaching east stops short of 6 tiles or nothing is clear ("
+                .. tostring(rx) .. ")")
+        else
+            lines[#lines + 1] = "skip Sense: couldn't spawn a zombie"
+        end
+        SFP.forEachNpc(function(o) if not npc and o:DistTo(p) <= 8 then npc = o end end)
+        before = npc and npc:DistTo(p)
+        if npc then
+            check(SFP.applyStatus(npc, "calm", 1500, p) and SFP.hasStatus(npc, "calm"),
+                "an NPC (" .. tostring(SFP.npcKind(npc)) .. ") is calmed")
+            check(SFP.judgeHit({ attacker = npc, target = p, source = "sftest" }) == true,
+                "a calm NPC's hit is stopped")
+            SFP.clearStatus(npc, "calm")
+            check(SFP.applyStatus(npc, "fleeing", 3000, p), "the NPC is made to flee")
+        else
+            lines[#lines + 1] = "skip calm and flee: no NPC within 8 tiles"
+        end
+        started = getTimestampMs()
     end
-    local npc
-    SFP.forEachNpc(function(o) if not npc and o:DistTo(p) <= 8 then npc = o end end)
-    local before = npc and npc:DistTo(p)
-    if npc then
-        check(SFP.applyStatus(npc, "calm", 1500, p) and SFP.hasStatus(npc, "calm"),
-            "an NPC (" .. tostring(SFP.npcKind(npc)) .. ") is calmed")
-        check(SFP.judgeHit({ attacker = npc, target = p, source = "sftest" }) == true, "a calm NPC's hit is stopped")
-        SFP.clearStatus(npc, "calm")
-        check(SFP.applyStatus(npc, "fleeing", 3000, p), "the NPC is made to flee")
-    else
-        lines[#lines + 1] = "skip calm and flee: no NPC within 8 tiles"
-    end
-    local started = getTimestampMs()
     local function tick()
-        if getTimestampMs() - started < 2500 then return end
+        local now = getTimestampMs()
+        if not started then
+            -- Wait for the spawned zombie to enter the world so its square registers it before reachPoint.
+            if zed and not zed:isExistInTheWorld() and now - spawnAt < 1000 then return end
+            startChecks()
+            return
+        end
+        if now - started < 2500 then return end
         Events.OnTick.Remove(tick)
         if npc then
             check(npc:isDead() or npc:DistTo(p) > before + 1
