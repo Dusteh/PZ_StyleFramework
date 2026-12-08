@@ -146,5 +146,44 @@ else
     ng "clean repo failed tools/lint.sh (rc=$clean_rc, out=$clean_out)"
 fi
 
+# 5. Symlinked file pointing to external .sh file with lint warnings is ignored
+repo_sym_file="$tmpdir/repo_symlink_file"
+ext_file_dir="$tmpdir/external_bad_file"
+init_clean_repo "$repo_sym_file"
+write_bad_files "$ext_file_dir"
+ln -s "$ext_file_dir/bad.sh" "$repo_sym_file/linked_bad.sh"
+set +e
+sym_file_out="$(run_lint "$repo_sym_file" 2>&1)"
+sym_file_rc=$?
+set -e
+if [ "$sym_file_rc" -eq 0 ]; then
+    ok "symlinked file to external file with lint warnings is ignored"
+else
+    ng "symlinked file caused lint failure (rc=$sym_file_rc, out=$sym_file_out)"
+fi
+
+# 6. tools/lint.sh itself passes shellcheck at info severity (e.g. no SC2015)
+set +e
+sc_out="$(mise exec -- shellcheck -S info "$root/tools/lint.sh" 2>&1)"
+sc_rc=$?
+set -e
+if [ "$sc_rc" -eq 0 ]; then
+    ok "shellcheck -S info tools/lint.sh exits 0"
+else
+    ng "shellcheck -S info tools/lint.sh failed (rc=$sc_rc, out=$sc_out)"
+fi
+
+if [ -x /usr/bin/shellcheck ]; then
+    set +e
+    sys_sc_out="$(/usr/bin/shellcheck -S info "$root/tools/lint.sh" 2>&1)"
+    sys_sc_rc=$?
+    set -e
+    if [ "$sys_sc_rc" -eq 0 ]; then
+        ok "/usr/bin/shellcheck -S info tools/lint.sh exits 0"
+    else
+        ng "/usr/bin/shellcheck -S info tools/lint.sh failed (rc=$sys_sc_rc, out=$sys_sc_out)"
+    fi
+fi
+
 echo "Summary: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

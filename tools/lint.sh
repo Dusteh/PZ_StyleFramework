@@ -12,7 +12,7 @@ py_files=()
 sh_files=()
 
 while IFS= read -r -d '' f; do
-    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
     case "$f" in
         *.lua) lua_files+=("$f") ;;
         *.py)  py_files+=("$f") ;;
