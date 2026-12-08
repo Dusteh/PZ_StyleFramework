@@ -34,8 +34,9 @@ while read -r kind mod folder _; do
     [ -n "$jarfile" ] || continue # an FJL plugin of its own: tools/common/build_java.sh builds those
     build="$work/$mod"
     mkdir -p "$build"
+    mapfile -d '' -t java_files < <(find "$src/src" -name '*.java' -print0)
     javac --release 25 -Xlint:all -Xlint:-processing -cp "$game/projectzomboid.jar:$agent:$api" \
-        -d "$build" $(find "$src/src" -name '*.java')
+        -d "$build" "${java_files[@]}"
     cp -r "$src/resources/." "$build/"
     # On stderr: deploy.sh drops this script's stdout, and a failed check must still say why.
     python3 -I "$root/tools/common/check_advice.py" "$build" | tail -n 20 >&2 || { echo "Not built: $mod" >&2; exit 1; }
