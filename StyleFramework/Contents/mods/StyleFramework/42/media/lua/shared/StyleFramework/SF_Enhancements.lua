@@ -215,6 +215,25 @@ function SF.getProgression(character, trackId)
     }
 end
 
+function SF.applyEnhancement(character, trackId, slotIndex, enhId)
+    local data = get_progression_data(character, true)
+    if not data then return false, "Character has no modData" end
+    if not data[trackId] then
+        data[trackId] = { points = 0, equipped = {} }
+    end
+    local state = data[trackId]
+
+    if enhId then
+        state.equipped[slotIndex] = enhId
+    else
+        state.equipped[slotIndex] = nil
+    end
+    trace("applyEnhancement track=" .. tostring(trackId) ..
+        " slot=" .. tostring(slotIndex) .. " enh=" .. tostring(enhId or "nil"))
+    triggerProgressionChanged(character, trackId)
+    return true, nil
+end
+
 function SF.equipEnhancement(character, trackId, slotIndex, enhId)
     if not character then return false, "Character required" end
 
@@ -251,9 +270,11 @@ function SF.equipEnhancement(character, trackId, slotIndex, enhId)
         end
     end
 
-    state.equipped[slotIndex] = enhId
-    trace("equip track=" .. tostring(trackId) .. " slot=" .. tostring(slotIndex) .. " enh=" .. tostring(enhId))
-    triggerProgressionChanged(character, trackId)
+    SF.applyEnhancement(character, trackId, slotIndex, enhId)
+
+    if isClient() and SF.RelayClient then
+        SF.RelayClient.sendEnhancementChange(character, trackId, slotIndex, enhId)
+    end
     return true, nil
 end
 
@@ -264,9 +285,11 @@ function SF.unequipEnhancement(character, trackId, slotIndex)
         return false, "Nothing equipped in this slot"
     end
 
-    state.equipped[slotIndex] = nil
-    trace("unequip track=" .. tostring(trackId) .. " slot=" .. tostring(slotIndex))
-    triggerProgressionChanged(character, trackId)
+    SF.applyEnhancement(character, trackId, slotIndex, nil)
+
+    if isClient() and SF.RelayClient then
+        SF.RelayClient.sendUnequipEnhancement(character, trackId, slotIndex)
+    end
     return true, nil
 end
 

@@ -4,8 +4,8 @@ Read `tools/common/AGENTS.md` first: the conventions all our mod repos share. Th
 
 Style Framework (`StyleFramework`, Lua prefix `SF`) is a standalone framework for combat styles: it reads a
 character's loadout (what's held and worn), picks the style that fits, and drives that style's animations and
-actions. Other mods register styles with it. The README holds the goals, the API and the plan. The core
-(registry, matching, selector, choices, variables) works in game; the style window (a Styles tab of the
+actions. Other mods register styles with it. `README.md` holds the goals and the plan, with a table of contents
+into `docs/` (the API in `docs/api.md`). The core (registry, matching, selector, choices, variables) works in game; the style window (a Styles tab of the
 character window) is written; actions are next.
 
 - Independent of Senator's martial arts mods: never require, load or wrap them, and never copy their code or clips.
@@ -48,7 +48,7 @@ character window) is written; actions are next.
   choose the animation through `SFMove`. AnimSet nodes, ours and the dev kit's, are our own complete nodes that
   name the game's clips (`x_extends` can't reach the game's nodes from a mod, and a mod `fileGuidTable.xml`
   replaces the game's). Never copy the game's nodes or clips, or anything from another mod, into this repo.
-- Every feature ships with its multiplayer relay (see the README's Multiplayer relay): anything other players need
+- Every feature ships with its multiplayer relay (see Multiplayer relay in `docs/abilities.md`): anything other players need
   to see is sent client -> server -> clients, the server checks it and trusts only the sending player object, and
   offline tests cover it with the network stubbed. We don't test real multiplayer, so say "prepared for
   multiplayer but untested".
@@ -56,7 +56,7 @@ character window) is written; actions are next.
   one is reported once and treated as "no", never allowed to stop the selector.
 - The Styles page uses only the public API (`SF.describe`, `SF.choose`, ...): what it needs, other mods' UIs can use
   too. Its text is in `shared/Translate/EN/UI.json`.
-- Keep the README's API tables and the header of `SF_API.lua` in step with the code, and add offline tests for any
+- Keep the API tables in `docs/api.md` and the header of `SF_API.lua` in step with the code, and add offline tests for any
   change to the core.
 
 ## Commands

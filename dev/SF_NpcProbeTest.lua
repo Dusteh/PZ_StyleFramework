@@ -21,19 +21,13 @@
 --                (EoH's "ranged" NPC may still fight hand to hand: the note says which weapon hit)
 --   alife_live   (only by name: NPCProbe.run("alife_live")) a real hostile A-Life NPC attacking you
 -- The player is healed after every test.
+-- The runner and the console commands: SF_NpcProbeRunner.lua (R.spawned: bodies the kit spawned, for cleanup).
 require "StyleFramework/SF_NpcProbe"
+require "StyleFramework/SF_NpcProbeRunner"
 local P = NPCProbe
-local log, who, try = P.log, P.who, P.try
-
-local TEST_TIMEOUT_MS = 120000
-local ABORT, SKIP = {}, {}
-local spawned = {} -- bodies the kit spawned (for cleanup)
-
-local function say(text)
-    print("[NPCProbe] " .. text)
-    local p = getPlayer()
-    if p and HaloTextHelper and HaloTextHelper.addGoodText then HaloTextHelper.addGoodText(p, text) end
-end
+local R = P.runner
+local log, try = P.log, P.try
+local ABORT, SKIP, say = R.ABORT, R.SKIP, R.say
 
 -- The player's hurt state: health, and how many parts carry a wound.
 local WOUND_CHECKS = { "bleeding", "haveBullet", "isCut", "scratched", "isDeepWounded", "bitten" }
@@ -128,7 +122,7 @@ end
 
 -- Tests ---------------------------------------------------------------------------------------------------------
 
-local tests = {}
+local tests = R.tests
 local function test(name, available, fn, byNameOnly)
     tests[#tests + 1] = { name = name, available = available, fn = fn, byNameOnly = byNameOnly }
 end
@@ -288,7 +282,7 @@ local function spawnEoH(kind)
     return function()
         for _, b in ipairs(bodiesNear(x, y, z, 6, "IsoSurvivor")) do
             if not before[b] then
-                spawned[#spawned + 1] = b
+                R.spawned[#R.spawned + 1] = b
                 return b
             end
         end
@@ -389,140 +383,6 @@ test("alife_live", hasALife, function(t)
     t.note("remove the A-Life NPC with NPCProbe.cleanup() or A-Life's own tools")
 end, true)
 
--- Runner -------------------------------------------------------------------------------------------------------
-
-local run = nil
-
-local function writeLog(lines)
-    local writer = nil
-    if getModStorage then
-        local okS, storage = pcall(getModStorage)
-        if okS and storage then
-            local okW, w = pcall(storage.writer, storage, "NPCProbeResults.log")
-            if okW and w then writer = w end
-        end
-    end
-    if not writer then
-        local ok, w = pcall(getFileWriter, "NPCProbeResults.log", true, false)
-        if ok then writer = w end
-    end
-    if writer then
-        for _, line in ipairs(lines) do writer:write(line .. "\n") end
-        writer:close()
-    end
-end
-
-local function finish(entry, status)
-    local t = entry.t
-    for _, fn in ipairs(t.undo) do pcall(fn) end
-    if status == "pass" and #t.failures > 0 then status = "fail" end
-    local line = string.format("result test=%s status=%s%s%s", entry.test.name, status,
-        #t.failures > 0 and (" failures=\"" .. table.concat(t.failures, "; ") .. "\"") or "",
-        (#t.notes > 0 and (" notes=\"" .. table.concat(t.notes, "; ") .. "\"") or "") ..
-        (t.skipped and (" reason=\"" .. t.skipped .. "\"") or ""))
-    print("[NPCProbe] " .. line)
-    run.lines[#run.lines + 1] = line
-    run.counts[status] = (run.counts[status] or 0) + 1
-end
-
-local function start(entry)
-    entry.t = context(entry.test)
-    entry.co = coroutine.create(function() entry.test.fn(entry.t) end)
-    entry.deadline = getTimestampMs() + TEST_TIMEOUT_MS
-    entry.waiting = nil
-    print("[NPCProbe] test " .. entry.test.name)
-end
-
-Events.OnTick.Add(function()
-    if not run then return end
-    local entry = run.queue[run.index]
-    if not entry then
-        local summary = string.format("NPCProbe: %d passed, %d failed, %d skipped", run.counts.pass or 0,
-            run.counts.fail or 0, run.counts.skip or 0)
-        run.lines[#run.lines + 1] = summary
-        writeLog(run.lines)
-        say(summary)
-        run = nil
-        return
-    end
-    if not entry.co then start(entry) end
-    if getTimestampMs() > entry.deadline then
-        entry.t.ok(false, "timed out")
-        finish(entry, "fail")
-        run.index = run.index + 1
-        return
-    end
-    if entry.waiting and not entry.waiting() then return end
-    local ok, yielded = coroutine.resume(entry.co)
-    if not ok then
-        entry.t.ok(false, "error: " .. tostring(yielded))
-        finish(entry, "fail")
-        run.index = run.index + 1
-    elseif coroutine.status(entry.co) == "dead" then
-        finish(entry, "pass")
-        run.index = run.index + 1
-    elseif yielded == ABORT then
-        finish(entry, "fail")
-        run.index = run.index + 1
-    elseif yielded == SKIP then
-        finish(entry, "skip")
-        run.index = run.index + 1
-    else
-        entry.waiting = type(yielded) == "function" and yielded or nil
-    end
-end)
-
-function P.run(filter)
-    if isClient() or isServer() then
-        return say("NPCProbe tests run in single player only")
-    end
-    if run then
-        return say("NPCProbe tests are already running")
-    end
-    run = { queue = {}, index = 1, counts = {}, lines = { "NPCProbe run " .. tostring(filter or "all") } }
-    for _, tst in ipairs(tests) do
-        local named = filter and tst.name:lower():find(filter:lower(), 1, true)
-        if (filter and named) or (not filter and not tst.byNameOnly) then
-            if tst.available() then
-                run.queue[#run.queue + 1] = { test = tst }
-            else
-                local line = "result test=" .. tst.name .. " status=skip reason=\"its NPC mod isn't loaded\""
-                print("[NPCProbe] " .. line)
-                run.lines[#run.lines + 1] = line
-                run.counts.skip = (run.counts.skip or 0) + 1
-            end
-        end
-    end
-    say("NPCProbe: running " .. #run.queue .. " tests")
-end
-
-function P.list()
-    for _, tst in ipairs(tests) do
-        print("[NPCProbe] test " .. tst.name .. (tst.byNameOnly and " (by name only)" or ""))
-    end
-end
-
-function P.spawn(kind)
-    if kind == "alife" then
-        local r, why = spawnALife()
-        return say(r and "A-Life NPC on its way" or why)
-    end
-    if not EOH_DEFS[kind] then
-        return say("NPCProbe.spawn: eoh_melee, eoh_ranged or alife")
-    end
-    if not hasEoH() then return say("Echoes of Humanity isn't loaded") end
-    local find, why = spawnEoH(kind)
-    if not find then return say(why) end
-    local untilMs = getTimestampMs() + 15000
-    local function watch()
-        if find() or getTimestampMs() > untilMs then Events.OnTick.Remove(watch) end
-    end
-    Events.OnTick.Add(watch)
-    say(kind .. " on its way")
-end
-
-function P.cleanup()
-    for _, b in ipairs(spawned) do pcall(removeBody, b) end
-    spawned = {}
-    say("NPCProbe: removed the kit's NPCs")
-end
+-- What SF_NpcProbeRunner.lua's run / spawn / cleanup use.
+R.kit = { context = context, spawnALife = spawnALife, spawnEoH = spawnEoH, eohKinds = EOH_DEFS, hasEoH = hasEoH,
+    removeBody = removeBody }

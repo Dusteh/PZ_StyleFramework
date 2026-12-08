@@ -70,6 +70,50 @@ local function within(x, y, z, ox, oy, oz)
     return dx * dx + dy * dy <= ENGAGE_SQ and z == math.floor(oz)
 end
 
+-- A melee swing queued or running (a "Smack" task).
+local function smacking(brain)
+    if brain.tasks then
+        for _, task in ipairs(brain.tasks) do
+            if task.action == "Smack" then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function enemyBanditNear(brain, x, y, z)
+    for _, other in pairs(BanditZombie.GetAllB()) do
+        local otherBrain = other.brain
+        if otherBrain and otherBrain ~= brain and otherBrain.hostile ~= brain.hostile
+                and within(x, y, z, other.x, other.y, other.z) then
+            return true
+        end
+    end
+    return false
+end
+
+local function hostilePlayerNear(brain, x, y, z)
+    if not brain.hostileP then return false end
+    local players = BanditPlayer and BanditPlayer.GetPlayers()
+    for i = 0, (players and players:size() or 0) - 1 do
+        local player = players:get(i)
+        if player and not player:isDead() and within(x, y, z, player:getX(), player:getY(), player:getZ()) then
+            return true
+        end
+    end
+    return false
+end
+
+local function zombieNear(x, y, z)
+    for _, other in pairs(BanditZombie.GetAllZ()) do
+        if within(x, y, z, other.x, other.y, other.z) then
+            return true
+        end
+    end
+    return false
+end
+
 -- Cheapest first: the bandit's own tasks, then the few bandits and players, then the zombies (thousands, maybe).
 local function fighting(zombie)
     if not zombie:getVariableBoolean("Bandit") or type(BanditZombie) ~= "table" then
@@ -79,36 +123,11 @@ local function fighting(zombie)
     if not brain then
         return false
     end
-    if brain.tasks then
-        for _, task in ipairs(brain.tasks) do
-            if task.action == "Smack" then
-                return true
-            end
-        end
+    if smacking(brain) then
+        return true
     end
     local x, y, z = zombie:getX(), zombie:getY(), math.floor(zombie:getZ())
-    for _, other in pairs(BanditZombie.GetAllB()) do
-        local otherBrain = other.brain
-        if otherBrain and otherBrain ~= brain and otherBrain.hostile ~= brain.hostile
-                and within(x, y, z, other.x, other.y, other.z) then
-            return true
-        end
-    end
-    if brain.hostileP then
-        local players = BanditPlayer and BanditPlayer.GetPlayers()
-        for i = 0, (players and players:size() or 0) - 1 do
-            local player = players:get(i)
-            if player and not player:isDead() and within(x, y, z, player:getX(), player:getY(), player:getZ()) then
-                return true
-            end
-        end
-    end
-    for _, other in pairs(BanditZombie.GetAllZ()) do
-        if within(x, y, z, other.x, other.y, other.z) then
-            return true
-        end
-    end
-    return false
+    return enemyBanditNear(brain, x, y, z) or hostilePlayerNear(brain, x, y, z) or zombieNear(x, y, z)
 end
 
 -- The brain forgets a weapon taken from a bandit (SF.disarm): melee becomes bare hands, a gun's slot runs dry.
@@ -209,7 +228,8 @@ SF.registerNpcKind("bandits", {
         local name = tostring(brain.cid)
         if type(BanditCustom) == "table" and type(BanditCustom.ClanGet) == "function" then
             local ok, clan = pcall(BanditCustom.ClanGet, brain.cid)
-            if ok and type(clan) == "table" and type(clan.general) == "table" and type(clan.general.name) == "string" and clan.general.name ~= "" then
+            if ok and type(clan) == "table" and type(clan.general) == "table"
+                and type(clan.general.name) == "string" and clan.general.name ~= "" then
                 name = clan.general.name
             end
         end
@@ -224,7 +244,8 @@ SF.registerNpcKind("bandits", {
         local ok, all = pcall(BanditCustom.ClanGetAllSorted)
         if not ok or type(all) ~= "table" then return out end
         for cid, clan in pairs(all) do
-            local name = (type(clan) == "table" and type(clan.general) == "table" and type(clan.general.name) == "string" and clan.general.name ~= "")
+            local name = (type(clan) == "table" and type(clan.general) == "table"
+                    and type(clan.general.name) == "string" and clan.general.name ~= "")
                 and clan.general.name or tostring(cid)
             out[#out + 1] = { id = tostring(cid), name = name }
         end
@@ -376,13 +397,10 @@ local function arm(brain)
     end
 end
 
-local function installBandits()
-    if not bandits() then
-        return
-    end
+-- Hits on players and their cry/splash, in installBandits' order; each wrap's result (true when patched).
+local function playerHooks()
     local Model = PlayerDamageModel
-    local Smack = ZombieActions and ZombieActions.Smack
-    local done = {
+    return {
         -- Bandits lands a whole blast as one hit: a soaked one lands, then gives back the share.
         wrap(Model, "BulletHit", function(original, shooter, item, player, ...)
             local stopped, share = judgeBandit(shooter, player, item)
@@ -408,6 +426,13 @@ local function installBandits()
         end),
         muteAfterStop("PlayerVoiceSound"),
         muteAfterStop("Splash"),
+    }
+end
+
+-- Swings, loadout and items, in installBandits' order; each wrap's result (true when patched).
+local function banditHooks()
+    local Smack = ZombieActions and ZombieActions.Smack
+    return {
         wrap(Smack, "onStart", function(original, bandit, task, ...)
             if SF.npcReacting(bandit) then
                 return false
@@ -453,6 +478,14 @@ local function installBandits()
             return Npcs.during(issuing, owner and brainKey(owner), original, zombie, brain, ...)
         end),
     }
+end
+
+local function installBandits()
+    if not bandits() then return end
+    local done = playerHooks()
+    for _, ok in ipairs(banditHooks()) do
+        done[#done + 1] = ok
+    end
     Npcs.logPatched("bandits", { "PlayerDamageModel.BulletHit", "PlayerDamageModel.MeleeHit",
         "PlayerDamageModel.BareHandHit", "BanditCompatibility.PlayerVoiceSound", "BanditCompatibility.Splash",
         "Smack.onStart", "Smack.onWorking", "Bandit.ApplyVisuals", "BanditCompatibility.InstanceItem",
