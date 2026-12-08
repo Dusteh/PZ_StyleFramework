@@ -1,6 +1,7 @@
 -- Abilities: things a player casts or performs on a key, from any mod (spells, sword techniques...). Every mod's
--- abilities share one set of SF.ABILITY_SLOTS slots, each cast with its key (Options > Mods > Style Framework); the
--- player puts any ability they know in any slot, in the Styles tab's ability picker (SF_StylePage.lua). Nothing is slotted
+-- abilities share one set of SF.ABILITY_SLOTS slots, each cast with its key (Options > Mods > Style
+-- Framework); the player puts any ability they know in any slot, in the Styles tab's ability picker
+-- (SF_StylePage.lua). Nothing is slotted
 -- for them: a slot holds what the player put there, and keeps it while the ability is unavailable (its mod off, or
 -- forgotten), so it comes back when the ability does.
 --
@@ -53,6 +54,8 @@
 -- Prepared for multiplayer but untested.
 local SF = require "StyleFramework/SF_Effects"
 require "StyleFramework/SF_Attacks"
+-- Resources, costs, cooldowns and using an ability: SF_AbilityUse.lua, which this file sets up.
+local AbilityUse = require "StyleFramework/SF_AbilityUse"
 
 local Abilities = {}
 SF._Abilities = Abilities
@@ -87,61 +90,11 @@ local function call(fn, ...)
     return result
 end
 
--- Resources -----------------------------------------------------------------------------------------------------
-
-function SF.registerResource(id, def)
-    if type(id) ~= "string" or not id:find("^[%w_]+$") then
-        error("StyleFramework.registerResource: id must be letters, digits and _", 2)
-    end
-    if resources[id] then
-        error("StyleFramework.registerResource: a resource '" .. id .. "' is already registered", 2)
-    end
-    if type(def) ~= "table" or type(def.get) ~= "function" or type(def.spend) ~= "function" then
-        error("StyleFramework.registerResource(" .. id .. "): expected { get = fn, spend = fn }", 2)
-    end
-    resources[id] = { id = id, name = def.name or id, get = def.get, spend = def.spend,
-        serverSpend = def.serverSpend, format = def.format }
-    resourceOrder[#resourceOrder + 1] = id
-    return resources[id]
-end
-
-function SF.getResource(id)
-    return resources[id]
-end
-
--- The resource ids, in the order they were registered (costs are checked, spent and shown in this order).
-function Abilities.resourceOrder()
-    local out = {}
-    for i, id in ipairs(resourceOrder) do
-        out[i] = id
-    end
-    return out
-end
-
--- How a cost in resource id reads: its format, or the number.
-function SF.formatResource(id, amount)
-    local resource = resources[id]
-    if resource and resource.format then
-        local text = call(resource.format, amount)
-        if text ~= nil then
-            return tostring(text)
-        end
-    end
-    return string.format("%g", amount)
-end
-
-SF.registerResource("endurance", {
-    name = "UI_SF_Resource_Endurance",
-    get = function(character)
-        return character:getStats():get(CharacterStat.ENDURANCE)
-    end,
-    spend = function(character, amount)
-        character:getStats():remove(CharacterStat.ENDURANCE, amount)
-    end,
-    format = function(amount)
-        return string.format("%d%%", math.floor(amount * 100 + 0.5))
-    end,
-})
+-- Resources (SF.registerResource, SF.getResource, SF.formatResource, the built-in endurance), costs, cooldowns and
+-- using an ability (SF.abilityCost, SF.abilityCooldown, SF.abilityCooldownLeft, SF.useAbility, SF.useSneakAbility,
+-- SF.useAbilitySlot, Abilities.use and the server's cooldown): SF_AbilityUse.lua.
+AbilityUse.setup(SF, { Abilities = Abilities, abilities = abilities, resources = resources,
+    resourceOrder = resourceOrder, log = log, call = call })
 
 -- Abilities -----------------------------------------------------------------------------------------------------
 
@@ -178,10 +131,11 @@ function SF.registerAbility(def)
     end
     local ability = { id = def.id, group = def.group or "UI_SF_Abilities_Other", name = def.name or def.id,
         description = def.description, colour = def.colour or { 0.8, 0.8, 0.85 }, learn = def.learn,
-        known = def.known, range = def.range or (isTech and 2 or nil), cost = def.cost or {}, cooldown = def.cooldown or 0,
-        inVehicle = def.inVehicle == true, projectile = def.projectile == true,
-        aim = def.aim or (isTech and function(c) return c end or nil), server = def.server, show = def.show,
-        effect = Abilities.EFFECT_PREFIX .. def.id, class = isBlock and "block" or (isSneak and "sneak" or "slot"),
+        known = def.known, range = def.range or (isTech and 2 or nil), cost = def.cost or {},
+        cooldown = def.cooldown or 0, inVehicle = def.inVehicle == true, projectile = def.projectile == true,
+        aim = def.aim or (isTech and function(c) return c end or nil), server = def.server,
+        show = def.show, effect = Abilities.EFFECT_PREFIX .. def.id,
+        class = isBlock and "block" or (isSneak and "sneak" or "slot"),
         technique = isTech or nil, moves = def.moves, onHit = def.onHit }
     -- Fields the framework doesn't use (a mod's own) are kept on the ability untouched.
     for k, v in pairs(def) do
@@ -333,33 +287,6 @@ function SF.knownAbilities(character, group)
     return out
 end
 
--- What using it costs now: { resource = amount }, amounts 0 or more (endurance at most 1).
-function SF.abilityCost(character, ability, heavy)
-    local cost = ability.cost
-    if type(cost) == "function" then
-        cost = call(cost, character, heavy == true)
-    end
-    local out = {}
-    for resource, amount in pairs(type(cost) == "table" and cost or {}) do
-        amount = math.max(tonumber(amount) or 0, 0)
-        if resource == "endurance" then
-            amount = math.min(amount, 1)
-        end
-        if resources[resource] then
-            out[resource] = amount
-        end
-    end
-    return out
-end
-
-function SF.abilityCooldown(character, ability)
-    local value = ability.cooldown
-    if type(value) == "function" then
-        value = call(value, character)
-    end
-    return math.max(tonumber(value) or 0, 0)
-end
-
 -- Slots: what the player put in each, by id, in the character's modData (saved with them, like their style picks).
 
 local function slotData(character)
@@ -389,7 +316,8 @@ function SF.setAbilitySlot(character, slot, id)
     if type(slot) ~= "number" or slot < 1 or slot > SF.ABILITY_SLOTS or slot % 1 ~= 0 then
         return false
     end
-    if id ~= nil and (not SF.knowsAbility(character, id) or abilities[id].class == "block" or abilities[id].class == "sneak") then
+    if id ~= nil and (not SF.knowsAbility(character, id) or
+        abilities[id].class == "block" or abilities[id].class == "sneak") then
         return false
     end
     local slots = slotData(character)
@@ -401,40 +329,6 @@ function SF.setAbilitySlot(character, slot, id)
     slots[slot] = id
     log("ability_slotted", { ability = tostring(id), slot = slot })
     return true
-end
-
--- Cooldowns: the caster's client keeps its own (the window shows it); the server keeps one per player too, so a
--- modified client can't go faster.
-
-local readyAt = {}    -- [playerNum .. ":" .. id] = ms, on the caster's client
-local serverLast = {} -- [onlineId .. ":" .. id] = ms, on the server
-
-local function localKey(character, id)
-    return tostring(character:getPlayerNum()) .. ":" .. id
-end
-
--- Seconds until a local player can use it again (0 when ready).
-function SF.abilityCooldownLeft(character, id)
-    local at = readyAt[localKey(character, id)]
-    if not at then
-        return 0
-    end
-    return math.max(0, (at - getTimestampMs()) / 1000)
-end
-
-function Abilities.serverCooldownReady(caster, ability)
-    local key = tostring(caster:getOnlineID()) .. ":" .. ability.id
-    local now = getTimestampMs()
-    local last = serverLast[key]
-    if last and now - last < SF.abilityCooldown(caster, ability) * 1000 * Abilities.COOLDOWN_SLACK then
-        return false
-    end
-    return true
-end
-
-function Abilities.stampServerCooldown(caster, ability)
-    local key = tostring(caster:getOnlineID()) .. ":" .. ability.id
-    serverLast[key] = getTimestampMs()
 end
 
 -- abilityAimPoint(character, range): where a local player's projectile goes, as { x, y, z, aimed, target }. While
@@ -466,7 +360,8 @@ function SF.abilityAimPoint(character, range)
             return { x = target:getX(), y = target:getY(), z = math.floor(z), aimed = aiming, target = target }
         end
         if aiming then
-            local ok, wx, wy = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(), SF.aimHeight(character))
+            local ok, wx, wy = pcall(ISCoordConversion.ToWorld,
+                getMouseXScaled(), getMouseYScaled(), SF.aimHeight(character))
             if ok and wx and wy then
                 return { x = wx, y = wy, z = math.floor(z), aimed = true }
             end
@@ -476,17 +371,6 @@ function SF.abilityAimPoint(character, range)
     range = tonumber(range) or 1
     return { x = character:getX() + dir:getX() * range, y = character:getY() + dir:getY() * range,
         z = math.floor(z), aimed = aiming }
-end
-
--- useAbility(character, id): a local player uses an ability they know, slotted or not. Returns true, or false, a
--- translation key saying why not, and its argument (the seconds left, the resource lacking). A block ability is
--- refused ("only with the guard"): the guard raises it (SF.useGuardAbility, SF_Block.lua).
-function SF.useAbility(character, id)
-    return Abilities.use(character, id, false, false)
-end
-
-function SF.useSneakAbility(character, id)
-    return Abilities.use(character, id, false, true)
 end
 
 -- Sneak abilities (class = "sneak"): picked on the Styles page's Sneak row, triggered once when entering sneak
@@ -563,86 +447,6 @@ function SF.sneakTick(character)
             SF.useSneakAbility(character, ab.id)
         end
     end
-end
-
--- use(character, id, viaGuard, viaSneak): useAbility, plus guard (viaGuard) and sneak (viaSneak) abilities.
-function Abilities.use(character, id, viaGuard, viaSneak)
-    if not character or character:isDead() then
-        return false, "UI_SF_Ability_Cannot"
-    end
-    local ability = abilities[id]
-    if not ability or not SF.knowsAbility(character, id) then
-        return false, "UI_SF_Ability_Unknown"
-    end
-    if ability.class == "block" and (not viaGuard or not ability.aim) then
-        return false, "UI_SF_Ability_GuardOnly"
-    end
-    if ability.class == "sneak" and not viaSneak then
-        return false, "UI_SF_Ability_Cannot"
-    end
-    -- A channelled ability (SF_Channels.lua) used again while it runs ends it, free.
-    if Abilities.channelRelease and Abilities.channelRelease(character, id) then
-        return true
-    end
-    if character:getVehicle() and not ability.inVehicle then
-        return false, "UI_SF_Ability_Vehicle"
-    end
-    local left = SF.abilityCooldownLeft(character, id)
-    if left > 0 then
-        return false, "UI_SF_Ability_Recharging", string.format("%.1f", left)
-    end
-    local heavy = SF.isHeavyMode(character) == true
-    local cost = SF.abilityCost(character, ability, heavy)
-    for _, resource in ipairs(resourceOrder) do
-        local amount = cost[resource]
-        if amount and amount > 0 and (tonumber(call(resources[resource].get, character)) or 0) < amount then
-            return false, "UI_SF_Ability_NotEnough", getText(resources[resource].name)
-        end
-    end
-    local point = nil
-    if ability.projectile then
-        local okPoint, at = pcall(SF.abilityAimPoint, character, ability.range)
-        if not okPoint then
-            log("ability_aim_failed", { ability = id, error = at })
-            return false, "UI_SF_Ability_Cannot"
-        end
-        point = at
-    end
-    local ok, target, data = pcall(ability.aim, character, heavy, point)
-    if not ok then
-        log("ability_aim_failed", { ability = id, error = target })
-        return false, "UI_SF_Ability_Cannot"
-    end
-    if target == false then
-        return false, data or "UI_SF_Ability_Cannot"
-    end
-    data = data or {}
-    data.heavy = heavy
-    local sent, why = SF.runEffect(character, ability.effect, target or nil, data)
-    if not sent then
-        log("ability_not_sent", { ability = id, why = why })
-        return false, why == "out of range" and "UI_SF_Ability_TooFar" or "UI_SF_Ability_Cannot"
-    end
-    for _, resource in ipairs(resourceOrder) do
-        local amount = cost[resource]
-        if amount and amount > 0 then
-            call(resources[resource].spend, character, amount)
-        end
-    end
-    readyAt[localKey(character, id)] = getTimestampMs() + SF.abilityCooldown(character, ability) * 1000
-    return true
-end
-
--- useAbilitySlot(character, slot): uses what's in a local player's slot. Returns as useAbility does.
-function SF.useAbilitySlot(character, slot)
-    local id = character and SF.getAbilitySlotId(character, slot)
-    if not id then
-        return false, "UI_SF_Ability_EmptySlot", tostring(slot)
-    end
-    if not SF.getAbilitySlot(character, slot) then
-        return false, "UI_SF_Ability_Unavailable"
-    end
-    return SF.useAbility(character, id)
 end
 
 return SF

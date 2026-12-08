@@ -249,7 +249,8 @@ local function installWraps()
         end)
     end
     rawLogger("BodyDamage", "ReduceGeneralHealth")
-    for _, name in ipairs({ "ReduceHealth", "AddDamage", "setHaveBullet", "setCut", "setScratched", "generateDeepWound" }) do
+    for _, name in ipairs({ "ReduceHealth", "AddDamage", "setHaveBullet", "setCut", "setScratched",
+        "generateDeepWound" }) do
         rawLogger("BodyPart", name)
     end
 end
@@ -301,7 +302,7 @@ end)
 -- A-Life body in a vanilla zombie state while A-Life calls it idle as zombieAi=true. Then a "stuck_summary" line.
 local SF = require "StyleFramework/SF_NpcMods"
 
-local function try(object, method, ...)
+local function tryMethod(object, method, ...)
     local fn = object and object[method]
     if type(fn) ~= "function" then return nil end
     local ok, result = pcall(fn, object, ...)
@@ -328,21 +329,37 @@ local function npcsNear(player, radius)
     return found
 end
 
-local function modSigns(c, kind)
-    if kind == "alife" then
-        return "phase=" .. tostring(try(c, "getVariableString", "ALifeCombatPhase"))
-            .. " anim=" .. tostring(ProjectALife and ProjectALife.Animations and ProjectALife.Animations.current
-                and ProjectALife.Animations.current[c] or "-")
-    elseif kind == "bandits" then
-        local brain = c:getModData().brain
-        local task = type(brain) == "table" and type(brain.tasks) == "table" and brain.tasks[1] or nil
-        return "program=" .. tostring(type(brain) == "table" and type(brain.program) == "table" and brain.program.name or "-")
-            .. " task=" .. tostring(task and task.action or "-")
-    elseif kind == "echoes" then
-        return "aiming=" .. tostring(try(c, "isAiming"))
-    end
-    return ""
+-- t[key] when t is a table and that is a table too, else nil.
+local function tableField(t, key)
+    local v = type(t) == "table" and t[key] or nil
+    return type(v) == "table" and v or nil
 end
+
+-- Each NPC mod's own signs of what its NPC is doing.
+local SIGNS = {
+    alife = function(c)
+        local anims = ProjectALife and ProjectALife.Animations
+        local current = anims and anims.current
+        return "phase=" .. tostring(tryMethod(c, "getVariableString", "ALifeCombatPhase"))
+            .. " anim=" .. tostring(current and current[c] or "-")
+    end,
+    bandits = function(c)
+        local brain = c:getModData().brain
+        local tasks, program = tableField(brain, "tasks"), tableField(brain, "program")
+        local task = tasks and tasks[1] or nil
+        return "program=" .. tostring(program and program.name or "-")
+            .. " task=" .. tostring(task and task.action or "-")
+    end,
+    echoes = function(c)
+        return "aiming=" .. tostring(tryMethod(c, "isAiming"))
+    end,
+}
+
+local function modSigns(c, kind)
+    local signs = kind and SIGNS[kind]
+    return signs and signs(c) or ""
+end
+P._modSigns = modSigns
 
 function P.stuck(seconds, radius)
     local player = getPlayer()
@@ -359,21 +376,22 @@ function P.stuck(seconds, radius)
             local c, kind = s.body, s.kind
             local alive = not c:isDead()
             local moved = math.sqrt((c:getX() - s.x) ^ 2 + (c:getY() - s.y) ^ 2)
-            local state = tostring(try(c, "getActionStateName"))
-            local moving = try(c, "isMoving") == true or MOVING_STATES[state] == true
+            local state = tostring(tryMethod(c, "getActionStateName"))
+            local moving = tryMethod(c, "isMoving") == true or MOVING_STATES[state] == true
             local stuck = alive and moving and moved < 0.25
-            local held = try(c, "getPrimaryHandItem")
-            local target = try(c, "getTarget")
+            local held = tryMethod(c, "getPrimaryHandItem")
+            local target = tryMethod(c, "getTarget")
             local tally = byKind[kind] or { npcs = 0, stuck = 0 }
             tally.npcs, tally.stuck = tally.npcs + 1, tally.stuck + (stuck and 1 or 0)
             byKind[kind] = tally
-            local phase = kind == "alife" and try(c, "getVariableString", "ALifeCombatPhase") or nil
-            local zombieAi = kind == "alife" and ZOMBIE_STATES[state] == true and (phase == nil or phase == "" or phase == "idle"
-                or phase == "none")
-            log("stuck_npc", { kind = kind, zombieAi = zombieAi, id = SF.npcId and SF.npcId(c) or "-", stuck = stuck, alive = alive,
-                moved = string.format("%.2f", moved), moving = moving, state = state,
-                bump = tostring(try(c, "getBumpType")), held = held and held:getFullType() or "-",
-                target = target and (SF.npcKind(target) or (instanceof(target, "IsoPlayer") and "player") or "zombie") or "-",
+            local phase = kind == "alife" and tryMethod(c, "getVariableString", "ALifeCombatPhase") or nil
+            local zombieAi = kind == "alife" and ZOMBIE_STATES[state] == true
+                and (phase == nil or phase == "" or phase == "idle" or phase == "none")
+            log("stuck_npc", { kind = kind, zombieAi = zombieAi, id = SF.npcId and SF.npcId(c) or "-", stuck = stuck,
+                alive = alive, moved = string.format("%.2f", moved), moving = moving, state = state,
+                bump = tostring(tryMethod(c, "getBumpType")), held = held and held:getFullType() or "-",
+                target = target and (SF.npcKind(target) or (instanceof(target, "IsoPlayer") and "player")
+                    or "zombie") or "-",
                 dist = string.format("%.1f", c:DistTo(player)), signs = modSigns(c, kind) })
         end
         local parts = {}
@@ -398,25 +416,26 @@ function P.health(radius)
     local kinds = SF._Combat and SF._Combat.kinds or {}
     for _, s in ipairs(npcs) do
         local c, kind = s.body, s.kind
-        local fields = { kind = kind, id = SF.npcId and SF.npcId(c) or "-", health = string.format("%.3f", c:getHealth()),
-            dist = string.format("%.1f", c:DistTo(player)), heal = kinds[kind] and type(kinds[kind].heal) == "function" }
-        local damage = try(c, "getBodyDamage")
+        local fields = { kind = kind, id = SF.npcId and SF.npcId(c) or "-",
+            health = string.format("%.3f", c:getHealth()), dist = string.format("%.1f", c:DistTo(player)),
+            heal = kinds[kind] and type(kinds[kind].heal) == "function" }
+        local damage = tryMethod(c, "getBodyDamage")
         if damage then
-            fields.bodyHealth = tostring(try(damage, "getOverallBodyHealth"))
-            local parts, wounded, what = try(damage, "getBodyParts"), 0, {}
+            fields.bodyHealth = tostring(tryMethod(damage, "getOverallBodyHealth"))
+            local parts, wounded, what = tryMethod(damage, "getBodyParts"), 0, {}
             for i = 0, (parts and parts:size() or 0) - 1 do
                 local part = parts:get(i)
                 local wrong = {}
-                if try(part, "bleeding") then wrong[#wrong + 1] = "bleed" end
-                if try(part, "isDeepWounded") then wrong[#wrong + 1] = "deep" end
-                if try(part, "isCut") then wrong[#wrong + 1] = "cut" end
-                if try(part, "scratched") then wrong[#wrong + 1] = "scratch" end
-                if try(part, "bitten") then wrong[#wrong + 1] = "bite" end
-                if (tonumber(try(part, "getBurnTime")) or 0) > 0 then wrong[#wrong + 1] = "burn" end
+                if tryMethod(part, "bleeding") then wrong[#wrong + 1] = "bleed" end
+                if tryMethod(part, "isDeepWounded") then wrong[#wrong + 1] = "deep" end
+                if tryMethod(part, "isCut") then wrong[#wrong + 1] = "cut" end
+                if tryMethod(part, "scratched") then wrong[#wrong + 1] = "scratch" end
+                if tryMethod(part, "bitten") then wrong[#wrong + 1] = "bite" end
+                if (tonumber(tryMethod(part, "getBurnTime")) or 0) > 0 then wrong[#wrong + 1] = "burn" end
                 if #wrong > 0 then
                     wounded = wounded + 1
-                    what[#what + 1] = tostring(try(part, "getType")) .. ":" .. table.concat(wrong, "+")
-                        .. "@" .. string.format("%.0f", tonumber(try(part, "getHealth")) or -1)
+                    what[#what + 1] = tostring(tryMethod(part, "getType")) .. ":" .. table.concat(wrong, "+")
+                        .. "@" .. string.format("%.0f", tonumber(tryMethod(part, "getHealth")) or -1)
                 end
             end
             fields.woundedParts, fields.wounds = wounded, #what > 0 and table.concat(what, ",") or "-"

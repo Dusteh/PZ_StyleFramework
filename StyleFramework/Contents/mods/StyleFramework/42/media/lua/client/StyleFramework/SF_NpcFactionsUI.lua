@@ -190,15 +190,18 @@ function SF_NpcFactionsWindow:createChildren()
     self:addChild(self.factionListBox)
 
     local btnY = self.height - btnH - 12
-    self.refreshBtn = ISButton:new(rightX, btnY, 100, btnH, tr("UI_SF_NF_Refresh", "Refresh"), self, SF_NpcFactionsWindow.onRefreshClick)
+    self.refreshBtn = ISButton:new(rightX, btnY, 100, btnH, tr("UI_SF_NF_Refresh", "Refresh"), self,
+        SF_NpcFactionsWindow.onRefreshClick)
     self.refreshBtn:initialise()
     self:addChild(self.refreshBtn)
 
-    self.addCustomBtn = ISButton:new(rightX + 108, btnY, 140, btnH, tr("UI_SF_NF_AddCustom", "Add Faction ID"), self, SF_NpcFactionsWindow.onAddCustomClick)
+    self.addCustomBtn = ISButton:new(rightX + 108, btnY, 140, btnH, tr("UI_SF_NF_AddCustom", "Add Faction ID"), self,
+        SF_NpcFactionsWindow.onAddCustomClick)
     self.addCustomBtn:initialise()
     self:addChild(self.addCustomBtn)
 
-    self.clearBtn = ISButton:new(rightX + rightW - 96, btnY, 96, btnH, tr("UI_SF_NF_Clear", "Clear List"), self, SF_NpcFactionsWindow.onClearClick)
+    self.clearBtn = ISButton:new(rightX + rightW - 96, btnY, 96, btnH, tr("UI_SF_NF_Clear", "Clear List"), self,
+        SF_NpcFactionsWindow.onClearClick)
     self.clearBtn:initialise()
     self:addChild(self.clearBtn)
 end
@@ -210,10 +213,12 @@ function SF_NpcFactionsWindow:prerender()
     local rightX = pad + 200 + 12
 
     self:drawText(tr("UI_SF_NF_Mods", "Mod Apply Lists"), pad, topY, 0.92, 0.95, 1.0, 1.0, UIFont.Small)
-    self:drawText(tr("UI_SF_NF_Factions", "Loaded NPC Factions (click to toggle)"), rightX, topY, 0.92, 0.95, 1.0, 1.0, UIFont.Small)
+    self:drawText(tr("UI_SF_NF_Factions", "Loaded NPC Factions (click to toggle)"), rightX, topY,
+        0.92, 0.95, 1.0, 1.0, UIFont.Small)
 
     local activeMod = self:getSelectedList()
-    local desc = activeMod and tr(activeMod.description, activeMod.description) or tr("UI_SF_NF_NoMods", "No mod apply lists registered.")
+    local desc = activeMod and tr(activeMod.description, activeMod.description)
+        or tr("UI_SF_NF_NoMods", "No mod apply lists registered.")
     self:drawText(desc, rightX, topY + 22, 0.78, 0.84, 0.92, 0.95, UIFont.Small)
 end
 

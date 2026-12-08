@@ -94,6 +94,58 @@ Events.OnKeyPressed.Add(function(key)
     end
 end)
 
+-- Forgets every held slot (no player, dead, or typing in the chat).
+local function releaseAllSlots()
+    for slot in pairs(slotDown) do
+        slotDown[slot] = nil
+        slotHold[slot] = nil
+    end
+end
+
+-- Whether a slot's key option is bound and its key is down now.
+local function slotKeyDown(option)
+    local key = option and option:getValue() or Keyboard.KEY_NONE
+    return key ~= Keyboard.KEY_NONE and isKeyDown(key)
+end
+
+-- Key up: a hold channel still channeling stops ("released"); the slot is no longer down or held.
+local function releaseSlot(character, slot)
+    if slotDown[slot] then
+        local ab = SF.getAbilitySlot(character, slot)
+        if ab and SF.isHoldChannel and SF.isHoldChannel(ab.id)
+            and SF.isChanneling and SF.isChanneling(character, ab.id) then
+            SF.stopChannel(character, ab.id, "released")
+        end
+    end
+    slotDown[slot] = nil
+    slotHold[slot] = nil
+end
+
+-- Fresh key-down: fire immediately and arm hold-to-repeat for non-channeled abilities.
+local function pressSlot(character, slot)
+    slotDown[slot] = true
+    lastUsedSlot = slot
+    local ok, why, arg = SF.useAbilitySlot(character, slot)
+    SF.reportAbility(character, ok, why, arg)
+    local ability = SF.getAbilitySlot(character, slot)
+    slotHold[slot] = canRepeat(ability) and (ok or why == "UI_SF_Ability_Recharging") or nil
+end
+
+-- Held down: silently wait through cooldown, then cast again until endurance runs out.
+local function repeatSlot(character, slot)
+    local ability = SF.getAbilitySlot(character, slot)
+    if not canRepeat(ability) then
+        slotHold[slot] = nil
+    elseif SF.abilityCooldownLeft(character, ability.id) <= 0 then
+        lastUsedSlot = slot
+        local ok, why, arg = SF.useAbilitySlot(character, slot)
+        if not ok and why ~= "UI_SF_Ability_Recharging" then
+            SF.reportAbility(character, ok, why, arg)
+            slotHold[slot] = nil
+        end
+    end
+end
+
 -- Poll SF HK 1..3 via isKeyDown so casts fire on key-down (not release) and non-channeled abilities repeat smoothly
 -- while held until endurance runs out or the key is released.
 Events.OnTick.Add(function()
@@ -102,45 +154,16 @@ Events.OnTick.Add(function()
     end
     local character = getSpecificPlayer(0)
     if not character or character:isDead() or chatFocused() then
-        for slot in pairs(slotDown) do
-            slotDown[slot] = nil
-            slotHold[slot] = nil
-        end
+        releaseAllSlots()
         return
     end
     for slot, option in ipairs(SFO.abilityKeys or {}) do
-        local key = option and option:getValue() or Keyboard.KEY_NONE
-        local down = key ~= Keyboard.KEY_NONE and isKeyDown(key)
-        if not down then
-            if slotDown[slot] then
-                local ab = SF.getAbilitySlot(character, slot)
-                if ab and SF.isHoldChannel and SF.isHoldChannel(ab.id) and SF.isChanneling and SF.isChanneling(character, ab.id) then
-                    SF.stopChannel(character, ab.id, "released")
-                end
-            end
-            slotDown[slot] = nil
-            slotHold[slot] = nil
+        if not slotKeyDown(option) then
+            releaseSlot(character, slot)
         elseif not slotDown[slot] then
-            -- Fresh key-down: fire immediately and arm hold-to-repeat for non-channeled abilities.
-            slotDown[slot] = true
-            lastUsedSlot = slot
-            local ok, why, arg = SF.useAbilitySlot(character, slot)
-            SF.reportAbility(character, ok, why, arg)
-            local ability = SF.getAbilitySlot(character, slot)
-            slotHold[slot] = canRepeat(ability) and (ok or why == "UI_SF_Ability_Recharging") or nil
+            pressSlot(character, slot)
         elseif slotHold[slot] then
-            -- Held down: silently wait through cooldown, then cast again until endurance runs out.
-            local ability = SF.getAbilitySlot(character, slot)
-            if not canRepeat(ability) then
-                slotHold[slot] = nil
-            elseif SF.abilityCooldownLeft(character, ability.id) <= 0 then
-                lastUsedSlot = slot
-                local ok, why, arg = SF.useAbilitySlot(character, slot)
-                if not ok and why ~= "UI_SF_Ability_Recharging" then
-                    SF.reportAbility(character, ok, why, arg)
-                    slotHold[slot] = nil
-                end
-            end
+            repeatSlot(character, slot)
         end
     end
 end)
@@ -182,8 +205,10 @@ if Events and Events.OnPreUIDraw then
         end
         local frac = math.min(1, math.max(0, left / total))
         local zoom = getCore():getZoom(0)
-        local sx = (IsoUtils.XToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0) - getCameraOffX()) / zoom
-        local sy = (IsoUtils.YToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0) - getCameraOffY()) / zoom
+        local sx = (IsoUtils.XToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0)
+            - getCameraOffX()) / zoom
+        local sy = (IsoUtils.YToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0)
+            - getCameraOffY()) / zoom
         local w, h = BAR_W / zoom, BAR_H / zoom
         local x, y = sx - w / 2, sy - h / 2
         local c = ability.colour or { 0.75, 0.85, 1.0 }

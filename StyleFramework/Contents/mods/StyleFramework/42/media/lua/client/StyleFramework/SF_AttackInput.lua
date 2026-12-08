@@ -3,7 +3,8 @@
 -- per-click gate), swings are counted from the game's own swing events, hits run the item's layer, and
 -- the Heavy attacks key (SF_Options.lua, Caps Lock by default) turns heavy attacks on and off, and the guard is up
 -- while the Guard key is held (the keyboard player only; not while a placement cursor or the chat has the key), with
--- the item's guard pose (SFGuardPose) and, at rest, its rest pose (SFRestPose), and the weapon is kept in the next move's grip (SF_Grip.lua).
+-- the item's guard pose (SFGuardPose) and, at rest, its rest pose (SFRestPose), and the weapon is kept in the next
+-- move's grip (SF_Grip.lua).
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Guard"
