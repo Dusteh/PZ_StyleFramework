@@ -8,11 +8,7 @@ uv = "latest"
 
 [tasks.lint]
 description = "Lint Lua, Python, and shell scripts"
-run = """
-luacheck --no-global --no-unused-args .
-ruff check .
-shellcheck deploy.sh release.sh
-"""
+run = "bash tools/lint.sh"
 
 [tasks.test]
 description = "Run offline Lua 5.1 unit tests"
