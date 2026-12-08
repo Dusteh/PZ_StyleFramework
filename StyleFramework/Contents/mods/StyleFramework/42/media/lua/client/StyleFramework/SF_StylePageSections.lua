@@ -10,8 +10,12 @@ local Common = require "StyleFramework/SF_StylePageCommon"
 local FONT_HGT_SMALL, PAD, WIDTH = Common.FONT_HGT_SMALL, Common.PAD, Common.WIDTH
 local BUTTON_HGT, DETAIL_LINES, setJoypadRows = Common.BUTTON_HGT, Common.DETAIL_LINES, Common.setJoypadRows
 local POSE_NAMES, tr, chainButtonLabel = SFStyleView.POSE_NAMES, SFStyleView.tr, SFStyleView.chainButtonLabel
+local heldName = SFStyleView.heldName
+
+local ITEM_SLOTS_PER_PAGE = 5
 
 local Sections = {}
+Sections.ITEM_SLOTS_PER_PAGE = ITEM_SLOTS_PER_PAGE
 
 -- The fixed sections in order: key, heading text key, and the page methods its ability and chain buttons call.
 local FIXED = {
@@ -196,6 +200,133 @@ local function packSections(page, rowVis, main)
     return y, joyRows
 end
 
+-- Held items (primary, then distinct secondary) that expose item-bound ability slots (1..55).
+local function heldItemSlotEntries(player, loadout)
+    if not player or not loadout or not SF.getItemAbilitySlotCount then
+        return {}
+    end
+    local entries, seen = {}, {}
+    for _, item in ipairs({ loadout.primary or false, loadout.secondary or false }) do
+        if item and not seen[item] then
+            seen[item] = true
+            local count = SF.getItemAbilitySlotCount(item, player)
+            if count > 0 then
+                local name = heldName(item)
+                for slot = 1, count do
+                    entries[#entries + 1] = { item = item, slot = slot, count = count, name = name }
+                end
+            end
+        end
+    end
+    return entries
+end
+
+-- Lazily adds the paged item-slot rows and prev/next pager below the hotkey sections on first use.
+local function ensureItemSlotSections(page)
+    if page.itemSlotSectionsCreated then
+        return
+    end
+    page.itemSlotSectionsCreated = true
+    page.itemSlotPage = page.itemSlotPage or 1
+    page.itemSlotRowEntries = {}
+    local y = page.headerH + (page.mainHeight or 0)
+    for row = 1, ITEM_SLOTS_PER_PAGE do
+        y = addSection(page, "itemSlot" .. row, "", {
+            function(target)
+                local entry = target.itemSlotRowEntries and target.itemSlotRowEntries[row]
+                if entry then
+                    target:openItemAbilities(entry.item, entry.slot)
+                end
+            end,
+            function(target)
+                local entry = target.itemSlotRowEntries and target.itemSlotRowEntries[row]
+                if entry then
+                    target:openItemSlotTechnique(entry.item, entry.slot)
+                end
+            end,
+        }, y)
+    end
+    addSection(page, "itemSlotPager", "", {
+        function(target)
+            if (target.itemSlotPage or 1) > 1 then
+                target.itemSlotPage = target.itemSlotPage - 1
+                target:updateMain()
+            end
+        end,
+        function(target)
+            if (target.itemSlotPage or 1) < (target.itemSlotTotalPages or 1) then
+                target.itemSlotPage = (target.itemSlotPage or 1) + 1
+                target:updateMain()
+            end
+        end,
+    }, y)
+end
+
+-- Updates the paged item-bound ability slot rows and pager controls into rowVis.
+local function updateItemSlots(page, player, loadout, rowVis)
+    local entries = heldItemSlotEntries(player, loadout)
+    if #entries == 0 then
+        page.itemSlotEntries = {}
+        page.itemSlotTotalPages = 1
+        page.itemSlotPage = 1
+        if page.itemSlotSectionsCreated then
+            page.itemSlotRowEntries = {}
+            for row = 1, ITEM_SLOTS_PER_PAGE do
+                rowVis["itemSlot" .. row] = { left = false, right = false }
+            end
+            rowVis.itemSlotPager = { left = false, right = false }
+        end
+        return
+    end
+    ensureItemSlotSections(page)
+    local b = page.mainButtons
+    local total = #entries
+    local totalPages = math.max(1, math.ceil(total / ITEM_SLOTS_PER_PAGE))
+    local curPage = math.max(1, math.min(page.itemSlotPage or 1, totalPages))
+    page.itemSlotPage = curPage
+    page.itemSlotTotalPages = totalPages
+    page.itemSlotEntries = entries
+    page.itemSlotRowEntries = {}
+    local startIdx = (curPage - 1) * ITEM_SLOTS_PER_PAGE + 1
+    for row = 1, ITEM_SLOTS_PER_PAGE do
+        local key = "itemSlot" .. row
+        local entry = entries[startIdx + row - 1]
+        page.itemSlotRowEntries[row] = entry
+        if entry then
+            local id = SF.getItemAbilitySlotId(entry.item, entry.slot)
+            local ability = player and SF.getItemAbilitySlot(player, entry.item, entry.slot)
+            local what = ability and tr(ability.name)
+                or (id and getText("UI_SF_Abilities_Unavailable") or getText("UI_SF_Abilities_Empty"))
+            local head = page.headingsByKey[key]
+            if head then
+                head.text = getText("UI_SF_Sec_ItemSlot", entry.name .. " #" .. entry.slot, what)
+            end
+            b[key].ability:setTitle(what)
+            b[key].ability:setEnable(true)
+            b[key].ability:setTooltip(getText("UI_SF_ItemSlotPick_tooltip"))
+            local hasTech = updateTechnique(b[key].chain, player, ability)
+            rowVis[key] = { left = true, right = hasTech }
+        else
+            rowVis[key] = { left = false, right = false }
+        end
+    end
+    if totalPages > 1 then
+        local head = page.headingsByKey.itemSlotPager
+        if head then
+            head.text = getText("UI_SF_ItemSlot_Page", curPage, totalPages)
+        end
+        b.itemSlotPager.ability:setTitle(getText("UI_SF_PagePrev"))
+        b.itemSlotPager.ability:setEnable(curPage > 1)
+        b.itemSlotPager.ability:setTooltip(getText("UI_SF_PagePrev_tooltip"))
+        b.itemSlotPager.chain:setTitle(getText("UI_SF_PageNext"))
+        b.itemSlotPager.chain:setEnable(curPage < totalPages)
+        b.itemSlotPager.chain:setTooltip(getText("UI_SF_PageNext_tooltip"))
+        rowVis.itemSlotPager = { left = true, right = true }
+    else
+        rowVis.itemSlotPager = { left = false, right = false }
+    end
+end
+
 -- The section buttons' titles, enablement, and dynamic visibility/layout (hides unused left/right buttons and
 -- collapses sections with nothing to pick, like School when not holding a focus or Aiming Stance with no melee weapon).
 -- The page's updateMain method.
@@ -215,6 +346,7 @@ function Sections.updateMain(self)
         local key, vis = updateHotkey(self, player, slot)
         rowVis[key] = vis
     end
+    updateItemSlots(self, player, view.loadout, rowVis)
     local y, joyRows = packSections(self, rowVis, main)
     setJoypadRows(self, joyRows)
     self.mainHeight = y - self.headerH
