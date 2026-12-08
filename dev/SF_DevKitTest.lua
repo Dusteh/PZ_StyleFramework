@@ -208,7 +208,7 @@ local function checkSparkAim(t)
             pcall(player.setIsAiming, player, true)
             local aimed = SF.abilityAimPoint(player, 5)
             local okMouse, mx, my = pcall(ISCoordConversion.ToWorld, getMouseXScaled(), getMouseYScaled(),
-                player:getZ())
+                SF.aimHeight(player))
             pcall(player.setIsAiming, player, aimingWas)
             check(aimed.aimed and okMouse and math.abs(aimed.x - mx) < 0.05 and math.abs(aimed.y - my) < 0.05,
                 "aim held: the mouse cursor (" .. string.format("%.1f, %.1f", aimed.x, aimed.y) .. ")")
@@ -255,9 +255,9 @@ local function checkStylesTab(t)
             page:setView("main")
             local sections = 0
             for _ in pairs(page.mainButtons) do sections = sections + 1 end
-            check(sections == 4 + SF.ABILITY_SLOTS,
-                "the Styles page has a section per input (attack/guard/sneak/rest + HK)")
-            check(page.mainButtons.guard.ability.enabled and not page.mainButtons.hk1.chain.enabled,
+            check(sections == 5 + SF.ABILITY_SLOTS,
+                "the Styles page has a section per input (attack/aim/guard/sneak/rest + HK)")
+            check(page.mainButtons.guard.ability:isEnabled() and not page.mainButtons.hk1.chain:isEnabled(),
                 "the guard ability opens the block pick; HK chains are placeholders")
             page:openAbilities(1)
             check(page.view == "abilities" and page.abilityPicker.slot == 1, "the HK row opens the picker on its slot")
