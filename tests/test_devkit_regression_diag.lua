@@ -150,51 +150,41 @@ local function gameStart(ctx)
     for _, fn in ipairs(ctx.starts) do fn() end
 end
 
--- Marker only in ~/Zomboid/Lua: found there, consumed, and the run starts 5 s later.
+-- Marker in ~/Zomboid/Lua: ignored; OnGameStart never auto-starts tests.
 local function markerInLuaDir(check, ctx)
     ctx.luaFiles = { ["regression.autorun"] = "autorun\n" }
     stubWorld(ctx, modStorage({}))
     stubSuites(ctx)
     if not load(check, ctx) then return end
     gameStart(ctx)
-    check(indexOf(ctx, "[SFTest] autorun marker: found at " .. LUA_MARKER) ~= nil,
-        "regression diag: the marker in ~/Zomboid/Lua is found and said: " .. tostring(ctx.said[1]))
-    check(ctx.luaFiles["regression.autorun"] == "", "regression diag: the ~/Zomboid/Lua marker is consumed (emptied)")
-    for _ = 1, 51 do tick(ctx, 100) end
-    check(ctx.order[1] == "run", "regression diag: the run starts from the ~/Zomboid/Lua marker")
+    check(ctx.luaFiles["regression.autorun"] == "autorun\n", "regression diag: ~/Zomboid/Lua marker is ignored")
+    for _ = 1, 100 do tick(ctx, 100) end
+    check(#ctx.order == 0, "regression diag: ~/Zomboid/Lua marker does not auto-start a run")
 end
 
--- Marker in mod storage: found there (the existing path), and said.
+-- Marker in mod storage: ignored; OnGameStart never auto-starts tests.
 local function markerInStorage(check, ctx)
-    stubWorld(ctx, modStorage({ ["regression.autorun"] = true }))
+    local st = modStorage({ ["regression.autorun"] = true })
+    stubWorld(ctx, st)
     stubSuites(ctx)
     if not load(check, ctx) then return end
     gameStart(ctx)
-    check(indexOf(ctx, "[SFTest] autorun marker: found at " .. STORAGE_MARKER) ~= nil,
-        "regression diag: the marker in mod storage is found and said")
+    check(st.files["regression.autorun"] == true and #st.deleted == 0,
+        "regression diag: mod storage marker is ignored")
+    for _ = 1, 100 do tick(ctx, 100) end
+    check(#ctx.order == 0, "regression diag: mod storage marker does not auto-start a run")
 end
 
--- No marker anywhere (and an empty, already-consumed one in ~/Zomboid/Lua): one "not found" line naming both paths.
+-- No marker anywhere: quiet, no run, SFTest.regression still wired.
 local function markerAbsent(check, ctx)
     ctx.luaFiles = { ["regression.autorun"] = "" }
     stubWorld(ctx, modStorage({}))
     stubSuites(ctx)
     if not load(check, ctx) then return end
     gameStart(ctx)
-    local line = saidMatching(ctx, "^%[SFTest%] autorun marker: not found %(checked ")
-    check(line ~= nil and line:find(STORAGE_MARKER, 1, true) ~= nil and line:find(LUA_MARKER, 1, true) ~= nil,
-        "regression diag: not found names both checked paths: " .. tostring(line))
+    check(SFTest.regression == SFRegression.run, "regression diag: SFTest.regression is wired on OnGameStart")
     for _ = 1, 100 do tick(ctx, 100) end
     check(#ctx.order == 0, "regression diag: no marker, no run")
-
-    local bare = { here = ctx.here }
-    stubWorld(bare, nil)
-    stubSuites(bare)
-    if not load(check, bare) then return end
-    gameStart(bare)
-    line = saidMatching(bare, "^%[SFTest%] autorun marker: not found")
-    check(line ~= nil and line:find("getModStorage", 1, true) ~= nil,
-        "regression diag: without getModStorage the line says why: " .. tostring(line))
 end
 
 -- Mod storage's writer errors: the attempt is reported and getFileWriter gets the log.

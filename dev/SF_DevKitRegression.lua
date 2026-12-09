@@ -6,9 +6,8 @@
 --                    shrine's window. Results in ~/Zomboid/mod_storage/StyleFramework/StyleFrameworkRegression.log
 --                    (~/Zomboid/Lua/ when mod storage is unavailable or refuses it) and the console, ending with
 --                    "REGRESSION: N checks, F failed" then "REGRESSION DONE".
---   Auto-start:      a file regression.autorun in the mod storage (deleted) or a non-empty one in ~/Zomboid/Lua
---                    (emptied) starts it 5 s after OnGameStart; OnGameStart always prints
---                    "[SFTest] autorun marker: found at <path>" or "... not found (checked <paths and why>)".
+--   Manual-only:     auto-start on OnGameStart is disabled; run SFTest.regression() or SFRegression.run() manually
+--                    from the debug console.
 --   Failures:        each failing check is its own console line "[SFTest] FAIL <name>: <reason>", and the totals
 --                    line is followed by "[SFTest] failing checks (F):" and the names.
 --
@@ -403,15 +402,6 @@ end
 
 local function onGameStart()
     if SFTest then SFTest.regression = R.run end
-    if not takeMarker() then return end
-    local at = getTimestampMs() + R.AUTORUN_DELAY_MS
-    local function wait()
-        if getTimestampMs() < at then return end
-        Events.OnTick.Remove(wait)
-        print("[SFTest] regression.autorun found: starting the regression")
-        R.run()
-    end
-    Events.OnTick.Add(wait)
 end
 
 Events.OnGameStart.Add(onGameStart)

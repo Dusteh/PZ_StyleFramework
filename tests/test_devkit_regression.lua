@@ -209,7 +209,7 @@ local function fallbackLog(check, ctx)
         "regression: it says the log went to ~/Zomboid/Lua")
 end
 
--- The marker: present, it's deleted and the run starts 5 s after OnGameStart; absent, nothing runs.
+-- Manual-only: OnGameStart wires SFTest.regression and never auto-starts, even if a marker exists.
 local function marker(check, ctx)
     ctx.storage = modStorage({ ["regression.autorun"] = true })
     stubWorld(ctx, ctx.storage)
@@ -217,23 +217,11 @@ local function marker(check, ctx)
     if not load(check, ctx) then return end
     check(#ctx.starts == 1, "regression: one OnGameStart handler is added")
     for _, fn in ipairs(ctx.starts) do fn() end
-    check(ctx.storage.deleted[1] == "regression.autorun" and not ctx.storage.files["regression.autorun"],
-        "regression: the autorun marker is deleted")
-    for _ = 1, 49 do tick(ctx, 100) end
-    check(#ctx.order == 0, "regression: nothing runs before 5 s")
-    tick(ctx, 100)
-    check(ctx.order[1] == "run", "regression: the run starts 5 s after OnGameStart")
-    check(drive(ctx, 2000), "regression: the autorun reaches REGRESSION DONE")
-
-    local quiet = {}
-    ctx.storage = modStorage({})
-    stubWorld(quiet, ctx.storage)
-    quiet.here = ctx.here
-    stubSuites(quiet)
-    if not load(check, quiet) then return end
-    for _, fn in ipairs(quiet.starts) do fn() end
-    for _ = 1, 100 do tick(quiet, 100) end
-    check(#quiet.order == 0 and #ctx.storage.deleted == 0, "regression: no marker, no run and nothing deleted")
+    check(SFTest.regression == SFRegression.run, "regression: OnGameStart wires SFTest.regression")
+    check(#ctx.storage.deleted == 0 and ctx.storage.files["regression.autorun"] == true,
+        "regression: autorun marker is ignored and not deleted")
+    for _ = 1, 100 do tick(ctx, 100) end
+    check(#ctx.order == 0, "regression: nothing auto-starts after OnGameStart")
 end
 
 return function(T)
