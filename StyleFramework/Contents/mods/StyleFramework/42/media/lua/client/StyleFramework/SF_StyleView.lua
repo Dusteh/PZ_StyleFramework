@@ -92,7 +92,28 @@ local function addIds(parts, prefix, list)
     end
 end
 
--- A key that changes whenever anything in the view (or the hotkey slots) does.
+-- Held items' item-bound ability slot state (only appended when at least one held item has slots).
+local function addItemSlotParts(parts, player, loadout)
+    if not SF.getItemAbilitySlotCount or not loadout then
+        return
+    end
+    local seen = {}
+    for _, item in ipairs({ loadout.primary or false, loadout.secondary or false }) do
+        if item and not seen[item] then
+            seen[item] = true
+            local count = SF.getItemAbilitySlotCount(item, player)
+            if count > 0 then
+                local ids = {}
+                for slot = 1, count do
+                    ids[slot] = tostring(SF.getItemAbilitySlotId(item, slot))
+                end
+                parts[#parts + 1] = "I" .. count .. ":" .. table.concat(ids, ",")
+            end
+        end
+    end
+end
+
+-- A key that changes whenever anything in the view (or the hotkey / item-bound slots) does.
 local function viewKey(player, view)
     local nextStep, heavyStyle = view.next, view.heavyStyle
     local parts = { view.loadout.signature, tostring(view.source), nextStep and nextStep.ref or "-" }
@@ -113,6 +134,7 @@ local function viewKey(player, view)
     for slot = 1, SF.ABILITY_SLOTS do
         parts[#parts + 1] = tostring(SF.getAbilitySlotId(player, slot))
     end
+    addItemSlotParts(parts, player, view.loadout)
     return table.concat(parts, "|")
 end
 

@@ -56,11 +56,14 @@ local SF = require "StyleFramework/SF_Effects"
 require "StyleFramework/SF_Attacks"
 -- Resources, costs, cooldowns and using an ability: SF_AbilityUse.lua, which this file sets up.
 local AbilityUse = require "StyleFramework/SF_AbilityUse"
+-- Per-item bound ability slots: SF_ItemAbilities.lua, which this file sets up.
+local ItemAbilities = require "StyleFramework/SF_ItemAbilities"
 
 local Abilities = {}
 SF._Abilities = Abilities
 
 SF.ABILITY_SLOTS = 3
+SF.MAX_ITEM_ABILITY_SLOTS = 55
 Abilities.COOLDOWN_SLACK = 0.8 -- the server takes a reuse after this share of the cooldown (lag between the two)
 Abilities.EFFECT_PREFIX = "sf:ability:"
 
@@ -95,6 +98,9 @@ end
 -- SF.useAbilitySlot, Abilities.use and the server's cooldown): SF_AbilityUse.lua.
 AbilityUse.setup(SF, { Abilities = Abilities, abilities = abilities, resources = resources,
     resourceOrder = resourceOrder, log = log, call = call })
+-- Per-item bound ability slots (SF.registerItemAbilitySlots, SF.getItemAbilitySlotCount, SF.getItemAbilitySlotId,
+-- SF.getItemAbilitySlot, SF.setItemAbilitySlot, SF.useItemAbilitySlot): SF_ItemAbilities.lua.
+ItemAbilities.setup(SF, { abilities = abilities, log = log, call = call })
 
 -- Abilities -----------------------------------------------------------------------------------------------------
 
