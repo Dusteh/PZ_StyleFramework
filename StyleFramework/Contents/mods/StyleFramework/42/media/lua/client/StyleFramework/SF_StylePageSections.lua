@@ -200,7 +200,7 @@ local function packSections(page, rowVis, main)
     return y, joyRows
 end
 
--- Held items (primary, then distinct secondary) that expose item-bound ability slots (1..55).
+-- Held items (primary, then distinct secondary) and empty primary hand that expose bound ability slots (1..55).
 local function heldItemSlotEntries(player, loadout)
     if not player or not loadout or not SF.getItemAbilitySlotCount then
         return {}
@@ -215,6 +215,15 @@ local function heldItemSlotEntries(player, loadout)
                 for slot = 1, count do
                     entries[#entries + 1] = { item = item, slot = slot, count = count, name = name }
                 end
+            end
+        end
+    end
+    if not loadout.primary and SF.EMPTY_HAND_ITEM then
+        local count = SF.getItemAbilitySlotCount(SF.EMPTY_HAND_ITEM, player)
+        if count > 0 then
+            local name = getText("UI_SF_EmptyHands")
+            for slot = 1, count do
+                entries[#entries + 1] = { item = SF.EMPTY_HAND_ITEM, slot = slot, count = count, name = name }
             end
         end
     end
@@ -293,7 +302,7 @@ local function updateItemSlots(page, player, loadout, rowVis)
         local entry = entries[startIdx + row - 1]
         page.itemSlotRowEntries[row] = entry
         if entry then
-            local id = SF.getItemAbilitySlotId(entry.item, entry.slot)
+            local id = SF.getItemAbilitySlotId(entry.item, entry.slot, player)
             local ability = player and SF.getItemAbilitySlot(player, entry.item, entry.slot)
             local what = ability and tr(ability.name)
                 or (id and getText("UI_SF_Abilities_Unavailable") or getText("UI_SF_Abilities_Empty"))

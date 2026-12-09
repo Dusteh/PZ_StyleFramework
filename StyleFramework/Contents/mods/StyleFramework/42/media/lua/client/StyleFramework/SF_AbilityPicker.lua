@@ -166,7 +166,7 @@ local function rowsKey(player, targetItem)
         local count = SF.getItemAbilitySlotCount(targetItem, player)
         parts[#parts + 1] = "item:" .. tostring(count)
         for slot = 1, count do
-            parts[#parts + 1] = tostring(SF.getItemAbilitySlotId(targetItem, slot))
+            parts[#parts + 1] = tostring(SF.getItemAbilitySlotId(targetItem, slot, player))
         end
     else
         for slot = 1, SF.ABILITY_SLOTS do
@@ -267,7 +267,9 @@ function SFAbilityPicker:updateButtons()
     self.saveButton:setEnable(ability ~= nil)
     if targeted then
         if self.targetItem then
-            local name = self.targetItem.getDisplayName and self.targetItem:getDisplayName() or ""
+            local name = self.targetItem == SF.EMPTY_HAND_ITEM and getText("UI_SF_EmptyHands")
+                or (type(self.targetItem) ~= "string" and self.targetItem.getDisplayName
+                    and self.targetItem:getDisplayName() or "")
             self.saveButton:setTooltip(getText("UI_SF_PickerSaveItem_tooltip", name .. " #" .. self.slot))
         else
             self.saveButton:setTooltip(getText("UI_SF_PickerSave_tooltip", self.slot))
@@ -309,7 +311,7 @@ function SFAbilityPicker:onSave()
     local player, ability = self:player(), self:selectedAbility()
     if player and ability and self.slot then
         if self.targetItem then
-            if SF.getItemAbilitySlotId(self.targetItem, self.slot) == ability.id then
+            if SF.getItemAbilitySlotId(self.targetItem, self.slot, player) == ability.id then
                 SF.setItemAbilitySlot(player, self.targetItem, self.slot, nil)
             else
                 SF.setItemAbilitySlot(player, self.targetItem, self.slot, ability.id)
@@ -348,7 +350,7 @@ local function slotText(player, ability, targetItem)
     if targetItem and SF.getItemAbilitySlotCount then
         local count = SF.getItemAbilitySlotCount(targetItem, player)
         for slot = 1, count do
-            if SF.getItemAbilitySlotId(targetItem, slot) == ability.id then
+            if SF.getItemAbilitySlotId(targetItem, slot, player) == ability.id then
                 text = getText("UI_SF_Abilities_InSlot", slot)
             end
         end

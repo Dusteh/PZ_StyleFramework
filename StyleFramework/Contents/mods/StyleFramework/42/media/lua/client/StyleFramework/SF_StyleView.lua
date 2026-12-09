@@ -92,7 +92,7 @@ local function addIds(parts, prefix, list)
     end
 end
 
--- Held items' item-bound ability slot state (only appended when at least one held item has slots).
+-- Held items' (and empty primary hand's) bound ability slot state.
 local function addItemSlotParts(parts, player, loadout)
     if not SF.getItemAbilitySlotCount or not loadout then
         return
@@ -105,10 +105,20 @@ local function addItemSlotParts(parts, player, loadout)
             if count > 0 then
                 local ids = {}
                 for slot = 1, count do
-                    ids[slot] = tostring(SF.getItemAbilitySlotId(item, slot))
+                    ids[slot] = tostring(SF.getItemAbilitySlotId(item, slot, player))
                 end
                 parts[#parts + 1] = "I" .. count .. ":" .. table.concat(ids, ",")
             end
+        end
+    end
+    if not loadout.primary and SF.EMPTY_HAND_ITEM then
+        local count = SF.getItemAbilitySlotCount(SF.EMPTY_HAND_ITEM, player)
+        if count > 0 then
+            local ids = {}
+            for slot = 1, count do
+                ids[slot] = tostring(SF.getItemAbilitySlotId(SF.EMPTY_HAND_ITEM, slot, player))
+            end
+            parts[#parts + 1] = "E" .. count .. ":" .. table.concat(ids, ",")
         end
     end
 end

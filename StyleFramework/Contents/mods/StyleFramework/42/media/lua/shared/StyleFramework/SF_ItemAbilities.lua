@@ -15,12 +15,18 @@ local api = {}
 
 -- Helpers ---------------------------------------------------------------------------------------------------------
 
+local EMPTY_HAND_ITEM = "empty"
+
 local function isValidSlot(slot, maxSlot)
     return type(slot) == "number" and slot >= 1 and slot <= maxSlot and slot % 1 == 0
 end
 
-local function hasModDataTable(item)
-    return item ~= nil and type(item.getModData) == "function" and type(item:getModData()) == "table"
+local function isEmptyHand(item)
+    return item == EMPTY_HAND_ITEM
+end
+
+local function hasModDataTable(obj)
+    return obj ~= nil and type(obj.getModData) == "function" and type(obj:getModData()) == "table"
 end
 
 local function isSlottableAbility(character, id)
@@ -34,28 +40,38 @@ local function isSlottableAbility(character, id)
     return SF.knowsAbility(character, id) == true
 end
 
-local function itemSlotData(item, create)
-    if not hasModDataTable(item) then
+local function itemSlotData(item, create, character)
+    local empty = isEmptyHand(item)
+    local holder = empty and character or item
+    if not hasModDataTable(holder) then
         return nil
     end
-    local md = item:getModData()
+    local md = holder:getModData()
     if not md.SFAbilities then
         if not create then
             return nil
         end
         md.SFAbilities = {}
     end
-    if not md.SFAbilities.slots then
+    local field = empty and "emptyHandSlots" or "slots"
+    if not md.SFAbilities[field] then
         if not create then
             return nil
         end
-        md.SFAbilities.slots = {}
+        md.SFAbilities[field] = {}
     end
-    return md.SFAbilities.slots
+    return md.SFAbilities[field]
 end
 
 local function syncItemSlots(character, item)
-    if type(isServer) == "function" and isServer() and type(syncItemModData) == "function" then
+    if type(isServer) ~= "function" or not isServer() then
+        return
+    end
+    if isEmptyHand(item) then
+        if character and type(character.transmitModData) == "function" then
+            character:transmitModData()
+        end
+    elseif type(syncItemModData) == "function" then
         syncItemModData(character, item)
     end
 end
@@ -110,12 +126,12 @@ function api.getItemAbilitySlotCount(item, character)
     return best
 end
 
--- The raw ability id bound in an item's slot, whether or not the ability is currently available.
-function api.getItemAbilitySlotId(item, slot)
+-- The raw ability id bound in an item's slot (or empty hand when item == SF.EMPTY_HAND_ITEM).
+function api.getItemAbilitySlotId(item, slot, character)
     if not isValidSlot(slot, SF.MAX_ITEM_ABILITY_SLOTS) then
         return nil
     end
-    local slots = itemSlotData(item, false)
+    local slots = itemSlotData(item, false, character)
     return slots and slots[slot] or nil
 end
 
@@ -124,7 +140,7 @@ function api.getItemAbilitySlot(character, item, slot)
     if not isValidSlot(slot, SF.getItemAbilitySlotCount(item, character)) then
         return nil
     end
-    local id = SF.getItemAbilitySlotId(item, slot)
+    local id = SF.getItemAbilitySlotId(item, slot, character)
     if id and isSlottableAbility(character, id) then
         return abilities[id]
     end
@@ -132,7 +148,7 @@ function api.getItemAbilitySlot(character, item, slot)
 end
 
 -- setItemAbilitySlot(character, item, slot, id): binds a known slottable ability to an item's slot (nil clears).
--- Deduplicates the ability within the same item and calls syncItemModData on the server when changed.
+-- Deduplicates the ability within the same item and syncs modData on the server when changed.
 function api.setItemAbilitySlot(character, item, slot, id)
     if not character or not item then
         return false
@@ -143,9 +159,10 @@ function api.setItemAbilitySlot(character, item, slot, id)
     if id ~= nil and not isSlottableAbility(character, id) then
         return false
     end
-    local slots = itemSlotData(item, id ~= nil)
+    local slots = itemSlotData(item, id ~= nil, character)
     if not slots then
-        if id == nil and hasModDataTable(item) then
+        local holder = isEmptyHand(item) and character or item
+        if id == nil and hasModDataTable(holder) then
             log("item_ability_slotted", { ability = "nil", slot = slot })
             return true
         end
@@ -167,7 +184,7 @@ function api.useItemAbilitySlot(character, item, slot)
     if not character or not item or not isValidSlot(slot, count) then
         return false, "UI_SF_Ability_EmptySlot", tostring(slot)
     end
-    local id = SF.getItemAbilitySlotId(item, slot)
+    local id = SF.getItemAbilitySlotId(item, slot, character)
     if not id then
         return false, "UI_SF_Ability_EmptySlot", tostring(slot)
     end
@@ -182,6 +199,7 @@ end
 function ItemAbilities.setup(sf, deps)
     SF, abilities, log, call = sf, deps.abilities, deps.log, deps.call
     itemSlotProviders, itemSlotProviderOrder = {}, {}
+    SF.EMPTY_HAND_ITEM = EMPTY_HAND_ITEM
     for name, fn in pairs(api) do
         SF[name] = fn
     end
