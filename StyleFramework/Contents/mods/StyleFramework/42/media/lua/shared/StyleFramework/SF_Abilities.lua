@@ -56,6 +56,8 @@ local SF = require "StyleFramework/SF_Effects"
 require "StyleFramework/SF_Attacks"
 -- Resources, costs, cooldowns and using an ability: SF_AbilityUse.lua, which this file sets up.
 local AbilityUse = require "StyleFramework/SF_AbilityUse"
+-- Per-item bound ability slots: SF_ItemAbilities.lua, which this file sets up.
+local ItemAbilities = require "StyleFramework/SF_ItemAbilities"
 
 local Abilities = {}
 SF._Abilities = Abilities
@@ -67,7 +69,6 @@ Abilities.EFFECT_PREFIX = "sf:ability:"
 
 local abilities, order = {}, {}
 local resources, resourceOrder = {}, {}
-local itemSlotProviders, itemSlotProviderOrder = {}, {}
 
 local function log(event, fields)
     local parts = { "[StyleFramework]", event }
@@ -97,6 +98,9 @@ end
 -- SF.useAbilitySlot, Abilities.use and the server's cooldown): SF_AbilityUse.lua.
 AbilityUse.setup(SF, { Abilities = Abilities, abilities = abilities, resources = resources,
     resourceOrder = resourceOrder, log = log, call = call })
+-- Per-item bound ability slots (SF.registerItemAbilitySlots, SF.getItemAbilitySlotCount, SF.getItemAbilitySlotId,
+-- SF.getItemAbilitySlot, SF.setItemAbilitySlot, SF.useItemAbilitySlot): SF_ItemAbilities.lua.
+ItemAbilities.setup(SF, { abilities = abilities, log = log, call = call })
 
 -- Abilities -----------------------------------------------------------------------------------------------------
 
@@ -331,154 +335,6 @@ function SF.setAbilitySlot(character, slot, id)
     slots[slot] = id
     log("ability_slotted", { ability = tostring(id), slot = slot })
     return true
-end
-
--- Per-item bound ability slots (1..SF.MAX_ITEM_ABILITY_SLOTS): mods register capacity providers for items
--- (e.g. Awakened artifacts), and bindings live on each item's modData so they travel with the item and sync
--- in multiplayer via syncItemModData on the server.
-
-local function itemSlotData(item, create)
-    if not item or type(item.getModData) ~= "function" then
-        return nil
-    end
-    local md = item:getModData()
-    if type(md) ~= "table" then
-        return nil
-    end
-    if not md.SFAbilities then
-        if not create then
-            return nil
-        end
-        md.SFAbilities = {}
-    end
-    if not md.SFAbilities.slots then
-        if not create then
-            return nil
-        end
-        md.SFAbilities.slots = {}
-    end
-    return md.SFAbilities.slots
-end
-
-local function syncItemSlots(character, item)
-    if type(isServer) == "function" and isServer() and type(syncItemModData) == "function" then
-        syncItemModData(character, item)
-    end
-end
-
--- registerItemAbilitySlots(id, provider): registers a capacity provider function(item, character) -> 0..55.
-function SF.registerItemAbilitySlots(id, provider)
-    if type(id) ~= "string" or not id:find("^[%w_]+$") or #id > 48 then
-        error("StyleFramework.registerItemAbilitySlots: id must be letters, digits and _ (at most 48)", 2)
-    end
-    if itemSlotProviders[id] then
-        error("StyleFramework.registerItemAbilitySlots: provider '" .. id .. "' is already registered", 2)
-    end
-    if type(provider) ~= "function" then
-        error("StyleFramework.registerItemAbilitySlots(" .. id .. "): expected provider function(item, character)", 2)
-    end
-    itemSlotProviders[id] = provider
-    itemSlotProviderOrder[#itemSlotProviderOrder + 1] = id
-    return provider
-end
-
--- Number of bound ability slots an item currently provides (0..SF.MAX_ITEM_ABILITY_SLOTS).
-function SF.getItemAbilitySlotCount(item, character)
-    if not item then
-        return 0
-    end
-    local best = 0
-    for _, id in ipairs(itemSlotProviderOrder) do
-        local n = call(itemSlotProviders[id], item, character)
-        if type(n) == "number" and n == n and n > 0 then
-            local count = math.floor(n)
-            if count > SF.MAX_ITEM_ABILITY_SLOTS then
-                count = SF.MAX_ITEM_ABILITY_SLOTS
-            end
-            if count > best then
-                best = count
-            end
-        end
-    end
-    return best
-end
-
--- The raw ability id bound in an item's slot, whether or not the ability is currently available.
-function SF.getItemAbilitySlotId(item, slot)
-    if type(slot) ~= "number" or slot < 1 or slot > SF.MAX_ITEM_ABILITY_SLOTS or slot % 1 ~= 0 then
-        return nil
-    end
-    local slots = itemSlotData(item, false)
-    return slots and slots[slot] or nil
-end
-
--- The ability bound in an item's slot, if within the item's capacity, registered, known, and slottable.
-function SF.getItemAbilitySlot(character, item, slot)
-    local count = SF.getItemAbilitySlotCount(item, character)
-    if type(slot) ~= "number" or slot < 1 or slot > count or slot % 1 ~= 0 then
-        return nil
-    end
-    local id = SF.getItemAbilitySlotId(item, slot)
-    if id and abilities[id] and abilities[id].class ~= "block" and abilities[id].class ~= "sneak"
-            and SF.knowsAbility(character, id) then
-        return abilities[id]
-    end
-    return nil
-end
-
--- setItemAbilitySlot(character, item, slot, id): binds a known slottable ability to an item's slot (nil clears).
--- Deduplicates the ability within the same item and calls syncItemModData on the server when changed.
-function SF.setItemAbilitySlot(character, item, slot, id)
-    if not character or not item then
-        return false
-    end
-    local count = SF.getItemAbilitySlotCount(item, character)
-    if type(slot) ~= "number" or slot < 1 or slot > count or slot % 1 ~= 0 then
-        return false
-    end
-    if id ~= nil and (type(id) ~= "string" or not SF.knowsAbility(character, id)
-            or abilities[id].class == "block" or abilities[id].class == "sneak") then
-        return false
-    end
-    local slots = itemSlotData(item, id ~= nil)
-    if not slots then
-        if id == nil and type(item.getModData) == "function" and type(item:getModData()) == "table" then
-            log("item_ability_slotted", { ability = "nil", slot = slot })
-            return true
-        end
-        return false
-    end
-    local changed = slots[slot] ~= id
-    if id ~= nil then
-        for i = 1, SF.MAX_ITEM_ABILITY_SLOTS do
-            if i ~= slot and slots[i] == id then
-                slots[i] = nil
-                changed = true
-            end
-        end
-    end
-    slots[slot] = id
-    if changed then
-        syncItemSlots(character, item)
-    end
-    log("item_ability_slotted", { ability = tostring(id), slot = slot })
-    return true
-end
-
--- useItemAbilitySlot(character, item, slot): uses what's bound in an item's slot. Returns as SF.useAbility does.
-function SF.useItemAbilitySlot(character, item, slot)
-    local count = item and SF.getItemAbilitySlotCount(item, character) or 0
-    if not character or not item or type(slot) ~= "number" or slot < 1 or slot > count or slot % 1 ~= 0 then
-        return false, "UI_SF_Ability_EmptySlot", tostring(slot)
-    end
-    local id = SF.getItemAbilitySlotId(item, slot)
-    if not id then
-        return false, "UI_SF_Ability_EmptySlot", tostring(slot)
-    end
-    if not SF.getItemAbilitySlot(character, item, slot) then
-        return false, "UI_SF_Ability_Unavailable"
-    end
-    return SF.useAbility(character, id)
 end
 
 -- abilityAimPoint(character, range): where a local player's projectile goes, as { x, y, z, aimed, target }. While
