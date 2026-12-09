@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Unit tests for tools/art_check.sh and tools/hitl_regression.sh (bead gm-9oi.19).
+# Unit tests for tools/art_check.sh (bead gm-9oi.19).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -52,58 +52,26 @@ else
     ng "art_check.sh did not fail cleanly when uv is missing (rc=$rc, out=$out)"
 fi
 
-# 4. tools/hitl_regression.sh has no agent-runnable steps (lint, tests, art/PIL)
-if ! rg -n -i 'pillow|\bPIL\b|mise run|tests/offline\.lua|devkit_testall|luacheck' tools/hitl_regression.sh >/dev/null; then
-    ok "hitl_regression.sh contains no agent-runnable checks"
+# 4. shellcheck passes on tools/art_check.sh
+if shellcheck tools/art_check.sh >/dev/null 2>&1; then
+    ok "shellcheck passes on art_check.sh"
 else
-    ng "hitl_regression.sh still contains agent-runnable checks"
+    ng "shellcheck failed on art_check.sh"
 fi
 
-# 5. shellcheck passes on both scripts
-if shellcheck tools/art_check.sh tools/hitl_regression.sh >/dev/null 2>&1; then
-    ok "shellcheck passes on art_check.sh and hitl_regression.sh"
-else
-    ng "shellcheck failed on art_check.sh or hitl_regression.sh"
+# 5. Obsolete HITL regression harness and fixtures are removed
+obsolete_found=0
+for f in tools/hitl_regression.sh tests/fixtures/regression_pass.log tests/fixtures/regression_fail.log; do
+    if [ -e "$f" ]; then
+        ng "obsolete file still exists: $f"
+        obsolete_found=1
+    fi
+done
+if [ "$obsolete_found" -eq 0 ]; then
+    ok "obsolete hitl_regression.sh and regression log fixtures are removed"
 fi
 
-# 6. tools/hitl_regression.sh --parse-log success, fail, and malformed edge cases
-set +e
-pass_out="$(tools/hitl_regression.sh --parse-log tests/fixtures/regression_pass.log 2>&1)"
-pass_rc=$?
-fail_out="$(tools/hitl_regression.sh --parse-log tests/fixtures/regression_fail.log 2>&1)"
-fail_rc=$?
-miss_out="$(tools/hitl_regression.sh --parse-log "$tmpdir/does_not_exist.log" 2>&1)"
-miss_rc=$?
-printf 'REGRESSION: 1 checks, 0 failed\n' > "$tmpdir/malformed.log"
-mal_out="$(tools/hitl_regression.sh --parse-log "$tmpdir/malformed.log" 2>&1)"
-mal_rc=$?
-set -e
-
-if [ "$pass_rc" -eq 0 ] && printf '%s\n' "$pass_out" | grep -q 'HITL REGRESSION: PASS'; then
-    ok "--parse-log exits 0 on pass fixture"
-else
-    ng "--parse-log failed on pass fixture (rc=$pass_rc, out=$pass_out)"
-fi
-
-if [ "$fail_rc" -eq 1 ] && printf '%s\n' "$fail_out" | grep -q 'HITL REGRESSION: FAIL'; then
-    ok "--parse-log exits 1 on fail fixture"
-else
-    ng "--parse-log unexpected result on fail fixture (rc=$fail_rc, out=$fail_out)"
-fi
-
-if [ "$miss_rc" -eq 2 ] && printf '%s\n' "$miss_out" | grep -q 'HITL REGRESSION: MALFORMED'; then
-    ok "--parse-log exits 2 on missing file"
-else
-    ng "--parse-log unexpected result on missing file (rc=$miss_rc, out=$miss_out)"
-fi
-
-if [ "$mal_rc" -eq 2 ] && printf '%s\n' "$mal_out" | grep -q 'HITL REGRESSION: MALFORMED'; then
-    ok "--parse-log exits 2 on malformed file"
-else
-    ng "--parse-log unexpected result on malformed file (rc=$mal_rc, out=$mal_out)"
-fi
-
-# 7. tools/art_check.sh passes on clean repo
+# 6. tools/art_check.sh passes on clean repo
 set +e
 art_out="$(mise exec -- bash "$root/tools/art_check.sh" 2>&1)"
 art_rc=$?
