@@ -57,6 +57,34 @@ has the full call in its header.
   back as a translation key, said over the player's head. Heavy mode is passed to `aim` and `cost`.
 - **Saved** in the character's modData (`SFAbilities`). Prepared for multiplayer but untested.
 
+### Per-item bound ability slots
+
+Items can carry their own bound ability slots (`1..SF.MAX_ITEM_ABILITY_SLOTS`, currently `55`) independently of the
+character's shared HK 1–3 slots. Implemented in `shared/StyleFramework/SF_ItemAbilities.lua` and exposed on `SF` when
+`shared/StyleFramework/SF_Abilities.lua` loads (`local SF = require "StyleFramework/SF_Abilities"`).
+
+- **Capacity providers:** `SF.registerItemAbilitySlots(id, provider)` registers an open provider
+  `function(item, character) -> count`. `id` must be unique (letters, digits and `_`, at most 48 characters).
+  `SF.getItemAbilitySlotCount(item, character)` calls every registered provider under `pcall`, floors positive
+  results, clamps to `SF.MAX_ITEM_ABILITY_SLOTS`, and returns the highest count (`0` when `item` is `nil` or no
+  provider grants slots).
+- **Reading slots:** `SF.getItemAbilitySlotId(item, slot)` returns the raw ability id stored in `slot`
+  (`1..SF.MAX_ITEM_ABILITY_SLOTS`), or `nil`, even if the ability is currently unavailable or outside current
+  capacity. `SF.getItemAbilitySlot(character, item, slot)` returns the registered ability definition only when `slot`
+  is within `SF.getItemAbilitySlotCount(item, character)` and the bound ability is registered, known by `character`,
+  and slottable (not `class = "block"` or `class = "sneak"`), or `nil` otherwise.
+- **Binding slots:** `SF.setItemAbilitySlot(character, item, slot, id)` binds a known slottable ability to `item`'s
+  `slot`, or clears it when `id` is `nil`. Returns `true` on success and `false` if `character` or `item` is missing,
+  `slot` exceeds the item's current capacity, `id` is not a known slottable ability, or `item` has no modData table.
+  Binding deduplicates `id` across the same item's slots (clearing it from any other slot on that item).
+- **Using a slot:** `SF.useItemAbilitySlot(character, item, slot)` delegates to `SF.useAbility(character, id)` and
+  returns the same values. Returns `false, "UI_SF_Ability_EmptySlot", tostring(slot)` if `character`/`item` is
+  missing, `slot` is out of capacity, or the slot is empty; returns `false, "UI_SF_Ability_Unavailable"` if a stored
+  id is not currently registered, known, and slottable.
+- **Persistence and multiplayer:** bindings live on the item's modData under `SFAbilities.slots[slot]`, so they
+  travel with the item. On the server (`isServer()`), `SF.setItemAbilitySlot` calls `syncItemModData(character, item)`
+  whenever the item's slots change. Prepared for multiplayer but untested.
+
 ## Progression and enhancements
 
 Abilities and items grow with use: a progression track counts points, its thresholds unlock enhancement slots, and
