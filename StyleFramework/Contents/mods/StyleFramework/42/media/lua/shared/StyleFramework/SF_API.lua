@@ -93,6 +93,11 @@
 -- listed. Each player picks one (SF.setGuardAbility, SF.getGuardAbilityId); SF.getActiveGuardAbility is the one in
 -- use with what they hold (the pick, else the best auto fit), and it judges the hits on a raised guard. The
 -- framework's own, sf_block, blocks a melee blow from in front with any melee weapon.
+-- Per-item bound ability slots (SF_ItemAbilities.lua, loaded by SF_Abilities.lua): mods register capacity providers
+-- (SF.registerItemAbilitySlots, up to SF.MAX_ITEM_ABILITY_SLOTS slots per item); SF.getItemAbilitySlotCount reads
+-- capacity, SF.getItemAbilitySlotId / SF.getItemAbilitySlot / SF.setItemAbilitySlot read and bind abilities on the
+-- item's modData (SFAbilities.slots, synced via syncItemModData on the server), and SF.useItemAbilitySlot casts
+-- them.
 --
 -- Enhancements (SF_Enhancements.lua): progression tracks and the enhancement slots they unlock.
 -- SF.registerProgressionTrack / SF.getProgressionTrack define tracks; SF.findTracksForAbility and
