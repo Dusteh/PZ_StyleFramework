@@ -14,8 +14,6 @@ dev/SF_DevKitRuns.lua           extends SFDevKit: NPC spawners (spawnNpc, spawnK
 dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
 dev/SF_DevKitTestWorld.lua      extends SFTest: SFTest.powers(), minds(), channel(), bodies(), spawns()
 dev/SF_DevKitTestCombat.lua     extends SFTest: SFTest.guard() (block abilities) and SFTest.enhancements()
-dev/SF_DevKitRegression.lua     SFTest.regression() (SFRegression.run()): every in-game suite in order, then a UI
-                                smoke pass; auto-starts on a regression.autorun marker in the mod storage
 dev/SF_NpcProbe.lua             the NPC probe: logs and test-blocks each way an NPC mod hurts a player (shared Lua)
 dev/SF_NpcProbeRunner.lua       the probe's test runner and console commands (NPCProbe.run, list, spawn, cleanup)
 dev/SF_NpcProbeTest.lua         NPCProbe.run(): its in-game tests, against real NPCs of each mod loaded
@@ -116,21 +114,12 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   sections and sort first, in their old order (some hand objects on to the next through `T`); every other
   `tests/test_<feature>.lua` stands alone (e.g. `test_api_validate.lua` for `SF_StyleValidate.lua`,
   `test_api_selection.lua` for `SF_Selection.lua`, `test_shrine_aura.lua`, `test_fast_travel.lua`,
-  `test_relay_enhancements.lua`, `test_devkit_regression.lua`). `tests/style_page_layout.lua` (the Styles page's
+  `test_relay_enhancements.lua`). `tests/style_page_layout.lua` (the Styles page's
   widgets, headings and detail lines, pinned) is run from `test_style_page.lua`, not by the loader. The chain
   editor's traces are compared with `tests/chain_editor_golden.txt`; after an intended change,
   `SF_DUMP_GOLDEN=1 lua5.1 tests/offline.lua` prints every trace as `== <name>` blocks to rewrite it from.
   `lua5.1 tests/devkit_testall.lua` runs separately.
 - `python3 -I tools/common/check_mods.py`.
-- The whole in-game regression in one call: `SFTest.regression()` (or `SFRegression.run()`,
-  `dev/SF_DevKitRegression.lua`) runs `SFTest.run`, `powers`, `minds`, `channel`, `bodies`, `guard`, `spawns` and
-  `enhancements` in order (each waited for by its `N checks, F failed` line, or a timeout), then opens and closes the
-  Styles page, the ability picker, the chain editor, the fast travel window and the first shrine's window. It writes
-  `StyleFrameworkRegression.log` in the mod storage (`~/Zomboid/Lua/` as fallback) and ends with
-  `REGRESSION: N checks, F failed` then `REGRESSION DONE`. A file `regression.autorun` in the mod storage starts it
-  5 s after `OnGameStart` and is deleted. `tools/hitl_regression.sh` (coming with gm-9oi.i.3) will run the full
-  pass in one command: lint and the offline tests, the generators unchanged, `./deploy.sh` and the marker, then
-  it waits for `REGRESSION DONE` in the log while you start the game with `-debug` and load a save.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
   - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's
     acceptance lists and the item scripts they name, the catalogue on the real inventory, a real player's loadout,
