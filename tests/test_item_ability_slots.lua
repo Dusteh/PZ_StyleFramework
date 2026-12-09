@@ -57,7 +57,10 @@ return function(T)
             aim = function(c) return c end,
         })
 
-        -- 1. Constants & provider registration validation
+        -- 1. Module loading, constants & provider registration validation
+        local ItemAbilities = require "StyleFramework/SF_ItemAbilities"
+        check(type(ItemAbilities) == "table" and type(ItemAbilities.setup) == "function",
+            "item_slots: SF_ItemAbilities module loads directly and exposes setup(SF, deps)")
         check(SF.ABILITY_SLOTS == 3, "item_slots: existing SF.ABILITY_SLOTS remains 3")
         check(SF.MAX_ITEM_ABILITY_SLOTS == 55, "item_slots: SF.MAX_ITEM_ABILITY_SLOTS is 55")
         check(type(SF.registerItemAbilitySlots) == "function", "item_slots: registerItemAbilitySlots exists")
@@ -163,8 +166,28 @@ return function(T)
         check(SF.setItemAbilitySlot(nil, staff, 1, "ias_bolt") == false, "item_slots: nil character rejected")
         check(SF.setItemAbilitySlot(p1, nil, 1, "ias_bolt") == false, "item_slots: nil item rejected")
         check(SF.setItemAbilitySlot(p1, staff, 1, "ias_unknown") == false, "item_slots: unknown ability rejected")
+        check(SF.setItemAbilitySlot(p1, staff, 1, 123) == false, "item_slots: non-string ability id rejected")
         check(SF.setItemAbilitySlot(p1, staff, 1, "ias_block") == false, "item_slots: block ability rejected")
         check(SF.setItemAbilitySlot(p1, staff, 1, "ias_sneak") == false, "item_slots: sneak ability rejected")
+
+        -- Item without valid getModData table rejects both bind and clear
+        local noMdItem = { getFullType = function() return "Test.Staff" end }
+        local badMdItem = {
+            getFullType = function() return "Test.Staff" end,
+            getModData = function() return "not_a_table" end,
+        }
+        check(SF.setItemAbilitySlot(p1, noMdItem, 1, "ias_bolt") == false
+            and SF.setItemAbilitySlot(p1, noMdItem, 1, nil) == false,
+            "item_slots: item without getModData rejects bind and clear")
+        check(SF.setItemAbilitySlot(p1, badMdItem, 1, "ias_bolt") == false
+            and SF.setItemAbilitySlot(p1, badMdItem, 1, nil) == false,
+            "item_slots: item with non-table modData rejects bind and clear")
+
+        -- Clearing a fresh item with capacity > 0 succeeds without creating modData.SFAbilities
+        local freshStaff = Item("Test.Staff")
+        check(SF.setItemAbilitySlot(p1, freshStaff, 1, nil) == true
+            and freshStaff:getModData().SFAbilities == nil,
+            "item_slots: clearing fresh item succeeds without creating modData.SFAbilities")
 
         -- Clearing a slot
         check(SF.setItemAbilitySlot(p1, staff, 3, nil) == true, "item_slots: clearing slot with nil succeeds")
@@ -232,15 +255,31 @@ return function(T)
         check(#synced == 1 and synced[1].character == p1 and synced[1].item == staff,
             "item_slots: server bind calls syncItemModData(character, item)")
 
+        -- Re-binding same ability in same slot is a no-op (no extra sync)
+        check(SF.setItemAbilitySlot(p1, staff, 2, "ias_wave") == true and #synced == 1,
+            "item_slots: idempotent re-bind does not call syncItemModData")
+
+        -- Deduping a duplicate entry in another slot on same item triggers sync once
+        staff:getModData().SFAbilities.slots[1] = "ias_wave"
+        check(SF.setItemAbilitySlot(p1, staff, 2, "ias_wave") == true
+            and SF.getItemAbilitySlotId(staff, 1) == nil
+            and SF.getItemAbilitySlotId(staff, 2) == "ias_wave"
+            and #synced == 2,
+            "item_slots: deduping duplicate slot clears old slot and calls syncItemModData")
+
         check(SF.setItemAbilitySlot(p1, staff, 2, nil) == true, "item_slots: server clear succeeds")
-        check(#synced == 2 and synced[2].character == p1 and synced[2].item == staff,
+        check(#synced == 3 and synced[3].character == p1 and synced[3].item == staff,
             "item_slots: server clear calls syncItemModData(character, item)")
 
-        check(SF.setItemAbilitySlot(p1, staff, 99, "ias_wave") == false and #synced == 2,
+        -- Clearing an already-empty slot is a no-op (no extra sync)
+        check(SF.setItemAbilitySlot(p1, staff, 2, nil) == true and #synced == 3,
+            "item_slots: clearing already-empty slot does not call syncItemModData")
+
+        check(SF.setItemAbilitySlot(p1, staff, 99, "ias_wave") == false and #synced == 3,
             "item_slots: rejected server write does not call syncItemModData")
 
         serverMode = false
-        check(SF.setItemAbilitySlot(p1, staff, 2, "ias_wave") == true and #synced == 2,
+        check(SF.setItemAbilitySlot(p1, staff, 2, "ias_wave") == true and #synced == 3,
             "item_slots: non-server write does not call syncItemModData")
     end)
 
