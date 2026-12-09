@@ -10,6 +10,7 @@ return function(T)
     p.getZ = function() return 0 end
     p.isLocalPlayer = function() return true end
     p.isDead = function() return false end
+    p.isRecipeKnown = function() return false end
 
     SF.registerAbility({
         id = "test_empty_hand_spark",
@@ -66,4 +67,28 @@ return function(T)
         "empty hand abilities: capacity 0 disables empty hand slots")
     check(SF.setItemAbilitySlot(p, SF.EMPTY_HAND_ITEM, 1, "test_empty_hand_spark") == false,
         "empty hand abilities: binding refused when capacity is 0")
+
+    -- Shared active ability & cycling
+    SF.registerAbility({
+        id = "test_empty_hand_pulse",
+        group = "Test",
+        name = "Test Empty Pulse",
+        known = function(c) return c == p end,
+        range = 8,
+        aim = function(c) return nil, { x = c:getX(), y = c:getY(), z = 0 } end,
+        server = function() end,
+    })
+    check(SF.ACTIVE_ABILITY_TARGET == "active", "active ability: SF.ACTIVE_ABILITY_TARGET is 'active'")
+    check(SF.setActiveAbility(p, "test_empty_hand_spark") == true, "active ability: setActiveAbility succeeds")
+    check(SF.getActiveAbilityId(p) == "test_empty_hand_spark", "active ability: getActiveAbilityId returns bound id")
+    local firstCycle = SF.cycleActiveAbility(p)
+    check(firstCycle ~= nil and firstCycle.id == "test_empty_hand_pulse",
+        "active ability: cycleActiveAbility advances to next known ability")
+    local wrapped = SF.cycleActiveAbility(p)
+    check(wrapped ~= nil and wrapped.id ~= firstCycle.id,
+        "active ability: cycleActiveAbility wraps around")
+    check(SF.setActiveAbility(p, "test_empty_hand_pulse") == true, "active ability: select pulse for cast")
+    check(SF.useActiveAbility(p) == true, "active ability: useActiveAbility casts active ability")
+    check(SF.setActiveAbility(p, nil) == true and SF.getActiveAbilityId(p) == nil,
+        "active ability: clearing active ability succeeds")
 end

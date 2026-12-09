@@ -16,6 +16,7 @@ local api = {}
 -- Helpers ---------------------------------------------------------------------------------------------------------
 
 local EMPTY_HAND_ITEM = "empty"
+local ACTIVE_ABILITY_TARGET = "active"
 
 local function isValidSlot(slot, maxSlot)
     return type(slot) == "number" and slot >= 1 and slot <= maxSlot and slot % 1 == 0
@@ -23,6 +24,10 @@ end
 
 local function isEmptyHand(item)
     return item == EMPTY_HAND_ITEM
+end
+
+local function isActiveTarget(item)
+    return item == ACTIVE_ABILITY_TARGET
 end
 
 local function hasModDataTable(obj)
@@ -63,14 +68,19 @@ local function itemSlotData(item, create, character)
     return md.SFAbilities[field]
 end
 
+local function syncCharacterData(character)
+    if type(isServer) == "function" and isServer()
+            and character and type(character.transmitModData) == "function" then
+        character:transmitModData()
+    end
+end
+
 local function syncItemSlots(character, item)
     if type(isServer) ~= "function" or not isServer() then
         return
     end
-    if isEmptyHand(item) then
-        if character and type(character.transmitModData) == "function" then
-            character:transmitModData()
-        end
+    if isEmptyHand(item) or isActiveTarget(item) then
+        syncCharacterData(character)
     elseif type(syncItemModData) == "function" then
         syncItemModData(character, item)
     end
@@ -126,8 +136,87 @@ function api.getItemAbilitySlotCount(item, character)
     return best
 end
 
--- The raw ability id bound in an item's slot (or empty hand when item == SF.EMPTY_HAND_ITEM).
+-- Shared active ability (stored on character modData; shared across empty hands, artifacts, photon sword, etc.).
+function api.getActiveAbilityId(character)
+    if not hasModDataTable(character) then
+        return nil
+    end
+    local ab = character:getModData().SFAbilities
+    return ab and ab.active or nil
+end
+
+function api.getActiveAbility(character)
+    local id = SF.getActiveAbilityId(character)
+    if id and isSlottableAbility(character, id) then
+        return abilities[id]
+    end
+    return nil
+end
+
+function api.setActiveAbility(character, id)
+    if not hasModDataTable(character) then
+        return false
+    end
+    if id ~= nil and not isSlottableAbility(character, id) then
+        return false
+    end
+    local md = character:getModData()
+    md.SFAbilities = md.SFAbilities or {}
+    local changed = md.SFAbilities.active ~= id
+    md.SFAbilities.active = id
+    if changed then
+        syncCharacterData(character)
+    end
+    log("active_ability_set", { ability = tostring(id) })
+    return true
+end
+
+function api.useActiveAbility(character)
+    if not character then
+        return false, "UI_SF_Ability_EmptySlot", "active"
+    end
+    local id = SF.getActiveAbilityId(character)
+    if not id then
+        return false, "UI_SF_Ability_EmptySlot", "active"
+    end
+    if not SF.getActiveAbility(character) then
+        return false, "UI_SF_Ability_Unavailable"
+    end
+    return SF.useAbility(character, id)
+end
+
+-- Cycles the character's shared active ability to the next known slottable ability (wrapping around).
+function api.cycleActiveAbility(character)
+    if not hasModDataTable(character) or not SF.knownAbilities then
+        return nil
+    end
+    local list = {}
+    for _, ab in ipairs(SF.knownAbilities(character)) do
+        if ab.class ~= "block" and ab.class ~= "sneak" then
+            list[#list + 1] = ab
+        end
+    end
+    if #list == 0 then
+        return nil
+    end
+    local cur = SF.getActiveAbilityId(character)
+    local nextIdx = 1
+    for i, ab in ipairs(list) do
+        if ab.id == cur then
+            nextIdx = (i % #list) + 1
+            break
+        end
+    end
+    local chosen = list[nextIdx]
+    SF.setActiveAbility(character, chosen.id)
+    return chosen
+end
+
+-- The raw ability id bound in an item's slot (or empty hand / shared active target).
 function api.getItemAbilitySlotId(item, slot, character)
+    if isActiveTarget(item) then
+        return slot == 1 and SF.getActiveAbilityId(character) or nil
+    end
     if not isValidSlot(slot, SF.MAX_ITEM_ABILITY_SLOTS) then
         return nil
     end
@@ -137,6 +226,9 @@ end
 
 -- The ability bound in an item's slot, if within the item's capacity, registered, known, and slottable.
 function api.getItemAbilitySlot(character, item, slot)
+    if isActiveTarget(item) then
+        return slot == 1 and SF.getActiveAbility(character) or nil
+    end
     if not isValidSlot(slot, SF.getItemAbilitySlotCount(item, character)) then
         return nil
     end
@@ -150,6 +242,12 @@ end
 -- setItemAbilitySlot(character, item, slot, id): binds a known slottable ability to an item's slot (nil clears).
 -- Deduplicates the ability within the same item and syncs modData on the server when changed.
 function api.setItemAbilitySlot(character, item, slot, id)
+    if isActiveTarget(item) then
+        if slot ~= 1 or SF.getItemAbilitySlotCount(item, character) < 1 then
+            return false
+        end
+        return SF.setActiveAbility(character, id)
+    end
     if not character or not item then
         return false
     end
@@ -180,6 +278,9 @@ end
 
 -- useItemAbilitySlot(character, item, slot): uses what's bound in an item's slot. Returns as SF.useAbility does.
 function api.useItemAbilitySlot(character, item, slot)
+    if isActiveTarget(item) then
+        return SF.useActiveAbility(character)
+    end
     local count = item and SF.getItemAbilitySlotCount(item, character) or 0
     if not character or not item or not isValidSlot(slot, count) then
         return false, "UI_SF_Ability_EmptySlot", tostring(slot)
@@ -200,6 +301,7 @@ function ItemAbilities.setup(sf, deps)
     SF, abilities, log, call = sf, deps.abilities, deps.log, deps.call
     itemSlotProviders, itemSlotProviderOrder = {}, {}
     SF.EMPTY_HAND_ITEM = EMPTY_HAND_ITEM
+    SF.ACTIVE_ABILITY_TARGET = ACTIVE_ABILITY_TARGET
     for name, fn in pairs(api) do
         SF[name] = fn
     end

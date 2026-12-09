@@ -206,6 +206,13 @@ local function heldItemSlotEntries(player, loadout)
         return {}
     end
     local entries, seen = {}, {}
+    if SF.ACTIVE_ABILITY_TARGET and SF.getItemAbilitySlotCount(SF.ACTIVE_ABILITY_TARGET, player) > 0 then
+        local keyName = SF.cycleAbilityKeyName and SF.cycleAbilityKeyName() or ""
+        local label = getText("UI_SF_ActiveAbility") .. (keyName ~= "" and " [" .. keyName .. "]" or "")
+        return {
+            { item = SF.ACTIVE_ABILITY_TARGET, slot = 1, count = 1, name = label, isActive = true },
+        }
+    end
     for _, item in ipairs({ loadout.primary or false, loadout.secondary or false }) do
         if item and not seen[item] then
             seen[item] = true
@@ -308,7 +315,8 @@ local function updateItemSlots(page, player, loadout, rowVis)
                 or (id and getText("UI_SF_Abilities_Unavailable") or getText("UI_SF_Abilities_Empty"))
             local head = page.headingsByKey[key]
             if head then
-                head.text = getText("UI_SF_Sec_ItemSlot", entry.name .. " #" .. entry.slot, what)
+                local slotLabel = entry.isActive and entry.name or (entry.name .. " #" .. entry.slot)
+                head.text = getText("UI_SF_Sec_ItemSlot", slotLabel, what)
             end
             b[key].ability:setTitle(what)
             b[key].ability:setEnable(true)

@@ -267,9 +267,10 @@ function SFAbilityPicker:updateButtons()
     self.saveButton:setEnable(ability ~= nil)
     if targeted then
         if self.targetItem then
-            local name = self.targetItem == SF.EMPTY_HAND_ITEM and getText("UI_SF_EmptyHands")
-                or (type(self.targetItem) ~= "string" and self.targetItem.getDisplayName
-                    and self.targetItem:getDisplayName() or "")
+            local name = self.targetItem == SF.ACTIVE_ABILITY_TARGET and getText("UI_SF_ActiveAbility")
+                or (self.targetItem == SF.EMPTY_HAND_ITEM and getText("UI_SF_EmptyHands")
+                    or (type(self.targetItem) ~= "string" and self.targetItem.getDisplayName
+                        and self.targetItem:getDisplayName() or ""))
             self.saveButton:setTooltip(getText("UI_SF_PickerSaveItem_tooltip", name .. " #" .. self.slot))
         else
             self.saveButton:setTooltip(getText("UI_SF_PickerSave_tooltip", self.slot))

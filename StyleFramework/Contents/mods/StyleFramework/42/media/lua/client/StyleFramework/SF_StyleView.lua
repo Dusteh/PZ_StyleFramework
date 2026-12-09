@@ -97,6 +97,9 @@ local function addItemSlotParts(parts, player, loadout)
     if not SF.getItemAbilitySlotCount or not loadout then
         return
     end
+    if SF.ACTIVE_ABILITY_TARGET and SF.getItemAbilitySlotCount(SF.ACTIVE_ABILITY_TARGET, player) > 0 then
+        parts[#parts + 1] = "A:" .. tostring(SF.getItemAbilitySlotId(SF.ACTIVE_ABILITY_TARGET, 1, player))
+    end
     local seen = {}
     for _, item in ipairs({ loadout.primary or false, loadout.secondary or false }) do
         if item and not seen[item] then

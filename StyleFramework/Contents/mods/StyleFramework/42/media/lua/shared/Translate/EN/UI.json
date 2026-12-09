@@ -275,5 +275,13 @@
     "UI_SF_NF_AllSelected": "All known factions selected",
     "UI_SF_NF_NoneSelected": "No factions selected",
     "UI_SF_NF_Remove": "Remove",
-    "UI_SF_NF_AddCustomTooltip": "Add a custom faction ID (e.g. echoes:[KS] or alife:alife_kettle)"
+    "UI_SF_NF_AddCustomTooltip": "Add a custom faction ID (e.g. echoes:[KS] or alife:alife_kettle)",
+    "UI_SF_Detail_AimNone": "%1 aims as the game holds it: Pick stance... gives it an aiming stance.",
+    "UI_SF_Detail_AimPick": "Your pick for %1: held while aiming.",
+    "UI_SF_Detail_AimDefault": "The default for %1, from its style: held while aiming.",
+    "UI_SF_ActiveAbility": "Active ability",
+    "UI_SF_ActiveAbility_Cycled": "Active ability: %1",
+    "UI_SF_ActiveAbility_None": "No abilities known to cycle.",
+    "UI_SF_Options_CycleAbilityKey": "Cycle active ability",
+    "UI_SF_Options_CycleAbilityKey_tooltip": "Press to cycle the shared active ability to the next known spell or power (; by default)."
 }

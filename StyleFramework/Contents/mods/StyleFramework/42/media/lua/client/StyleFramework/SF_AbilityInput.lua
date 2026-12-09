@@ -15,6 +15,15 @@ function SF.abilitySlotKeyName(slot)
     return Keyboard.getKeyName(key) or ""
 end
 
+function SF.cycleAbilityKeyName()
+    local option = SFO.cycleAbilityKey
+    local key = option and option:getValue()
+    if not key or key == Keyboard.KEY_NONE then
+        return ""
+    end
+    return Keyboard.getKeyName(key) or ""
+end
+
 local function say(character, text, good)
     if not character then
         return
@@ -90,6 +99,15 @@ Events.OnKeyPressed.Add(function(key)
     if SFO.abilitiesKey and key == SFO.abilitiesKey:getValue() then
         if SF.toggleAbilities then
             SF.toggleAbilities(character)
+        end
+    elseif SFO.cycleAbilityKey and key == SFO.cycleAbilityKey:getValue() and not chatFocused() then
+        if SF.cycleActiveAbility then
+            local chosen = SF.cycleActiveAbility(character)
+            if chosen then
+                say(character, getText("UI_SF_ActiveAbility_Cycled", getText(chosen.name)), true)
+            else
+                say(character, getText("UI_SF_ActiveAbility_None"), false)
+            end
         end
     end
 end)
