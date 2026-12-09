@@ -1,0 +1,190 @@
+-- Per-item bound ability slots (1..SF.MAX_ITEM_ABILITY_SLOTS): moved from SF_Abilities.lua, which requires this
+-- file and calls ItemAbilities.setup(SF, deps) once; mods use them through SF_Abilities.lua as before. Loading
+-- this file alone defines nothing: setup puts the functions on SF and resets the provider registry.
+--
+-- Mods register capacity providers for items (e.g. Awakened artifacts), and bindings live on each item's modData
+-- so they travel with the item and sync in multiplayer via syncItemModData on the server.
+local ItemAbilities = {}
+
+-- Set by ItemAbilities.setup: the framework and SF_Abilities.lua's registry and helpers.
+local SF, abilities, log, call
+local itemSlotProviders, itemSlotProviderOrder
+
+-- The functions setup puts on SF.
+local api = {}
+
+-- Helpers ---------------------------------------------------------------------------------------------------------
+
+local function isValidSlot(slot, maxSlot)
+    return type(slot) == "number" and slot >= 1 and slot <= maxSlot and slot % 1 == 0
+end
+
+local function hasModDataTable(item)
+    return item ~= nil and type(item.getModData) == "function" and type(item:getModData()) == "table"
+end
+
+local function isSlottableAbility(character, id)
+    if type(id) ~= "string" then
+        return false
+    end
+    local ab = abilities[id]
+    if not ab or ab.class == "block" or ab.class == "sneak" then
+        return false
+    end
+    return SF.knowsAbility(character, id) == true
+end
+
+local function itemSlotData(item, create)
+    if not hasModDataTable(item) then
+        return nil
+    end
+    local md = item:getModData()
+    if not md.SFAbilities then
+        if not create then
+            return nil
+        end
+        md.SFAbilities = {}
+    end
+    if not md.SFAbilities.slots then
+        if not create then
+            return nil
+        end
+        md.SFAbilities.slots = {}
+    end
+    return md.SFAbilities.slots
+end
+
+local function syncItemSlots(character, item)
+    if type(isServer) == "function" and isServer() and type(syncItemModData) == "function" then
+        syncItemModData(character, item)
+    end
+end
+
+local function dedupItemSlot(slots, slot, id)
+    local changed = false
+    for i = 1, SF.MAX_ITEM_ABILITY_SLOTS do
+        if i ~= slot and slots[i] == id then
+            slots[i] = nil
+            changed = true
+        end
+    end
+    return changed
+end
+
+-- Public API (installed on SF by ItemAbilities.setup) -------------------------------------------------------------
+
+-- registerItemAbilitySlots(id, provider): registers a capacity provider function(item, character) -> 0..55.
+function api.registerItemAbilitySlots(id, provider)
+    if type(id) ~= "string" or not id:find("^[%w_]+$") or #id > 48 then
+        error("StyleFramework.registerItemAbilitySlots: id must be letters, digits and _ (at most 48)", 2)
+    end
+    if itemSlotProviders[id] then
+        error("StyleFramework.registerItemAbilitySlots: provider '" .. id .. "' is already registered", 2)
+    end
+    if type(provider) ~= "function" then
+        error("StyleFramework.registerItemAbilitySlots(" .. id .. "): expected provider function(item, character)", 2)
+    end
+    itemSlotProviders[id] = provider
+    itemSlotProviderOrder[#itemSlotProviderOrder + 1] = id
+    return provider
+end
+
+-- Number of bound ability slots an item currently provides (0..SF.MAX_ITEM_ABILITY_SLOTS).
+function api.getItemAbilitySlotCount(item, character)
+    if not item then
+        return 0
+    end
+    local best = 0
+    for _, id in ipairs(itemSlotProviderOrder) do
+        local n = call(itemSlotProviders[id], item, character)
+        if type(n) == "number" and n == n and n > 0 then
+            local count = math.floor(n)
+            if count > SF.MAX_ITEM_ABILITY_SLOTS then
+                count = SF.MAX_ITEM_ABILITY_SLOTS
+            end
+            if count > best then
+                best = count
+            end
+        end
+    end
+    return best
+end
+
+-- The raw ability id bound in an item's slot, whether or not the ability is currently available.
+function api.getItemAbilitySlotId(item, slot)
+    if not isValidSlot(slot, SF.MAX_ITEM_ABILITY_SLOTS) then
+        return nil
+    end
+    local slots = itemSlotData(item, false)
+    return slots and slots[slot] or nil
+end
+
+-- The ability bound in an item's slot, if within the item's capacity, registered, known, and slottable.
+function api.getItemAbilitySlot(character, item, slot)
+    if not isValidSlot(slot, SF.getItemAbilitySlotCount(item, character)) then
+        return nil
+    end
+    local id = SF.getItemAbilitySlotId(item, slot)
+    if id and isSlottableAbility(character, id) then
+        return abilities[id]
+    end
+    return nil
+end
+
+-- setItemAbilitySlot(character, item, slot, id): binds a known slottable ability to an item's slot (nil clears).
+-- Deduplicates the ability within the same item and calls syncItemModData on the server when changed.
+function api.setItemAbilitySlot(character, item, slot, id)
+    if not character or not item then
+        return false
+    end
+    if not isValidSlot(slot, SF.getItemAbilitySlotCount(item, character)) then
+        return false
+    end
+    if id ~= nil and not isSlottableAbility(character, id) then
+        return false
+    end
+    local slots = itemSlotData(item, id ~= nil)
+    if not slots then
+        if id == nil and hasModDataTable(item) then
+            log("item_ability_slotted", { ability = "nil", slot = slot })
+            return true
+        end
+        return false
+    end
+    local deduped = id ~= nil and dedupItemSlot(slots, slot, id)
+    local changed = slots[slot] ~= id or deduped
+    slots[slot] = id
+    if changed then
+        syncItemSlots(character, item)
+    end
+    log("item_ability_slotted", { ability = tostring(id), slot = slot })
+    return true
+end
+
+-- useItemAbilitySlot(character, item, slot): uses what's bound in an item's slot. Returns as SF.useAbility does.
+function api.useItemAbilitySlot(character, item, slot)
+    local count = item and SF.getItemAbilitySlotCount(item, character) or 0
+    if not character or not item or not isValidSlot(slot, count) then
+        return false, "UI_SF_Ability_EmptySlot", tostring(slot)
+    end
+    local id = SF.getItemAbilitySlotId(item, slot)
+    if not id then
+        return false, "UI_SF_Ability_EmptySlot", tostring(slot)
+    end
+    if not SF.getItemAbilitySlot(character, item, slot) then
+        return false, "UI_SF_Ability_Unavailable"
+    end
+    return SF.useAbility(character, id)
+end
+
+-- Puts the functions above on sf with a fresh provider registry.
+-- deps: SF_Abilities.lua's { abilities (id -> ability), log(event, fields), call(fn, ...) }.
+function ItemAbilities.setup(sf, deps)
+    SF, abilities, log, call = sf, deps.abilities, deps.log, deps.call
+    itemSlotProviders, itemSlotProviderOrder = {}, {}
+    for name, fn in pairs(api) do
+        SF[name] = fn
+    end
+end
+
+return ItemAbilities
