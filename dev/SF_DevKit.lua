@@ -316,7 +316,7 @@ SF.registerAbility{
 SFDevKit.techHits = {}
 SF.registerAbility{
     id = "sf_dev_slash", group = "Dev kit", name = "Dev: Slash",
-    description = "A technique: your swings play its chain (edit it from the SF HK chain button); each hit is counted.",
+    description = "A technique: your swings play its moves; each hit is counted.",
     colour = { 0.4, 0.9, 0.6 },
     known = function() return true end,
     moves = { "sf.1h_side", "sf.2h_overhead", "sf.1h_uppercut" },

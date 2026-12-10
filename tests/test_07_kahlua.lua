@@ -74,9 +74,12 @@ end
 local function psPoses(T, psStyle, psMod, p, blade)
     local check, SF = T.check, T.SF
     local pose = SF.getGuardPoseInfo("photonsword.block")
-    check(pose and pose.clip == "PSF_Block" and pose.grip == "two" and psStyle.guard == "photonsword.block",
-        "patch: the style registers its center block (PSF_Block) as its guard pose")
-    check(SF.getGuardPose(p, blade).id == "photonsword.block", "patch: the lit blade's default guard is the block")
+    check(pose and pose.clip == "PSF_Block" and pose.grip == "two",
+        "patch: the center block (PSF_Block) is a guard pose")
+    for _, kind in ipairs(SF.POSE_KINDS) do
+        check(psStyle[kind.field] == nil and SF["get" .. kind.name .. "Pose"](p, blade) == nil,
+            "patch: the lit blade is held the game's own way until a pose is picked: " .. kind.name)
+    end
     local psNodes = 0
     for _, dir in ipairs({ "idle" }) do
         local f = io.open(psMod .. "AnimSets/player/" .. dir .. "/PSGuardPose.xml")
@@ -88,12 +91,20 @@ local function psPoses(T, psStyle, psMod, p, blade)
         end
     end
     check(psNodes == 1, "patch: the block stands, and walking plays the game's walk (" .. psNodes .. " node)")
-    check(SF.getRestPose(p, blade).id == "photonsword.rest" and SF.getRestPose(p, blade).grip == "one" and
-        SF.getSneakPose(p, blade).id == "photonsword.sneak", "patch: the lit blade rests and sneaks one-handed")
-    for _, file in ipairs({ "PSRestPose.xml", "PSSneakPose.xml" }) do
-        local f = io.open(psMod .. "AnimSets/player/idle/" .. file)
-        check(f ~= nil, "patch: ships idle/" .. file)
+    for kind, id in pairs({ Rest = "rest", Sneak = "sneak", Walk = "walk", SneakWalk = "sneakwalk" }) do
+        SF["set" .. kind .. "Pose"](p, blade, "photonsword." .. id)
+        local got = SF["get" .. kind .. "Pose"](p, blade)
+        check(got and got.id == "photonsword." .. id and got.grip == "one", "patch: picked, one-handed: " .. id)
+    end
+    for file, id in pairs({ ["idle/PSRestPose"] = "photonsword.rest", ["idle/PSSneakPose"] = "photonsword.sneak",
+            ["movement/PS_walk"] = "photonsword.walk", ["movement/PS_walkSneak"] = "photonsword.sneakwalk",
+            ["aim/PSAimPose"] = "photonsword.aim", ["strafe/PSAimPose"] = "photonsword.aim" }) do
+        local f = io.open(psMod .. "AnimSets/player/" .. file .. ".xml")
+        local text = f and f:read("*a") or ""
         if f then f:close() end
+        check(text:find("<m_Value>" .. id .. "</m_Value>", 1, true) ~= nil, "patch: " .. file .. " needs its pick")
+        check(file:find("^aim") or file:find("^strafe") or text:find("<m_ConditionPriority>105<", 1, true),
+            "patch: " .. file .. " holds through Hardship: Inertia's steps")
     end
     local clipFile = io.open(psMod:gsub("42/media/$", "common/media/") .. "anims_X/PS/PSF_Block.x")
     check(clipFile ~= nil, "patch: Photon Sword ships the PSF_Block clip")

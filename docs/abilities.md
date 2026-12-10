@@ -17,10 +17,10 @@ has the full call in its header.
   replace the slot row (Save puts the selected ability in that slot, or takes it out if already there). A mod can open
   it on its own group (`SF.toggleAbilities(character, group)`).
 - **The Styles tab is the one page.** `client/StyleFramework/SF_StylePage.lua` shows a section per input — Attack,
-  Aiming Stance, Guard, Sneak, Rest and `[Key] — Active <Ability>` for SF HK 1..3 — each with the ability it fires and
+  Guard, Sneak, Aiming, Resting, Walking, Sneak walking and `[Key] — Active <Ability>` for SF HK 1..3 — each with the ability it fires and
   the animation chain or pose it plays. Sections and buttons that don't apply to what the player currently holds are
-  hidden automatically (School appears only when holding a focus; Aiming Stance appears only when holding a melee
-  weapon; empty placeholder buttons are omitted). Guard, aiming stance (`SF.registerAimPose`, `SF.getAimPose`,
+  hidden automatically (School appears only when holding a focus; Aiming and the walks appear only when holding a melee
+  weapon or something with poses of its own; empty placeholder buttons are omitted). Guard, aiming stance (`SF.registerAimPose`, `SF.getAimPose`,
   `SF.setAimPose`, priority 85 with `SFDodging = false` so standing Dodge at priority 95 is never blocked), sneak, and
   rest pickers open the chain editor. Sneak also supports `class = "sneak"` abilities (`SF.knownSneakAbilities`,
   `SF.setSneakAbility`, `SF.sneakAbilityFor`), which fire on the `isSneaking()` false→true edge and auto-select the

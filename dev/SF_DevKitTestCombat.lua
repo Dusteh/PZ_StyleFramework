@@ -5,6 +5,10 @@
 --                    the slots and SF.useAbility; picking it for the guard; with a katana in hand and the guard up, a
 --                    docile zombie's crowbar blow from in front is blocked (chances at 100%) for endurance, and one
 --                    from behind isn't. Your hand, pick, endurance and the sandbox are put back. Same log.
+--   SFTest.poses()   Poses by hold (SF_Poses.lua): with a crowbar and a torch in hand, every kind is stock by default,
+--                    the pair's pick isn't the crowbar's, stock can be picked, and the rest pose shows while you
+--                    stand. Then you have 15 seconds to walk a few steps: the two-handed walk must show. Your hands
+--                    and picks are put back. Same log, "poses: N checks, 0 failed".
 --   SFTest.enhancements()  Progression and enhancements (SF_Enhancements.lua), at once, on the dev kit's sfdev_track
 --                    and sfdev_enh: registered (a track for the katana), slot 1 locked with no points, 2 points
 --                    unlock it, sfdev_enh equips there, slot 2 stays locked, SFDevKit.enhancements() lists it, it
@@ -85,6 +89,84 @@ function SFTest.guard()
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
     writeTestLog(lines, true)
+end
+
+local function poseSteps(p, pair, check)
+    for _, kind in ipairs(SF.POSE_KINDS) do
+        local pose = SF["get" .. kind.name .. "Pose"](p, pair)
+        check(pose == nil, kind.name .. ": stock by default (" .. tostring(pose and pose.id) .. ")")
+    end
+    check(SF.getHold(p) == pair, "what's held: " .. tostring(SF.getHold(p)))
+    SF.setRestPose(p, "Base.Crowbar", "sf.rest_heavy")
+    SF.setRestPose(p, pair, "sf.rest_1h")
+    check(SF.getRestPose(p, pair).id == "sf.rest_1h" and SF.getRestPose(p, "Base.Crowbar").id == "sf.rest_heavy",
+        "the pair and the crowbar alone have a pick each")
+    SF.setRestPose(p, pair, SF.STOCK_POSE)
+    check(SF.getRestPose(p, pair) == nil, "stock picked for the pair: not the crowbar's pick")
+    SF.setRestPose(p, pair, "sf.rest_1h")
+    SF.setWalkPose(p, pair, "sf.walk_bat")
+    SF.guardPoseTick(p)
+    if not p:isPlayerMoving() and not p:isSneaking() and not p:isAiming() then
+        check(p:getVariableString("SFRestPose") == "sf.rest_1h", "standing: the rest pose shows")
+    end
+end
+
+function SFTest.poses()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local inv = p:getInventory()
+    local handWas, offWas = p:getPrimaryHandItem(), p:getSecondaryHandItem()
+    local crowbar, torch = inv:AddItem("Base.Crowbar"), inv:AddItem("Base.Torch")
+    local pair = "Base.Crowbar+Base.Torch"
+    local picks = {}
+    for _, kind in ipairs(SF.POSE_KINDS) do
+        for _, hold in ipairs({ pair, "Base.Crowbar" }) do
+            picks[#picks + 1] = { kind.name, hold, SF["get" .. kind.name .. "Pick"](p, hold) }
+            SF["set" .. kind.name .. "Pose"](p, hold, nil)
+        end
+    end
+    p:setPrimaryHandItem(crowbar)
+    p:setSecondaryHandItem(torch)
+    local function finish()
+        for _, pick in ipairs(picks) do
+            -- A pick from a mod that's gone can't be set again.
+            local known = pick[3] == nil or pick[3] == SF.STOCK_POSE or SF["get" .. pick[1] .. "PoseInfo"](pick[3])
+            SF["set" .. pick[1] .. "Pose"](p, pick[2], known and pick[3] or nil)
+        end
+        p:setPrimaryHandItem(handWas)
+        p:setSecondaryHandItem(offWas)
+        inv:Remove(crowbar)
+        inv:Remove(torch)
+        local summary = string.format("Style Framework poses: %d checks, %d failed", checks, fails)
+        lines[#lines + 1] = summary
+        print("[SFTest] " .. summary)
+        writeTestLog(lines, true)
+    end
+    local ran, err = pcall(poseSteps, p, pair, check)
+    if not ran then
+        check(false, "error: " .. tostring(err))
+        finish()
+        return false
+    end
+    print("[SFTest] poses: now walk a few steps (not running, sneaking or aiming)")
+    local started, tick = getTimestampMs(), nil
+    tick = function()
+        local shown = p:getVariableString("SFWalkPose") == "sf.walk_bat"
+        if shown or getTimestampMs() - started > 15000 then
+            Events.OnTick.Remove(tick)
+            check(shown, "walking: the two-handed walk shows")
+            finish()
+        end
+    end
+    Events.OnTick.Add(tick)
+    return fails == 0
 end
 
 local function contains(list, value)

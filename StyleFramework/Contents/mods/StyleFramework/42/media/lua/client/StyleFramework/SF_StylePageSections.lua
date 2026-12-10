@@ -20,13 +20,18 @@ Sections.ITEM_SLOTS_PER_PAGE = ITEM_SLOTS_PER_PAGE
 -- The fixed sections in order: key, heading text key, and the page methods its ability and chain buttons call.
 local FIXED = {
     { "attack", "UI_SF_Sec_Attack", "onAttackAbility", "onAttackChain" },
-    { "aim", "UI_SF_Sec_Aim", "onAimAbility", "onAimChain" },
     { "guard", "UI_SF_Sec_Guard", "onGuardAbility", "onGuardChain" },
     { "sneak", "UI_SF_Sec_Sneak", "onSneakAbility", "onSneakChain" },
+    { "aim", "UI_SF_Sec_Aim", "onAimAbility", "onAimChain" },
     { "rest", "UI_SF_Sec_Rest", "onRestAbility", "onRestChain" },
+    { "walk", "UI_SF_Sec_Walk", "onWalkAbility", "onWalkChain" },
+    { "sneakWalk", "UI_SF_Sec_SneakWalk", "onSneakWalkAbility", "onSneakWalkChain" },
 }
+-- Sections with only a pose to pick: two in a row share a line.
+local HALF = { aim = true, rest = true, walk = true, sneakWalk = true }
 
--- One section at y: its heading, then its ability and chain buttons side by side. Returns the next section's y.
+-- One section at y: its heading, then its ability and chain buttons side by side (an ability slot has no second click,
+-- so no chain button: what an ability plays isn't picked here). Returns the next section's y.
 local function addSection(page, key, headText, clicks, y)
     local buttonW = math.floor((WIDTH - PAD * 3) / 2)
     local h = { y = y, text = headText, hidden = false }
@@ -37,9 +42,12 @@ local function addSection(page, key, headText, clicks, y)
     local a = ISButton:new(PAD, by, buttonW, BUTTON_HGT, "", page, clicks[1])
     a:initialise()
     page:addChild(a)
-    local c = ISButton:new(PAD * 2 + buttonW, by, buttonW, BUTTON_HGT, "", page, clicks[2])
-    c:initialise()
-    page:addChild(c)
+    local c
+    if clicks[2] then
+        c = ISButton:new(PAD * 2 + buttonW, by, buttonW, BUTTON_HGT, "", page, clicks[2])
+        c:initialise()
+        page:addChild(c)
+    end
     page.mainButtons[key] = { ability = a, chain = c }
     return by + BUTTON_HGT + PAD
 end
@@ -52,7 +60,7 @@ function Sections.addSections(page, class)
     end
     for slot = 1, SF.ABILITY_SLOTS do
         y = addSection(page, "hk" .. slot, getText("UI_SF_Sec_HK", "SF HK " .. slot, getText("UI_SF_Abilities_Empty")),
-            { function(target) target:openAbilities(slot) end, function(target) target:openTechnique(slot) end }, y)
+            { function(target) target:openAbilities(slot) end }, y)
     end
     return y
 end
@@ -89,8 +97,9 @@ local function updatePick(button, active, choices)
     return showLeft
 end
 
--- A pose section (aim, guard, sneak, rest): its pick (guard and sneak) and its pose; returns the row's visibility.
-local function updatePose(b, view, kind, aimable)
+-- A pose section: its pick (guard and sneak) and its pose (aim and the walks only with something to pose: posable);
+-- returns the row's visibility.
+local function updatePose(b, view, kind, posable)
     local shown = view.poses and view.poses[kind] or {}
     local showLeft = false
     local showRight = true
@@ -98,8 +107,8 @@ local function updatePose(b, view, kind, aimable)
         showLeft = updatePick(b.guard.ability, view.guardActive, view.blocks)
     elseif kind == "sneak" then
         showLeft = updatePick(b.sneak.ability, view.sneakActive, view.sneaks)
-    elseif kind == "aim" then
-        showRight = aimable
+    elseif kind ~= "rest" then
+        showRight = posable
     end
     b[kind].chain:setTitle(shown.pose and tr(shown.pose.name) or getText("UI_SF_" .. POSE_NAMES[kind] .. "None"))
     b[kind].chain:setEnable(showRight)
@@ -117,22 +126,6 @@ local function hotkeyHeading(page, key, slot, what)
     end
 end
 
--- A hotkey's chain button: the technique's chain, or a disabled placeholder. Returns whether it's a technique.
-local function updateTechnique(button, player, ability)
-    local hasTech = ability ~= nil and ability.technique == true
-    if hasTech then
-        local chain = SF.getTechniqueChain(player, ability.id)
-        button:setTitle(getText("UI_SF_TechniqueChain", chain and #chain or 0))
-        button:setEnable(true)
-        button:setTooltip(getText("UI_SF_TechniqueChain_tooltip"))
-    else
-        button:setTitle(getText("UI_SF_None"))
-        button:setEnable(false)
-        button:setTooltip(getText("UI_SF_Placeholder_tooltip"))
-    end
-    return hasTech
-end
-
 -- A hotkey slot's section; returns its key and the row's visibility.
 local function updateHotkey(page, player, slot)
     local b = page.mainButtons
@@ -145,8 +138,7 @@ local function updateHotkey(page, player, slot)
     b[key].ability:setTitle(what)
     b[key].ability:setEnable(true)
     b[key].ability:setTooltip(getText("UI_SF_AbilityPick_tooltip"))
-    local hasTech = updateTechnique(b[key].chain, player, ability)
-    return key, { left = true, right = hasTech }
+    return key, { left = true, right = false }
 end
 
 local function placeBtn(btn, x, by, w)
@@ -171,31 +163,51 @@ local function placeRow(pair, vis, by)
     return { pair.chain }
 end
 
+-- The section's heading and buttons shown or hidden; the heading at x, y.
+local function showSection(page, key, vis, main, x, y)
+    local head, pair = page.headingsByKey[key], page.mainButtons[key]
+    if head then
+        head.hidden = not (vis.left or vis.right)
+        head.x, head.y = x, y
+    end
+    pair.ability:setVisible(main and vis.left)
+    if pair.chain then
+        pair.chain:setVisible(main and vis.right)
+    end
+end
+
 -- Pack visible rows cleanly with no dead gaps or disabled placeholder buttons. Returns where they end and the
 -- joypad rows.
 local function packSections(page, rowVis, main)
     local b = page.mainButtons
     local y = page.headerH
     local joyRows = {}
+    local halfW = math.floor((WIDTH - PAD * 3) / 2)
+    local shown = {}
     for _, key in ipairs(page.sectionOrder or {}) do
         local vis = rowVis[key] or { left = true, right = true }
-        local head = page.headingsByKey[key]
-        local pair = b[key]
-        local any = vis.left or vis.right
-        if head then
-            head.hidden = not any
-            head.y = y
-        end
-        if any then
-            local by = y + FONT_HGT_SMALL + 4
-            joyRows[#joyRows + 1] = placeRow(pair, vis, by)
-            pair.ability:setVisible(main and vis.left)
-            pair.chain:setVisible(main and vis.right)
-            y = by + BUTTON_HGT + PAD
+        if vis.left or vis.right then
+            shown[#shown + 1] = { key = key, vis = vis }
         else
-            pair.ability:setVisible(false)
-            pair.chain:setVisible(false)
+            showSection(page, key, vis, main, PAD, y)
         end
+    end
+    local i = 1
+    while i <= #shown do
+        local first, second = shown[i], shown[i + 1]
+        local by = y + FONT_HGT_SMALL + 4
+        showSection(page, first.key, first.vis, main, PAD, y)
+        if second and HALF[first.key] and HALF[second.key] then
+            showSection(page, second.key, second.vis, main, PAD * 2 + halfW, y)
+            placeBtn(b[first.key].chain, PAD, by, halfW)
+            placeBtn(b[second.key].chain, PAD * 2 + halfW, by, halfW)
+            joyRows[#joyRows + 1] = { b[first.key].chain, b[second.key].chain }
+            i = i + 2
+        else
+            joyRows[#joyRows + 1] = placeRow(b[first.key], first.vis, by)
+            i = i + 1
+        end
+        y = by + BUTTON_HGT + PAD
     end
     return y, joyRows
 end
@@ -252,12 +264,6 @@ local function ensureItemSlotSections(page)
                 local entry = target.itemSlotRowEntries and target.itemSlotRowEntries[row]
                 if entry then
                     target:openItemAbilities(entry.item, entry.slot)
-                end
-            end,
-            function(target)
-                local entry = target.itemSlotRowEntries and target.itemSlotRowEntries[row]
-                if entry then
-                    target:openItemSlotTechnique(entry.item, entry.slot)
                 end
             end,
         }, y)
@@ -321,8 +327,7 @@ local function updateItemSlots(page, player, loadout, rowVis)
             b[key].ability:setTitle(what)
             b[key].ability:setEnable(true)
             b[key].ability:setTooltip(getText("UI_SF_ItemSlotPick_tooltip"))
-            local hasTech = updateTechnique(b[key].chain, player, ability)
-            rowVis[key] = { left = true, right = hasTech }
+            rowVis[key] = { left = true, right = false }
         else
             rowVis[key] = { left = false, right = false }
         end
@@ -353,10 +358,9 @@ function Sections.updateMain(self)
     local main = self.view == "main"
     local rowVis = {}
     rowVis.attack = updateAttack(b, view)
-    local hasMelee = SF.isMeleeWeapon and SF.isMeleeWeapon(view.weapon) == true
-    local hasAimPoses = SF.getAimPoses and #(SF.getAimPoses()) > 0
-    for _, kind in ipairs({ "aim", "guard", "sneak", "rest" }) do
-        rowVis[kind] = updatePose(b, view, kind, hasMelee and hasAimPoses)
+    local posable = SF.isMeleeWeapon(view.weapon) == true or (view.hold ~= nil and SF.isPoseHold(view.hold))
+    for kind in pairs(POSE_NAMES) do
+        rowVis[kind] = updatePose(b, view, kind, posable)
     end
     local player = self:player()
     for slot = 1, SF.ABILITY_SLOTS do

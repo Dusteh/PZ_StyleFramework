@@ -20,9 +20,10 @@
 -- picked, or the move of the swing clicked, holding what the player holds; one without a clip isn't previewed. Save
 -- keeps the chain (for every weapon), Default fills the four swings with the held item's own (SF.defaultChain: its
 -- style's combo, else the game's swings for its kind), to save or change first, Cancel changes nothing. Picking a
--- guard, rest or sneak pose, Default forgets the pick. The saved chains row keeps named chains of the player's own
--- (SF.saveChain): picking one makes it the chain in use at once (SF.useSavedChain) and puts it in the swings;
--- Update keeps the swings as they are under the picked name (and in use); Save as... names them, and uses them;
+-- pose, Stock is the game's own animation, and Default forgets the pick. The saved chains row keeps named chains of
+-- the player's own (SF.saveChain): picking one makes it the chain in use at once (SF.useSavedChain) and puts it in
+-- the swings; Update keeps the swings as they are under the picked name (and in use); Save as... names them, and uses
+-- them;
 -- Rename... and Delete (asked first). One editor at a time.
 --
 -- Like the page it reads and writes only through the public API (SF.chainMoves, SF.getChain, SF.getCombo,
@@ -30,7 +31,7 @@
 -- swing puts a copy of the selected swing after it, up to SF.maxChainLength() (the Moves per Chain sandbox option);
 -- Remove swing takes the selected one out, down to one.
 --
--- SF.setChain; SF.getGuardPoses, SF.getGuardPose, SF.setGuardPose, and the same for rest poses).
+-- SF.setChain; SF.getGuardPoses, SF.getGuardPose, SF.setGuardPose, and the same for every kind of pose).
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
 require "ISUI/ISButton"
@@ -84,9 +85,10 @@ local function startingChain(player)
     return chain
 end
 
--- options: { mode = "chain" } or { mode = "guard" | "rest" | "sneak", item = full type, itemName = shown name }.
+-- options: { mode = "chain" } or { mode = a pose kind ("guard", "rest", ...), item = a hold (SF.getHold), itemName =
+-- its shown name }.
 -- a pose mode and its name in the API and text keys
-local POSE_MODES = { guard = "Guard", rest = "Rest", sneak = "Sneak", aim = "Aim" }
+local POSE_MODES = require("StyleFramework/SF_StyleView").POSE_NAMES
 function SFChainEditor:new(x, y, playerNum, options, onDone)
     local slots = POSE_MODES[options.mode] and 1 or math.min(SLOT_ROWS, SF.maxChainLength())
     local height = PAD * 6 + FONT_HGT_SMALL * 2 + BUTTON_HGT * (slots + 1) + ROW_HGT * LIST_ROWS
@@ -97,7 +99,6 @@ function SFChainEditor:new(x, y, playerNum, options, onDone)
     o.playerNum = playerNum
     o.mode = options.mode
     o.pose = POSE_MODES[options.mode] -- "Guard", "Rest", or nil for the chain
-    o.technique = options.mode == "technique" and options.ability or nil -- the ability whose chain this edits
     o.itemKey = options.item
     o.itemName = options.itemName
     o.slotCount = slots -- swing buttons shown
@@ -132,7 +133,9 @@ end
 function SFChainEditor:entries(player)
     local list = {}
     if self.pose then
-        for _, pose in ipairs(SF["get" .. self.pose .. "Poses"]()) do
+        -- Stock first, then the poses that fit what's held.
+        list[1] = { id = SF.STOCK_POSE, name = "UI_SF_Pose_Stock", group = "UI_SF_PoseGroup_Stock" }
+        for _, pose in ipairs(SF["get" .. self.pose .. "Poses"](self.itemKey)) do
             list[#list + 1] = { id = pose.id, name = pose.name, group = pose.group, clip = pose.clip,
                 grip = pose.grip }
         end
@@ -153,9 +156,7 @@ local function loadEntries(editor, player)
     end
     if editor.pose then
         local pose = player and SF["get" .. editor.pose .. "Pose"](player, editor.itemKey)
-        editor.chain = { pose and pose.id or nil }
-    elseif editor.technique then
-        editor.chain = player and SF.getTechniqueChain(player, editor.technique) or {}
+        editor.chain = { pose and pose.id or SF.STOCK_POSE }
     else
         editor.chain = player and startingChain(player) or {}
     end
@@ -376,8 +377,6 @@ function SFChainEditor:onSave()
     if player then
         if self.pose then
             SF["set" .. self.pose .. "Pose"](player, self.itemKey, self.chain[1])
-        elseif self.technique then
-            SF.setTechniqueChain(player, self.technique, self.chain)
         else
             -- Unchanged from the saved chain in use: it stays that one.
             local name = SF.getChainName(player)
@@ -396,8 +395,6 @@ function SFChainEditor:onOwn()
     if player then
         if self.pose then
             SF["set" .. self.pose .. "Pose"](player, self.itemKey, nil)
-        elseif self.technique then
-            SF.setTechniqueChain(player, self.technique, nil) -- back to the ability's own moves
         else
             local chain = SF.defaultChain(player, player:getPrimaryHandItem())
             if chain then

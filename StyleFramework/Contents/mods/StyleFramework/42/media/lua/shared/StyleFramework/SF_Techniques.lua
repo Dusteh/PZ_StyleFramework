@@ -5,15 +5,15 @@
 -- a channelled technique (SF.registerChannel) keeps the run up while the key is held, its clientTick refreshing the
 -- window, until the channel ends (stamina, time, walking, release).
 --
--- The chain is the player's own per technique (modData SFAbilities.techniques[id]), edited from the Styles page's
--- SF HK chain button (the chain editor's "technique" mode); without a pick it is the ability's registered moves.
+-- What it plays is its registered moves. Players don't pick it: the attack chain is the one chain they build, and a
+-- mod whose ability is an attack reads that (SF.getChain), as Awakened's casts do.
 --
 --   SF.registerAbility{ id = "mymod_flame", moves = { "sf.1h_side", "sf.2h_overhead" },
 --       onHit = function(caster, target, point, data) end,   -- the world's side, per hit of a technique swing
 --       ... as any ability (cost, cooldown, learn/known); aim/range optional (default: the caster, 2 tiles) }
 --   SF.registerChannel("mymod_flame", { ... })               -- optional: hold the key to keep firing steps
 --
---   SF.getTechniqueChain(character, id), SF.setTechniqueChain(character, id, chain)
+--   SF.getTechniqueChain(character, id)                      -- a copy of its moves
 --   SF.isTechnique(idOrAbility), SF.activeTechnique(character)
 --
 -- Prepared for multiplayer but untested.
@@ -39,51 +39,23 @@ function SF.isTechnique(ability)
     return ability ~= nil and ability.technique == true
 end
 
-local function techData(character)
-    local md = character:getModData()
-    md.SFAbilities = md.SFAbilities or {}
-    md.SFAbilities.techniques = md.SFAbilities.techniques or {}
-    return md.SFAbilities.techniques
-end
-
--- The chain a technique plays: the player's pick for it, else its registered moves.
-function SF.getTechniqueChain(character, id)
+-- The chain a technique plays: its registered moves.
+function SF.getTechniqueChain(_, id)
     local ability = SF.getAbility(id)
     if not ability or not ability.technique then
         return nil
     end
-    local mine = techData(character)[id]
-    local refs = type(mine) == "table" and mine or ability.moves
     local copy = {}
-    for i, ref in ipairs(refs or {}) do
+    for i, ref in ipairs(ability.moves or {}) do
         copy[i] = ref
     end
     return copy
 end
 
-function SF.setTechniqueChain(character, id, chain)
-    local ability = SF.getAbility(id)
-    if not ability or not ability.technique then
-        return false
-    end
-    if chain == nil then
-        techData(character)[id] = nil
-        return true
-    end
-    if type(chain) ~= "table" or #chain < 1 or #chain > SF.maxChainLength() then
-        return false
-    end
-    for _, ref in ipairs(chain) do
-        if not SF.resolveMove(ref) then
-            return false
-        end
-    end
-    local copy = {}
-    for i, ref in ipairs(chain) do
-        copy[i] = ref
-    end
-    techData(character)[id] = copy
-    return true
+-- Deprecated: the Styles page had a picker for each ability's moves, which conflicted with the attack chain. It does
+-- nothing now, and picks saved with it are ignored.
+function SF.setTechniqueChain()
+    return false
 end
 
 local function stepsOf(chain)

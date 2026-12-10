@@ -5,7 +5,7 @@
 	<m_Name>SFRestBat</m_Name>
 	<m_AnimName>Bob_IdleBat</m_AnimName>
 	<m_Priority>260</m_Priority>
-	<m_ConditionPriority>100</m_ConditionPriority>
+	<m_ConditionPriority>105</m_ConditionPriority>
 	<m_Looped>true</m_Looped>
 	<m_BlendTime>0.2</m_BlendTime>
 	<m_BlendOutTime>0.2</m_BlendOutTime>

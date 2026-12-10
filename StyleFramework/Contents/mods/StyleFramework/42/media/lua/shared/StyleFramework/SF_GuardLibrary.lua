@@ -1,6 +1,7 @@
--- Style Framework's pose libraries (SF_Moves.lua): the game's own held aim loops as guard poses, and its weapon
--- idles as rest poses, and its sneaking idles as sneak poses. Each has an AnimSet node in media/AnimSets/player/idle;
--- the guard also has walk nodes (its pose baked over the game's walk) in the walk-speed folders. Written by
+-- Style Framework's pose libraries (SF_Moves.lua): the game's own held aim loops as guard and aim poses, its
+-- weapon idles as rest and sneak poses, and its walks as walk and sneak walk poses. Each has an AnimSet node in
+-- media/AnimSets/player (idle, movement or aim); the guard also has walk nodes
+-- (its pose baked over the game's walk) in the walk-speed folders. Written by
 -- tools/gen_move_library.py: change POSES there and re-run, never this file.
 local SF = require "StyleFramework/SF_Moves"
 
@@ -43,6 +44,30 @@ SF.registerSneakPose{
 SF.registerSneakPose{
     id = "sf.sneak_heavy", name = "UI_SF_Sneak_Heavy",
     group = "UI_SF_SneakGroup_Game", clip = "Bob_IdleSneak_2H_Heavy", grip = "two",
+}
+SF.registerWalkPose{
+    id = "sf.walk_1h", name = "UI_SF_Walk_OneHand",
+    group = "UI_SF_WalkGroup_Game", clip = "Bob_Walk", grip = "one",
+}
+SF.registerWalkPose{
+    id = "sf.walk_bat", name = "UI_SF_Walk_Bat",
+    group = "UI_SF_WalkGroup_Game", clip = "Bob_WalkBat", grip = "two",
+}
+SF.registerWalkPose{
+    id = "sf.walk_heavy", name = "UI_SF_Walk_Heavy",
+    group = "UI_SF_WalkGroup_Game", clip = "Bob_Walk2H_Heavy", grip = "two",
+}
+SF.registerSneakWalkPose{
+    id = "sf.sneakwalk_1h", name = "UI_SF_SneakWalk_OneHand",
+    group = "UI_SF_SneakWalkGroup_Game", clip = "Bob_WalkSneak", grip = "one",
+}
+SF.registerSneakWalkPose{
+    id = "sf.sneakwalk_bat", name = "UI_SF_SneakWalk_Bat",
+    group = "UI_SF_SneakWalkGroup_Game", clip = "Bob_WalkSneak_Bat", grip = "two",
+}
+SF.registerSneakWalkPose{
+    id = "sf.sneakwalk_heavy", name = "UI_SF_SneakWalk_Heavy",
+    group = "UI_SF_SneakWalkGroup_Game", clip = "Bob_WalkSneak_2H_Heavy", grip = "two",
 }
 SF.registerAimPose{
     id = "sf.aim_1h", name = "UI_SF_Aim_OneHand",

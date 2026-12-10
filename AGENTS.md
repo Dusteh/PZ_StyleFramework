@@ -42,7 +42,7 @@ character window) is written; actions are next.
   styles accept items: Awakened's school is on whatever focus they hold, and offered only while they hold one.
   What a layer or style changes in the world goes through an effect (SF_Effects.lua), run on the server.
 - The framework owns the animation variables it sets (`SFActive`, `SFPrimaryStyle`, `SFSecondaryStyle`,
-  `SFBothStyle`, `SFMove`, `SFHeavy`, `SFGuard`, `SFGuardPose`, the layer variables); styles' AnimSets only read
+  `SFBothStyle`, `SFMove`, `SFHeavy`, `SFGuard`, the pose variables (`SFGuardPose`, `SFWalkPose`, ...), the layer variables); styles' AnimSets only read
   them.
 - Attacks ride on the game's own melee attack: the game keeps the hit, damage and floor attacks, and styles only
   choose the animation through `SFMove`. AnimSet nodes, ours and the dev kit's, are our own complete nodes that
@@ -75,6 +75,6 @@ character window) is written; actions are next.
   `common/java/`) and calls `FjlEntry`, an `FJLPlugin`. Both make the same `Exposer.exposeClass(Preview.class)`.
   Keep the manifest's `version` equal to mod.info's `modversion`.
 - In game: `SFTest.run()` (results in `~/Zomboid/Lua/StyleFrameworkTests.log`); `SFDevKit.give()`,
-  `SFDevKit.status()`, `SFDevKit.choose(id)`, `SFDevKit.toggle(id)`, `SFDevKit.trace()`; the guard's block abilities: `SFTest.guard()`, `SFDevKit.guardAbilities()`, `SFDevKit.guardAbility(id)`.
+  `SFDevKit.status()`, `SFDevKit.choose(id)`, `SFDevKit.toggle(id)`, `SFDevKit.trace()`; poses by hold: `SFTest.poses()`; the guard's block abilities: `SFTest.guard()`, `SFDevKit.guardAbilities()`, `SFDevKit.guardAbility(id)`.
 - `./release.sh` checks and builds the Workshop copies.
 - `python3 -I tools/gen_art.py` paints the framework's and `StyleFrameworkPreview`'s art.

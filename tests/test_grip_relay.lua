@@ -36,13 +36,17 @@ end
 
 -- A bare local player that logs every setVariable, as "Name=value".
 local function poser(num, opts)
-    local c = { sets = {}, opts = opts }
+    local c = { sets = {}, vars = {}, opts = opts }
     function c:getPrimaryHandItem() return opts.weapon end
+    function c:getSecondaryHandItem() return nil end
+    function c:getVariableFloat(name, default) return opts.floats and opts.floats[name] or default end
     function c:getPlayerNum() return num end
     function c:isPlayerMoving() return opts.moving end
     function c:isAiming() return opts.aiming end
     function c:isSneaking() return opts.sneaking end
-    function c:getVariableBoolean(name) return name == "PerformingAction" and opts.performing == true end
+    function c:getVariableBoolean(name)
+        return name == "PerformingAction" and opts.performing == true or name == "nearWallCrouching" and opts.low == true
+    end
     function c:getCharacterActions()
         return { isEmpty = function() return not opts.queued end }
     end
@@ -52,27 +56,45 @@ local function poser(num, opts)
     return c
 end
 
--- One tick with the SF getters answering from opts; returns "sets | calls".
+-- One tick with the SF getters answering from opts; returns what it set: "R=t.rest,W" (the poses that aren't "", by
+-- their initials, and W while SFWalking).
+local SHORT = { SFGuardPose = "G", SFRestPose = "R", SFSneakPose = "S", SFWalkPose = "K", SFSneakWalkPose = "SK",
+    SFAimPose = "A" }
+local ORDER = { "SFGuardPose", "SFRestPose", "SFSneakPose", "SFWalkPose", "SFSneakWalkPose", "SFAimPose" }
 local function tickWith(T, c)
-    local opts, calls = c.opts, {}
+    local opts = c.opts
     c.sets = {}
+    local function pose(name)
+        return function(_, hold) return hold == "Base.Test" and opts[name] or nil end
+    end
     local fns = {
+        getHold = function() return "Base.Test" end,
+        posesBlocked = function() return opts.blocked == true end,
         isGuarding = function() return opts.guarding end,
-        getGuardPose = function(_, weapon) return weapon == opts.weapon and opts.guardPose or nil end,
         isMeleeWeapon = function(weapon) return weapon ~= nil and opts.melee end,
-        getRestPose = function() return opts.restPose end,
-        getSneakPose = function() return opts.sneakPose end,
-        getAimPose = function() return opts.aimPose end,
+        isPoseHold = function() return opts.madeFor == true end,
+        getGuardPose = pose("guardPose"), getRestPose = pose("restPose"), getSneakPose = pose("sneakPose"),
+        getWalkPose = pose("walkPose"), getSneakWalkPose = pose("sneakWalkPose"), getAimPose = pose("aimPose"),
         isDodging = function() return opts.dodging end,
     }
     if opts.noDodge then fns.isDodging = false end
-    local restore = stubSF(T.SF, fns, calls)
+    local restore = stubSF(T.SF, fns, {})
     guarded(function() T.SF.guardPoseTick(c) end, restore)
-    return table.concat(c.sets, ",") .. " | " .. table.concat(calls, ",")
+    local set = {}
+    for _, line in ipairs(c.sets) do
+        local name, value = line:match("^(.-)=(.*)$")
+        c.vars[name], set[#set + 1] = value, name
+    end
+    local out = {}
+    for _, name in ipairs(ORDER) do
+        if c.vars[name] ~= "" and c.vars[name] ~= nil then out[#out + 1] = SHORT[name] .. "=" .. c.vars[name] end
+    end
+    if c.vars.SFWalking == "true" then out[#out + 1] = "W" end
+    return table.concat(out, ","), #set
 end
 
 local POSES = { guardPose = { id = "t.guard" }, restPose = { id = "t.rest" }, sneakPose = { id = "t.sneak" },
-    aimPose = { id = "t.aim" } }
+    walkPose = { id = "t.walk" }, sneakWalkPose = { id = "t.sneakwalk" }, aimPose = { id = "t.aim" } }
 
 local function opts(extra)
     local o = { weapon = { fullType = "Base.Test" }, melee = true }
@@ -82,65 +104,42 @@ local function opts(extra)
 end
 
 local GUARD_CASES = {
-    { 401, { notPlayer = true }, " | ", "not an IsoPlayer: nothing is set or asked" },
-    { 402, { remote = true }, " | ", "a remote player: nothing is set or asked" },
-    { 403, { guarding = true },
-        "SFGuardPose=t.guard,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,getGuardPose," ..
-        "isMeleeWeapon,isDodging", "guarding, standing: the guard pose, the others cleared" },
-    { 404, { guarding = true, guardPose = false },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,getGuardPose,isMeleeWeapon," ..
-        "isDodging", "guarding with no guard pose: SFGuardPose is \"\"" },
-    { 405, { guarding = true, moving = true },
-        "SFGuardPose=t.guard,SFWalking=true,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,getGuardPose," ..
-        "isMeleeWeapon,isDodging", "guarding, walking: SFWalking true" },
-    { 406, { moving = 1 },
-        "SFGuardPose=,SFWalking=false,SFRestPose=t.rest,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon," ..
-        "getRestPose,isDodging", "a truthy non-true isPlayerMoving is not walking: the rest pose" },
-    { 407, {},
-        "SFGuardPose=,SFWalking=false,SFRestPose=t.rest,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon," ..
-        "getRestPose,isDodging", "still with a melee weapon: the rest pose" },
-    { 408, { sneaking = true },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=t.sneak,SFAimPose= | isGuarding,isMeleeWeapon," ..
-        "getSneakPose,isDodging", "still and sneaking: the sneak pose" },
-    { 409, { restPose = false },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon,getRestPose," ..
-        "isDodging", "still with no rest pose: \"\"" },
-    { 410, { moving = true },
-        "SFGuardPose=,SFWalking=true,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon,isDodging",
-        "walking: no rest pose" },
-    { 411, { performing = true },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon,isDodging",
-        "acting (PerformingAction): no rest pose" },
-    { 412, { queued = true, aiming = true },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon,isDodging",
-        "acting (a queued action), aiming: no aim pose" },
-    { 413, { melee = false },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon,isDodging",
-        "no melee weapon: no rest pose" },
-    { 414, { aiming = true },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose=t.aim | isGuarding,isMeleeWeapon," ..
-        "isDodging,getAimPose", "aiming a melee weapon: the aim pose (isDodging nil: not dodging)" },
-    { 419, { aiming = true, noDodge = true },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose=t.aim | isGuarding,isMeleeWeapon," ..
-        "getAimPose", "aiming with no SF.isDodging: the aim pose" },
-    { 415, { aiming = true, dodging = true },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon,isDodging",
-        "aiming while dodging: no aim pose" },
-    { 416, { aiming = true, dodging = 1 },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose=t.aim | isGuarding,isMeleeWeapon," ..
-        "isDodging,getAimPose", "a truthy non-true isDodging is not dodging" },
-    { 417, { aiming = true, guarding = true },
-        "SFGuardPose=t.guard,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,getGuardPose," ..
-        "isMeleeWeapon,isDodging", "aiming with the guard up: the guard pose, no aim pose" },
-    { 418, { aiming = true, melee = false },
-        "SFGuardPose=,SFWalking=false,SFRestPose=,SFSneakPose=,SFAimPose= | isGuarding,isMeleeWeapon,isDodging",
-        "aiming without a melee weapon: no aim pose" },
+    { 401, { notPlayer = true }, "", "not an IsoPlayer: nothing is set" },
+    { 402, { remote = true }, "", "a remote player: nothing is set" },
+    { 403, { guarding = true }, "G=t.guard", "guarding, standing: only the guard pose" },
+    { 404, { guarding = true, guardPose = false }, "", "guarding with stock's guard: no pose" },
+    { 405, { guarding = true, moving = true }, "G=t.guard,W", "guarding, walking: SFWalking true, no walk pose" },
+    { 406, { moving = 1 }, "R=t.rest", "a truthy non-true isPlayerMoving is not walking: the rest pose" },
+    { 407, {}, "R=t.rest", "still with a melee weapon: the rest pose" },
+    { 408, { sneaking = true }, "S=t.sneak", "still and sneaking: the sneak pose" },
+    { 409, { restPose = false }, "", "still with stock's rest: no pose" },
+    { 410, { moving = true }, "K=t.walk,W", "walking: the walk pose" },
+    { 420, { moving = true, walkPose = false }, "W", "walking with stock's walk: no pose, whatever the rest is" },
+    { 421, { moving = true, sneaking = true }, "SK=t.sneakwalk,W", "walking crouched: the sneak walk" },
+    { 422, { moving = true, floats = { WalkInjury = 0.5 } }, "W", "limping: the game's limp" },
+    { 428, { moving = true, floats = { WalkInjury = 0.5 }, walkPose = { id = "t.limps", limps = true } }, "K=t.limps,W",
+        "limping, with a walk that has its own limps" },
+    { 423, { blocked = true, guarding = true }, "", "a pose blocker: no guard pose" },
+    { 424, { blocked = true }, "", "a pose blocker: no rest pose" },
+    { 411, { performing = true }, "", "acting (PerformingAction): no rest pose" },
+    { 412, { queued = true, aiming = true }, "", "acting (a queued action), aiming: no aim pose" },
+    { 413, { melee = false }, "", "no melee weapon: no rest pose" },
+    { 425, { melee = false, madeFor = true }, "", "no melee weapon: not a pose for any weapon" },
+    { 426, { melee = false, madeFor = true, restPose = { id = "t.made", holds = {} } }, "R=t.made",
+        "no melee weapon, a pose made for what's held (a book in the off hand)" },
+    { 414, { aiming = true }, "A=t.aim", "aiming a melee weapon: the aim pose (isDodging nil: not dodging)" },
+    { 427, { aiming = true, moving = true }, "A=t.aim,W", "aiming on the move: the aim pose, no walk pose" },
+    { 419, { aiming = true, noDodge = true }, "A=t.aim", "aiming with no SF.isDodging: the aim pose" },
+    { 415, { aiming = true, dodging = true }, "", "aiming while dodging: no aim pose" },
+    { 416, { aiming = true, dodging = 1 }, "A=t.aim", "a truthy non-true isDodging is not dodging" },
+    { 417, { aiming = true, guarding = true }, "G=t.guard", "aiming with the guard up: the guard pose, no aim pose" },
+    { 418, { aiming = true, melee = false }, "", "aiming without a melee weapon: no aim pose" },
 }
 
 local function guardPoseCases(T)
     for _, case in ipairs(GUARD_CASES) do
         local o = opts(case[2])
-        for _, k in ipairs({ "guardPose", "restPose", "sneakPose", "aimPose" }) do
+        for k in pairs(POSES) do
             if o[k] == false then o[k] = nil end
         end
         local got = tickWith(T, poser(case[1], o))
@@ -148,25 +147,44 @@ local function guardPoseCases(T)
     end
 end
 
--- Repeated ticks: only a change is set; SFWalking follows each move.
+-- Repeated ticks: only a change is set; what shows follows each move.
 local function guardPoseDedup(T)
     local check = T.check
     local c = poser(430, opts({ guarding = true }))
     tickWith(T, c)
-    local again = tickWith(T, c)
-    check(again == " | isGuarding,getGuardPose,isMeleeWeapon,isDodging", "guardPoseTick: an unchanged tick sets "
-        .. "nothing (" .. again .. ")")
+    local _, sets = tickWith(T, c)
+    check(sets == 0, "guardPoseTick: an unchanged tick sets nothing (" .. sets .. ")")
     c.opts.moving = true
-    local walk = tickWith(T, c)
-    check(walk == "SFWalking=true | isGuarding,getGuardPose,isMeleeWeapon,isDodging",
-        "guardPoseTick: a step sets SFWalking (" .. walk .. ")")
+    local walk
+    walk, sets = tickWith(T, c)
+    check(walk == "G=t.guard,W" and sets == 1, "guardPoseTick: a step sets SFWalking alone (" .. walk .. ")")
     c.opts.moving, c.opts.guarding = false, false
     local down = tickWith(T, c)
-    check(down == "SFGuardPose=,SFWalking=false,SFRestPose=t.rest | isGuarding,isMeleeWeapon,getRestPose,isDodging",
-        "guardPoseTick: the guard down and still: the rest pose (" .. down .. ")")
+    check(down == "R=t.rest", "guardPoseTick: the guard down and still: the rest pose (" .. down .. ")")
     check(T.SF.getShownGuardPose(c) == "" and T.SF.getShownRestPose(c) == "t.rest" and
-        T.SF.getShownGuardWalking(c) == false and T.SF.getShownSneakPose(c) == "" and T.SF.getShownAimPose(c) == "",
+        T.SF.getShownGuardWalking(c) == false and T.SF.getShownSneakPose(c) == "" and T.SF.getShownAimPose(c) == ""
+        and T.SF.getShownWalkPose(c) == "" and T.SF.getShownSneakWalkPose(c) == "",
         "guardPoseTick: the shown poses are kept for the relay")
+end
+
+-- A walk pose plays at the speed the game's own blend of walks would move at.
+local function walkSpeed(T)
+    local check = T.check
+    local c = poser(431, opts({ moving = true, floats = { WalkSpeed = 1 } }))
+    tickWith(T, c)
+    check(tonumber(c.vars.SFWalkScale) == 1.04, "walk pose: unburdened, the game's walk speed")
+    c.opts.floats.WalkSpeed = 0.99
+    local _, sets = tickWith(T, c)
+    check(sets == 0, "walk pose: a tiny change of speed isn't set")
+    c.opts.floats.WalkSpeed = 0
+    tickWith(T, c)
+    check(math.abs(tonumber(c.vars.SFWalkScale) - 0.65) < 0.001, "walk pose: overloaded, the game's slow walk")
+    c.opts.sneaking, c.opts.floats.sneakLimpSpeedScale = true, 0.8
+    tickWith(T, c)
+    check(math.abs(tonumber(c.vars.SFSneakWalkScale) - 0.6) < 0.001, "sneak walk pose: the same, on the sneak's speed")
+    c.opts.low = true
+    tickWith(T, c)
+    check(math.abs(tonumber(c.vars.SFSneakWalkScale) - 0.64) < 0.001, "sneak walk pose: low by a wall, that walk's speed")
 end
 
 -- Relay.snapshot ---------------------------------------------------------------------------------------------------
@@ -182,7 +200,8 @@ local function dump(state)
 end
 
 local GETTERS = { "getNextMove", "isHeavyMode", "isGuarding", "getShownGuardPose", "getShownGuardWalking",
-    "getShownRestPose", "getShownSneakPose", "getShownAimPose", "getActiveGuardAbilityId", "getActiveLayers" }
+    "getShownRestPose", "getShownSneakPose", "getShownAimPose", "getShownWalkPose", "getShownSneakWalkPose",
+    "getActiveGuardAbilityId", "getActiveLayers" }
 
 -- A snapshot with the getters answering from answers (missing from answers: the getter is removed).
 local function snapWith(T, Relay, answers, styles)
@@ -204,10 +223,12 @@ end
 
 local EMPTY = "aimPose=string:;both=string:;bothLayer=string:;guard=boolean:false;guardAbility=string:;" ..
     "guardPose=string:;guardWalking=boolean:false;heavy=boolean:false;move=string:;primary=string:;" ..
-    "primaryLayer=string:;restPose=string:;secondary=string:;secondaryLayer=string:;sneakPose=string:"
+    "primaryLayer=string:;restPose=string:;secondary=string:;secondaryLayer=string:;sneakPose=string:;" ..
+    "sneakWalkPose=string:;walkPose=string:"
 local ALL_CALLS = "getNextMove,isHeavyMode,isGuarding,getShownGuardPose,getShownGuardWalking,getShownRestPose," ..
-    "getShownSneakPose,getShownAimPose,getActiveGuardAbilityId,getActiveLayers,getActiveStyle,getActiveStyle," ..
-    "getActiveStyle"
+    "getShownSneakPose,getShownAimPose,getShownWalkPose,getShownSneakWalkPose,getActiveGuardAbilityId," ..
+    "getActiveLayers," ..
+    "getActiveStyle,getActiveStyle,getActiveStyle"
 
 local function nils()
     local answers = {}
@@ -232,18 +253,21 @@ local function snapshotStates(T, Relay)
     local check = T.check
     local full = { getNextMove = "a2", isHeavyMode = true, isGuarding = true, getShownGuardPose = "sf.guard_1h",
         getShownGuardWalking = true, getShownRestPose = "t.rest", getShownSneakPose = "t.sneak",
-        getShownAimPose = "t.aim", getActiveGuardAbilityId = "sf_block",
+        getShownAimPose = "t.aim", getShownWalkPose = "t.walk", getShownSneakWalkPose = "t.sneakwalk",
+        getActiveGuardAbilityId = "sf_block",
         getActiveLayers = { primary = "lay.p", both = "lay.b" } }
     local got, calls = snapWith(T, Relay, full, { primary = { id = "st_main" }, secondary = { id = "st_off" } })
     check(got == "aimPose=string:t.aim;both=string:;bothLayer=string:lay.b;guard=boolean:true;" ..
         "guardAbility=string:sf_block;guardPose=string:sf.guard_1h;guardWalking=boolean:true;heavy=boolean:true;" ..
         "move=string:a2;primary=string:st_main;primaryLayer=string:lay.p;restPose=string:t.rest;" ..
-        "secondary=string:st_off;secondaryLayer=string:;sneakPose=string:t.sneak" and calls == ALL_CALLS,
+        "secondary=string:st_off;secondaryLayer=string:;sneakPose=string:t.sneak;" ..
+        "sneakWalkPose=string:t.sneakwalk;walkPose=string:t.walk" and calls == ALL_CALLS,
         "snapshot: both hands, heavy, guard, layers, block ability: every field (" .. got .. ")")
     got = snapWith(T, Relay, { getNextMove = "h1", isHeavyMode = 1, getActiveLayers = {} }, { both = { id = "two" } })
     check(got == "aimPose=string:;both=string:two;bothLayer=string:;guard=boolean:false;guardAbility=string:;" ..
         "guardPose=string:;guardWalking=boolean:false;heavy=number:1;move=string:h1;primary=string:;" ..
-        "primaryLayer=string:;restPose=string:;secondary=string:;secondaryLayer=string:;sneakPose=string:",
+        "primaryLayer=string:;restPose=string:;secondary=string:;secondaryLayer=string:;sneakPose=string:;" ..
+    "sneakWalkPose=string:;walkPose=string:",
         "snapshot: a two-handed style, a truthy heavy answer kept as is (" .. got .. ")")
 end
 
@@ -262,6 +286,7 @@ return function(T)
     local Relay = require "StyleFramework/SF_Relay"
     guardPoseCases(T)
     guardPoseDedup(T)
+    walkSpeed(T)
     snapshotDefaults(T, Relay)
     snapshotStates(T, Relay)
     snapshotRoundTrip(T, Relay)

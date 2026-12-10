@@ -22,24 +22,38 @@ yields while walking. Each pose also has walk nodes (`SFGuard<Name>Walk.xml`, at
 pose's upper body over it in Blender, export), so the guard shows while walking and the walk's root and legs still
 move the player. `SF_Grip.guardPoseTick` keeps `SFGuardPose` and sets `SFWalking` (relayed); running and sprinting
 keep the game's run, sneaking the sneak walk.
-The pose is picked **per item** on the Styles page; without a pick, the item's style's `guard` (a pose
-id in its registration). A pose has a grip like a move, and the weapon takes it while the guard is up. The relay
+The pose is picked **per hold** on the Styles page (see [Poses](#poses)); without a pick, the item's style's `guard`
+(a pose id in its registration). A pose has a grip like a move, and the weapon takes it while the guard is up. The relay
 sends `SFGuardPose` with the guard.
 
-**Rest poses** work the same way, for what the character holds standing still with a melee weapon while not
-aiming, guarding, sneaking or busy with an action (walking is driven by the walk clip's own motion, so the game's
-walk plays): `SF.registerRestPose`, `SF.setRestPose`, `SF.getRestPose`, a style's `rest` field as the
-default, and the page's **At rest** section with **Pick pose...** and **Default**. The weapon rests in the pose's
-grip. The library has the game's three weapon idles (one hand relaxed, two hands relaxed, heavy), and Photon Sword
-registers its rest (`photonsword.rest`, `PS_Rest`, one hand). Nodes (in the idle state only) need `SFRestPose` (the pose's id)
-and `sneaking` false, at `m_ConditionPriority` 100: above the game's idles, which would otherwise win (the
-game picks its one-handed idle once a weapon is in one hand), below a guard pose. With no rest pose, the game's own
-idle plays. The relay sends `SFRestPose`.
+### Poses
 
-**Sneak poses** are the same while sneaking, crouched still: `SF.registerSneakPose`, `SF.setSneakPose`,
-`SF.getSneakPose`, a style's `sneak` field, the page's **Sneaking** section, the weapon in the pose's grip, and
-nodes needing `SFSneakPose` and `sneaking` true. The library has the game's three sneaking idles; Photon Sword
-registers `photonsword.sneak` (`PS_RestSneak`, one hand). Sneaking on the move keeps the game's sneak walk.
+Guard is one of six kinds of pose, all built the same way by `SF_Poses.lua` (its header has the full reference):
+**Guard**, **Rest** (standing still), **Sneak** (crouched still), **Walk**, **SneakWalk** (walking crouched) and
+**Aim**. Each has a section on the Styles page, a registry, the player's picks, and a style field naming a default
+(`guard`, `rest`, `sneak`, `walk`, `sneakWalk`, `aim`).
+
+- **Stock is the default.** With no pick and no style default, the game's own animation plays. The picker's first entry
+  is **Stock**: picking it also overrules a style's default. **Default** forgets the pick.
+- **A pick is for a hold:** what's in both hands (`SF.getHold`). `"Base.Katana"` (in one hand or both),
+  `"Base.Katana+Base.Torch"`, `"empty+Base.Torch"`. A pair with no pick of its own uses the main item's, when it fits.
+- **A pose may say which holds it's made for** (`holds = { ... }`); it's offered and used with nothing else, and works
+  with no melee weapon in the main hand. One without `holds` fits whatever the main hand holds.
+- **Rest, sneak and walk poses** show while not aiming, guarding or busy with an action. The weapon takes the pose's
+  grip. Running and sprinting stay the game's.
+- **Nodes** need the pose's variable (its id) and sit at `m_ConditionPriority` 105: above the game's and above the start
+  and stop steps of the mod Hardship: Inertia (100), so a pick holds through them; below a guard pose (120). Rest and
+  sneak nodes go in `idle`, walk and sneak walk nodes in `movement`, aim nodes in `aim` at 85 with `SFDodging` false.
+- **A walk clip moves the character**, so it must be a whole walk with the game's own motion. Its node plays at
+  `SFWalkScale` (`SFSneakWalkScale`), which follows the game's slower walk when overloaded, and needs `inTrees`,
+  `isTurningAround` and `SFDodging` false. A limping character keeps the game's limp,
+  unless the pose has `limps = true` (its node blends its own limps by `WalkInjury`).
+- **Crouched by a wall or low furniture** (`nearWallCrouching`) the game crouches lower. Give a sneak and a sneak walk
+  pose a node for each, with `nearWallCrouching` false and true, or the pose gives way to the game's there.
+- **Pose blockers** (`SF.addPoseBlocker(id, fn)`) clear every pose while `fn(character)` is true. One is built in: lying,
+  crawling or sitting with Hardship: Inertia.
+- The library has the game's own idles, sneaking idles, walks and aiming stances (`SF_GuardLibrary.lua`). The relay
+  sends every pose shown.
 
 | Function | |
 |---|---|
@@ -47,11 +61,12 @@ registers `photonsword.sneak` (`PS_RestSneak`, one hand). Sneaking on the move k
 | `SF.setGuarding(character, on)` | for a local player (the key does this every update) |
 | `SF.onGuardChanged(fn)` | `fn(character, on)` after a local player's guard goes up or down |
 | `SF.registerGuardPose(def)`, `SF.getGuardPoseInfo(id)`, `SF.getGuardPoses()` | the pose registry: `{ id, name, group, description, clip, grip }` |
-| `SF.setGuardPose(character, item, id)`, `SF.getGuardPick(character, item)` | the player's pick for an item (an item or a full type; nil clears) |
-| `SF.getGuardPose(character, item)` | the pose in use for it (pick, else its style's), and whether it's the pick |
-| `SF.registerRestPose`, `SF.getRestPoses`, `SF.setRestPose`, `SF.getRestPose` | the same for rest poses |
-| `SF.registerSneakPose`, `SF.getSneakPoses`, `SF.setSneakPose`, `SF.getSneakPose` | the same for sneak poses |
-| `SF.restGrip(character, item)` | the grip the item rests in: its sneak pose's while sneaking, else its rest pose's |
+| `SF.setGuardPose(character, hold, id)`, `SF.getGuardPick(character, hold)` | the player's pick for a hold (or an item, or its full type); `SF.STOCK_POSE` for the game's own, nil clears |
+| `SF.getGuardPose(character, hold)` | the pose in use for it (nil: the game's own), and whether it's the pick |
+| `SF.registerRestPose`, `SF.getWalkPose`, `SF.setAimPose`, ... | the same for `Rest`, `Sneak`, `Walk`, `SneakWalk` and `Aim` |
+| `SF.getHold(character)`, `SF.poseFits(pose, hold)`, `SF.isPoseHold(hold)` | what's held, whether a pose fits it, and whether any pose is made for it |
+| `SF.restGrip(character, item)` | the grip the item rests in: its walk pose's while walking, else its sneak or rest pose's |
+| `SF.addPoseBlocker(id, fn)`, `SF.posesBlocked(character)` | see above |
 
 ### Block abilities
 
@@ -130,13 +145,14 @@ through the technique's chain (`SF.getCombo` prefers it), each counted swing spe
 (`SF.registerChannel`) keeps the run up while the key is held, until the channel ends (stamina, time, walking,
 release). `aim`/`range` are optional (default: the caster, 2 tiles).
 
-The chain is the player's own per technique (modData `SFAbilities.techniques[id]`), edited from the Styles page's
-SF HK chain button (the chain editor's `technique` mode); without a pick it is the ability's registered `moves`.
+The chain is the ability's registered `moves`. Players don't pick it: the attack chain is the one chain they build, and
+an ability that should follow it reads `SF.getChain(character)`, as Awakened's casts do.
 `SFDevKit.tech()` slots the sample Dev: Slash to try by hand. Prepared for multiplayer but untested.
 
 | Function | |
 |---|---|
-| `SF.getTechniqueChain(character, id)`, `SF.setTechniqueChain(character, id, chain)` | the player's chain for a technique (nil resets to its moves) |
+| `SF.getTechniqueChain(character, id)` | a copy of the technique's moves |
+| `SF.setTechniqueChain(character, id, chain)` | deprecated: does nothing and returns false (there was a pick per ability) |
 | `SF.isTechnique(idOrAbility)`, `SF.activeTechnique(character)` | whether an ability is a technique / the running one |
 
 ## Combat

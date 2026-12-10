@@ -16,6 +16,8 @@
 --       clip = "MyMod_SpinCut",         -- optional: the clip its node plays, for the editor's preview
 --       grip = "one",                   -- optional: "one" (the main hand) or "two" (both hands): how the weapon is
 --                                       -- held for the move (SF_Grip.lua); omitted, the grip stays as it is
+--       clipFor = function(character) return clip end, -- optional: the clip the preview plays for what they hold, when
+--                                       -- the move's nodes have a version for it
 --   }
 --
 -- The chain: one per player, kept whatever they hold. 1 to SF.maxChainLength() moves (the Moves per Chain sandbox
@@ -40,26 +42,14 @@
 --   SF.defaultChain(character, item)        -- a new chain from the item's own moves: its style's combo, else the
 --                                           -- game's swings for its kind (SF.DEFAULT_CHAINS, by SF.weaponKind)
 --
--- Guard poses: what the character holds while the Guard key is down (SF_Guard.lua), picked per item. A pose's
--- AnimSet nodes (idle standing, and the pose baked over the walk in the walk-speed folders) need SFGuard true and
--- SFGuardPose (the pose's id), plus SFWalking picking between them.
---
---   SF.registerGuardPose{ id = "mymod.high", name, group, description, clip, grip = "two" }
---   SF.setGuardPose(character, item, id)    -- the pose for an item (an item, a full type); nil for the default
---   SF.getGuardPose(character, item)        -- the pose in use for it: the player's pick, else the item's style's
---                                           -- `guard` (a pose id in its registration), else nil
---
--- Rest poses: what the character holds standing with a melee weapon, not aiming or guarding, picked per item the
--- same way (SF.registerRestPose, SF.setRestPose, SF.getRestPose; a style's `rest` field is the default). Nodes in
--- the idle state need SFRestPose (the pose's id). The weapon rests in the pose's grip (SF_Grip.lua). Sneak poses
--- are the same while sneaking (SF.registerSneakPose, SF.setSneakPose, SF.getSneakPose; a style's `sneak` field;
--- SFSneakPose).
+-- Poses (guard, rest, sneak, walk, sneak walk, aim), picked per hold: SF_Poses.lua.
 --
 -- Nothing new goes over the network for moves: the move each swing plays is already relayed (SFMove), and every
--- client has the library's nodes. The guard, rest and sneak poses are relayed (SFGuardPose, SFRestPose, SFSneakPose).
+-- client has the library's nodes. The poses shown are relayed (SF_Relay.lua).
 local SF = require "StyleFramework/SF_API"
 -- Saved chains, presets, the combo, default chains and heavies: SF_SavedChains.lua, which this file sets up.
 local SavedChains = require "StyleFramework/SF_SavedChains"
+local Poses = require "StyleFramework/SF_Poses"
 
 SF.DEFAULT_CHAIN_LENGTH = 4 -- a new chain's length (Default, the editor's start), within the limit
 SF.CHAIN_LENGTH = SF.DEFAULT_CHAIN_LENGTH -- the old name, kept for mods that read it
@@ -263,100 +253,7 @@ end
 -- SF.defaultChain, ...), with this file's chainShape and styleSteps.
 SavedChains.setup(SF, { chainShape = chainShape, styleSteps = styleSteps })
 
--- Poses -----------------------------------------------------------------------------------------------------------
--- Three kinds, built the same way: guard poses (held while the Guard key is down), rest poses (held standing still
--- with a melee weapon, not aiming or guarding) and sneak poses (the same, sneaking). Each kind has its registry, the
--- player's picks per item (choices[picks]),
--- and a style field naming its default pose for the items it accepts.
-
-local function poseKey(item)
-    if type(item) == "string" then
-        return item
-    end
-    return item and item:getFullType() or nil
-end
-
-local function definePoseKind(Name, field, picks)
-    local registry, order = {}, {}
-    local api = "StyleFramework.register" .. Name .. "Pose"
-
-    SF["register" .. Name .. "Pose"] = function(definition)
-        if type(definition) ~= "table" then
-            error(api .. ": expected a table", 2)
-        end
-        checkId(Name .. "Pose", definition.id)
-        checkGrip(Name .. "Pose", definition.grip)
-        if registry[definition.id] then
-            error(api .. ": a pose '" .. definition.id .. "' is already registered", 2)
-        end
-        local pose = copyOf(definition)
-        pose.index = #order + 1
-        pose.kind = field
-        registry[pose.id] = pose
-        order[#order + 1] = pose.id
-        return pose
-    end
-
-    SF["get" .. Name .. "PoseInfo"] = function(id)
-        return registry[id]
-    end
-
-    SF["get" .. Name .. "Poses"] = function()
-        local list = {}
-        for _, id in ipairs(order) do
-            list[#list + 1] = registry[id]
-        end
-        return list
-    end
-
-    SF["set" .. Name .. "Pose"] = function(character, item, id)
-        local key = poseKey(item)
-        if not key then
-            error("StyleFramework.set" .. Name .. "Pose: name the item", 2)
-        end
-        if id ~= nil and not registry[id] then
-            error("StyleFramework.set" .. Name .. "Pose: no " .. field .. " pose '" .. tostring(id) .. "'", 2)
-        end
-        SF._choices(character)[picks][key] = id
-    end
-
-    -- The pose the player picked for the item, as stored (whether or not it's loaded), or nil.
-    local function getPick(character, item)
-        local key = poseKey(item)
-        return key and SF._choices(character)[picks][key] or nil
-    end
-    SF["get" .. Name .. "Pick"] = getPick
-
-    -- The default pose for the item: the style field of the first style that accepts it, if loaded.
-    local function default(character, item)
-        local style = SF.itemStyles(character, poseKey(item) or "empty", function(s)
-            return type(s[field]) == "string" and registry[s[field]] ~= nil
-        end)[1]
-        return style and registry[style[field]] or nil
-    end
-    SF["default" .. Name .. "Pose"] = default
-
-    -- The pose in use for the item (nil: none), and whether it's the player's pick.
-    SF["get" .. Name .. "Pose"] = function(character, item)
-        local picked = getPick(character, item)
-        if picked and registry[picked] then
-            return registry[picked], true
-        end
-        return default(character, item), false
-    end
-end
-
-definePoseKind("Guard", "guard", "guards")
-definePoseKind("Rest", "rest", "rests")
-definePoseKind("Sneak", "sneak", "sneaks")
-definePoseKind("Aim", "aim", "aims")
-
--- The grip the held item rests in (not aiming, not guarding): its sneak pose's while the character sneaks, else its
--- rest pose's, or nil (leave it as it is).
-function SF.restGrip(character, item)
-    local sneaking = character.isSneaking ~= nil and character:isSneaking()
-    local pose = sneaking and SF.getSneakPose(character, item) or not sneaking and SF.getRestPose(character, item)
-    return pose and pose.grip or nil
-end
+-- Poses (SF_Poses.lua): how the character holds what's in their hands, with this file's checks.
+Poses.setup({ id = checkId, grip = checkGrip, copy = copyOf })
 
 return SF

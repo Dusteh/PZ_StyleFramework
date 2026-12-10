@@ -34,11 +34,9 @@ local function drawRow(list, y, item, alt)
     return y + item.height
 end
 
--- The title: the pose's (for the item), the technique's (for the ability), else the chain's.
+-- The title: the pose's (for the item), else the chain's.
 local function editorTitle(editor)
     return editor.pose and getText("UI_SF_" .. editor.pose .. "Title", editor.itemName or tostring(editor.itemKey))
-        or editor.technique and getText("UI_SF_TechniqueTitle",
-            tr((SF.getAbility(editor.technique) or {}).name or editor.technique))
         or getText("UI_SF_ChainTitle")
 end
 

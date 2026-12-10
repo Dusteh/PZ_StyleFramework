@@ -5,9 +5,9 @@
 --   a client joining sends "hello", and the server answers with every state it holds.
 --
 -- A state is { primary, secondary, both (style ids, "" for none), move (SFMove), heavy (SFHeavy), guard (SFGuard),
--- guardPose (SFGuardPose), guardWalking (SFWalking), restPose (SFRestPose), sneakPose (SFSneakPose), guardAbility
--- (the block ability the
--- guard uses, SF_Block.lua: not a variable, kept for the hits judged on that player), primaryLayer,
+-- guardPose (SFGuardPose), guardWalking (SFWalking), restPose (SFRestPose), sneakPose (SFSneakPose), aimPose
+-- (SFAimPose), walkPose (SFWalkPose), sneakWalkPose (SFSneakWalkPose), guardAbility (the block ability the guard
+-- uses, SF_Block.lua: not a variable, kept for the hits judged on that player), primaryLayer,
 -- secondaryLayer, bothLayer (layer ids, "" for none) }; the server adds the sender's online id. Untested in real
 -- multiplayer so far.
 local SF = require "StyleFramework/SF_API"
@@ -16,6 +16,7 @@ local Relay = {}
 Relay.MODULE = "StyleFramework"
 
 local STRING_FIELDS = { "primary", "secondary", "both", "move", "guardPose", "restPose", "sneakPose", "aimPose",
+    "walkPose", "sneakWalkPose",
     "primaryLayer", "secondaryLayer", "bothLayer", "guardAbility" }
 local MAX_LENGTH = 64
 local ID_PATTERN = "^[%w_%.%-]*$"
@@ -36,6 +37,8 @@ function Relay.snapshot(character)
         restPose = ask("getShownRestPose", character, ""),
         sneakPose = ask("getShownSneakPose", character, ""),
         aimPose = ask("getShownAimPose", character, ""),
+        walkPose = ask("getShownWalkPose", character, ""),
+        sneakWalkPose = ask("getShownSneakWalkPose", character, ""),
         guardAbility = ask("getActiveGuardAbilityId", character, "") }
     local layers = ask("getActiveLayers", character, {})
     for _, slot in ipairs(SF.SLOTS) do
@@ -103,6 +106,8 @@ function Relay.apply(character, state)
     character:setVariable(SF.VARIABLES.restPose, state.restPose or "")
     character:setVariable(SF.VARIABLES.sneakPose, state.sneakPose or "")
     character:setVariable(SF.VARIABLES.aimPose, state.aimPose or "")
+    character:setVariable(SF.VARIABLES.walkPose, state.walkPose or "")
+    character:setVariable(SF.VARIABLES.sneakWalkPose, state.sneakWalkPose or "")
     for _, slot in ipairs(SF.SLOTS) do
         character:setVariable(SF.VARIABLES[slot .. "Layer"], state[slot .. "Layer"])
     end

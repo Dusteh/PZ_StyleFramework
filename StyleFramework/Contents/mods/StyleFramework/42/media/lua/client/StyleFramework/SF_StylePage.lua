@@ -10,17 +10,20 @@
 --     [None]                [One hand, crouched]
 --   Resting — action/animation chain
 --     [None]                [Two hands, relaxed]
+--   Walking, Sneak walking: the same
 --   SF HK 1 — action/animation chain
---     [Arcane Bolt]         [None]
+--     [Arcane Bolt]
 --   SF HK 2 ...  SF HK 3 ...
 --   (the last-clicked selection's description and state)
 --
 -- - Attack's ability is the school (the chosen layer, on a focus only); its chain is the player's attack chain
 --   (SF.getChain), edited in the chain editor (SF_ChainEditor.lua).
--- - Guard, sneak and rest chains are the item's poses, shown as chains of one step for now; the editor picks them.
---   Their ability buttons are placeholders until the guard's block pick and techniques land.
+-- - Guard, aim, sneak, rest and walk chains are the poses of what's held (SF_Poses.lua), shown as chains of one step
+--   for now; the editor picks them. Each is Stock, the game's own, until the player picks another. Their ability
+--   buttons are placeholders until the guard's block pick lands.
 -- - SF HK 1..3 are the shared ability slots; the ability button opens the ability picker (the old Abilities tab,
---   folded in here) to put an ability in that slot. Their chain buttons are placeholders until techniques land.
+--   folded in here) to put an ability in that slot. What an ability plays isn't picked here: it's the
+--   ability's own, or the attack chain where its mod says so.
 -- - The ability and school pickers are sub-views of this page (no separate window or tab). The chain editor stays a
 --   window. Everything is read and written through the public API, so another mod could build its own page the same
 --   way.
@@ -95,7 +98,9 @@ function SFStylePage:setView(view, slot, group, targetItem)
     local main = view == "main"
     for _, pair in pairs(self.mainButtons) do
         pair.ability:setVisible(main)
-        pair.chain:setVisible(main)
+        if pair.chain then
+            pair.chain:setVisible(main)
+        end
     end
     self.abilityPicker:setVisible(view == "abilities")
     self.layerPicker:setVisible(view == "layers")
@@ -178,30 +183,6 @@ end
 -- The section buttons' titles, enablement and layout (SF_StylePageSections.lua).
 SFStylePage.updateMain = Sections.updateMain
 
--- openTechnique(slot): the chain editor on the slotted technique's chain (SF_Techniques.lua).
-function SFStylePage:openTechnique(slot)
-    local player = self:player()
-    local ability = player and SF.getAbilitySlot(player, slot)
-    if not ability or not ability.technique then
-        return
-    end
-    self.mainSelected = { kind = "technique", slot = slot }
-    SFChainEditor.open(self.playerNum, { mode = "technique", ability = ability.id },
-        function() self:refresh(true) end)
-end
-
--- openItemSlotTechnique(item, slot): the chain editor on an item-bound technique's casting animation chain.
-function SFStylePage:openItemSlotTechnique(item, slot)
-    local player = self:player()
-    local ability = player and item and SF.getItemAbilitySlot(player, item, slot)
-    if not ability or not ability.technique then
-        return
-    end
-    self.mainSelected = { kind = "itemTechnique", item = item, slot = slot }
-    SFChainEditor.open(self.playerNum, { mode = "technique", ability = ability.id },
-        function() self:refresh(true) end)
-end
-
 -- Main-view clicks: open the matching picker or editor, and remember the selection for the detail lines.
 function SFStylePage:onAttackAbility()
     self.mainSelected = { kind = "school" }
@@ -244,9 +225,21 @@ function SFStylePage:onRestChain()
     self:openPose("rest")
 end
 
+function SFStylePage:onWalkAbility() end
+function SFStylePage:onWalkChain()
+    self.mainSelected = { kind = "walk" }
+    self:openPose("walk")
+end
+
+function SFStylePage:onSneakWalkAbility() end
+function SFStylePage:onSneakWalkChain()
+    self.mainSelected = { kind = "sneakWalk" }
+    self:openPose("sneakWalk")
+end
+
 function SFStylePage:openPose(kind)
     local view = self.viewData or {}
-    SFChainEditor.open(self.playerNum, { mode = kind, item = view.guardKey, itemName = heldName(view.weapon) },
+    SFChainEditor.open(self.playerNum, { mode = kind, item = view.hold, itemName = view.holdName },
         function() self:refresh(true) end)
 end
 
@@ -297,7 +290,8 @@ function SFStylePage:render()
     if self.view == "main" then
         for _, head in ipairs(self.headings) do
             if not head.hidden then
-                self:drawText(head.text, PAD, head.y, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1, UIFont.Small)
+                self:drawText(head.text, head.x or PAD, head.y, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1,
+                    UIFont.Small)
             end
         end
         for i, line in ipairs(self:detailLines()) do

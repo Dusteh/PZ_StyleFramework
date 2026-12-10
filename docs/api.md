@@ -24,10 +24,11 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Guard.lua` | [Guard](combat.md#guard): the player's raised guard, held with the Guard key. |
 | `shared/StyleFramework/SF_Block.lua` | [Block abilities](combat.md#block-abilities): what a raised guard does, the player's pick, and the framework's own block. |
 | `shared/StyleFramework/SF_Dodge.lua`, `client/StyleFramework/SF_DodgeInput.lua` | [Dodge](combat.md#dodge): the leap away on the Dodge key while aiming, its clips' variables, and the relay. |
-| `shared/StyleFramework/SF_Techniques.lua` | [Techniques](combat.md#techniques): abilities that play a move chain, their effect on the moves' hits, and the player's chain per technique. |
-| `shared/StyleFramework/SF_Moves.lua` | [Chains of your own](attacks.md#chains-of-your-own) and [Guard](combat.md#guard): the move library, the player's chain, and guard poses. |
-| `shared/StyleFramework/SF_Grip.lua` | The chain drives the grip: the weapon moves to the next move's hands between swings, and the guard pose (`SFGuardPose`). |
-| `shared/StyleFramework/SF_GuardLibrary.lua` | The game's four held stances as guard poses and three weapon idles as rest poses, three sneaking idles as sneak poses (written by `tools/gen_move_library.py`). |
+| `shared/StyleFramework/SF_Techniques.lua` | [Techniques](combat.md#techniques): abilities that play a move chain, and their effect on the moves' hits. |
+| `shared/StyleFramework/SF_Moves.lua` | [Chains of your own](attacks.md#chains-of-your-own) and [Guard](combat.md#guard): the move library, the player's chain. |
+| `shared/StyleFramework/SF_Poses.lua` | [Poses](combat.md#poses): guard, rest, sneak, walk, sneak walk and aim poses, picked by what's in both hands. |
+| `shared/StyleFramework/SF_Grip.lua` | The chain drives the grip: the weapon moves to the next move's hands between swings, and the pose shown now (`SFGuardPose`, `SFWalkPose`, ...). |
+| `shared/StyleFramework/SF_GuardLibrary.lua` | The game's own stances, idles and walks as poses of every kind (written by `tools/gen_move_library.py`). |
 | `shared/StyleFramework/SF_Combat.lua` | [Combat](combat.md#combat): hit guards that stop or soften any hit, and NPC kinds. |
 | `shared/StyleFramework/SF_Npcs.lua` | [NPCs](combat.md#npcs): other mods' NPCs for a mod built on the framework: ids, scans, fighting, weapons they carry, reactions. |
 | `shared/StyleFramework/SF_NpcMods.lua` | [NPCs](combat.md#npcs): the NPC mods the framework knows (loads `SF_NpcEchoes.lua`, `SF_NpcALife.lua`, `SF_NpcBandits.lua`; Knoxbound here). |
@@ -158,8 +159,9 @@ School (on a focus)
   follow (its style's, whichever grip the chain has it in: `SF.heavyStyle`). **Chain...** opens the editor;
   **Default** makes the chain the held item's own swings (`SF.defaultChain`: the combo of the style that takes
   it, repeated to four, else the game's swings for its kind, `SF.DEFAULT_CHAINS`).
-- **Guard:** the guard pose of what the main hand holds (see [Guard](combat.md#guard)): the player's pick for that item, or
-  its style's. **Pick pose...** opens the editor on the guard poses, **Default** forgets the pick.
+- **Guard, Sneak, Aiming, Resting, Walking, Sneak walking:** the pose for what's in both hands (see
+  [Poses](combat.md#poses)): the player's pick, its style's default, or **Stock**, the game's own. Each opens the editor
+  on the poses that fit; **Default** there forgets the pick.
 - **School:** shown only while the player holds an item a layer accepts (a focus): the layers they know for it.
   **Choose** makes one theirs, for every such item they hold, across the whole chain; **Clear** drops it.
 - There's no list of styles: the styles the player knows give the defaults (chain, guard pose, rest grip, heavy)
@@ -188,7 +190,9 @@ The framework owns these, and only it sets them. Styles' AnimSets read them.
 | `SFGuard` | true while the player holds their guard up (see [Guard](combat.md#guard)) |
 | `SFGuardPose` | while guarding, the guard pose of the held item, `""` with none |
 | `SFAimPose` | while aiming (not dodging), the aiming stance of the held melee weapon, `""` with none |
-| `SFRestPose` | holding a melee weapon, not aiming or guarding, its rest pose, `""` with none |
+| `SFRestPose` | standing still, not aiming or guarding, the rest pose of what's held, `""` with none |
 | `SFSneakPose` | the same while sneaking, its sneak pose |
+| `SFWalkPose`, `SFSneakWalkPose` | the same while walking, and walking crouched |
+| `SFWalkScale`, `SFSneakWalkScale` | the speed a walk pose plays at (set on the player's own game; 1 elsewhere) |
 | `SFPrimaryLayer`, `SFSecondaryLayer`, `SFBothLayer` | the layer of the item in that slot, `""` with none (see [Tags and layers](attacks.md#tags-and-layers)) |
 

@@ -67,7 +67,7 @@ should feel. Its styles, animations and clips are its own or come from the mods 
    other hand, aiming), or a `matches` function for anything else. Among a slot's fitting styles, the player's pick
    for that item wins; without one, priority picks the default.
 3. **The player builds their own chain.** One chain per player (four moves by default, up to the **Moves per Chain** sandbox option), kept across weapons, with each
-   move's grip deciding the hands the weapon is in for that swing; a guard pose per item; one school for every
+   move's grip deciding the hands the weapon is in for that swing; poses (guard, rest, sneak, walk, aim) per hold; one school for every
    focus. Styles give the defaults and their own moves, and each is enabled or disabled in the style window. A
    disabled style, or no fitting style at all, leaves that hand to the game's own behavior. (Per-item style picks,
    from the first version, stay in the API but the window no longer offers them: the user found the chain worked
@@ -123,7 +123,7 @@ mods). The player's chain moves the weapon between slots as its moves need (see
    - ~~The multiplayer relay for styles and moves.~~ Tested offline; untested in real multiplayer.
    - Chains of the player's own: one four-move chain per player from the move library (the game's 24 swings, and
      other mods' through `SF.registerMove`) and styles' own moves, built in the Styles page's chain editor, each
-     move's grip moving the weapon between one hand and both (`SF_Grip.lua`), and guard poses per item. Written
+     move's grip moving the weapon between one hand and both (`SF_Grip.lua`), and poses per hold (`SF_Poses.lua`). Written
      and tested offline; to test in game. Then: moves of our own (clips on `tools/common/pzanim`, as
      photon_sword's `tools/anim/make_style_heavy.py`'s) added to the library.
    - Tags, layers (one per player, on any held item they accept, with on-hit hooks and layer variables) and

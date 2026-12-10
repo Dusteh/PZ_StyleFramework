@@ -103,7 +103,7 @@ to the main hand, then back to both hands for a two-handed one. Exceptions:
 - an item the game marks two-handed only (a sledgehammer, `isRequiresEquippedBothHands`) stays in both hands;
 - a two-handed move with something else in the off hand swings one-handed: the off-hand item is never moved;
 - nothing changes during a swing, a timed action or in a vehicle, nor within a quarter second of the last change;
-- at rest (not aiming, not guarding), the weapon takes its rest pose's grip (see [Guard](combat.md#guard)), so the hands
+- at rest (not aiming, not guarding), the weapon takes its rest or walk pose's grip (see [Poses](combat.md#poses)), so the hands
   match the rest pose (Photon Sword rests one-handed); aiming, the next move's grip again;
 - guns and other items that aren't melee weapons keep their grip and swing no chain.
 
@@ -127,7 +127,7 @@ must do the same.
   overhead, rising strike and their power versions) and the knife's stab, held in the main hand; two-handed, the
   spear's thrusts and lunge, and heavy weapons', held in both hands. Our nodes name the game's clips, with the
   game's own hit point and zombie hit reaction for each swing, and copy nothing.
-- **Other mods' moves:** `SF.registerMove{ id = "mymod.spin_cut", name, group, description, clip, grip }`,
+- **Other mods' moves:** `SF.registerMove{ id = "mymod.spin_cut", name, group, description, clip, grip, clipFor }`,
   shipping a node like the library's (needing only `SFMove = "mymod.spin_cut"`). Ids carry a mod prefix and a dot,
   which a style's own move names can't have, so they never collide.
 - **The editor** (the Styles page's Chain button, `SF_ChainEditor.lua`): the swings (six shown at a time; the mouse wheel scrolls them; **Add swing** copies the
@@ -135,7 +135,7 @@ must do the same.
   groups, each with its grip. Click a swing, then a move: the move goes in that swing and the next is selected.
   **Save** keeps the chain, **Default** fills the swings with the held item's own (to save or change),
   **Cancel** changes nothing. The same window, with one slot,
-  picks an item's guard pose.
+  picks a hold's guard pose.
   - **Preview** (`SF_MovePreview.lua`): beside the list, a 3D mannequin of the player's sex swings the move just
     picked (or the move of the swing clicked) on a loop, holding what the player holds: each hand's item as its
     own model on the hand's bone (`Bip01_Prop1`, `Bip01_Prop2`). It's the game's own 3D scene (as its animation

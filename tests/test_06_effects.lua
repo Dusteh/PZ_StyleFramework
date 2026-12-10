@@ -330,7 +330,7 @@ local function guardWalk(check, here)
 end
 
 -- Techniques: an ability with moves plays its chain as the swings (getCombo prefers it), a press is one cycle, each
--- hit lands onHit, and the chain is the player's own per technique (edited in the editor's technique mode).
+-- hit lands onHit, and the chain is always its registered moves (the per-ability pick is gone).
 local function techniqueRun(check, Player)
     local SFApi = require "StyleFramework/SF_API"
     require "StyleFramework/SF_Techniques"
@@ -351,39 +351,20 @@ local function techniqueRun(check, Player)
     instanceof = function(o, t) return t == "IsoPlayer" and o == p end
     getSpecificPlayer = function() return p end
     check(table.concat(SFApi.getTechniqueChain(p, "sft_tech"), ",") == "sf.1h_side,sf.2h_overhead",
-        "technique: without a pick, its registered moves")
-    check(SFApi.setTechniqueChain(p, "sft_tech", { "sf.2h_side" }) and
-        SFApi.getTechniqueChain(p, "sft_tech")[1] == "sf.2h_side", "technique: the player's own chain")
-    check(not SFApi.setTechniqueChain(p, "sft_tech", { "gone.move" }), "technique: an unknown move is refused")
+        "technique: its registered moves")
+    p:getModData().SFAbilities = { techniques = { sft_tech = { "sf.2h_side" } } } -- a pick from an older version
+    check(SFApi.setTechniqueChain(p, "sft_tech", { "sf.2h_side" }) == false and
+        SFApi.getTechniqueChain(p, "sft_tech")[1] == "sf.1h_side", "technique: a pick is refused, an old one ignored")
     check(T.start(p, "sft_tech") == true, "technique: a run starts")
     local steps, source = SFApi.getCombo(p)
-    check(source == "technique:sft_tech" and #steps == 1, "technique: getCombo prefers the running chain")
+    check(source == "technique:sft_tech" and #steps == 2, "technique: getCombo prefers the running chain")
+    T.onSwing(p)
     T.onSwing(p)
     check(SFApi.activeTechnique(p) == nil, "technique: a press is one cycle; the last swing ends it")
     T.start(p, "sft_tech")
     T.onHit(p, p, nil, 0.5)
     check(#hits == 1 and hits[1] == 0.5, "technique: a hit of the run lands onHit on the world's side")
     T.stop(p)
-    return { SFApi = SFApi, p = p }
-end
-
--- The editor's technique mode: loads the pick, Save keeps it, Default resets to the ability's moves.
-local function techniqueEditor(check, k)
-    local SFApi, p = k.SFApi, k.p
-    local SFChainEditor = require "StyleFramework/SF_ChainEditor"
-    local ed = SFChainEditor:new(0, 0, 0, { mode = "technique", ability = "sft_tech" }, function() end)
-    ed:initialise()
-    ed:createChildren()
-    check(ed.technique == "sft_tech" and ed.chain[1] == "sf.2h_side", "editor: technique mode loads the pick")
-    ed.chain = { "sf.1h_side", "sf.1h_side" }
-    ed.saveButton:click()
-    check(SFApi.getTechniqueChain(p, "sft_tech")[2] == "sf.1h_side", "editor: Save keeps the technique chain")
-    ed = SFChainEditor:new(0, 0, 0, { mode = "technique", ability = "sft_tech" }, function() end)
-    ed:initialise()
-    ed:createChildren()
-    ed.ownButton:click()
-    check(SFApi.getTechniqueChain(p, "sft_tech")[1] == "sf.1h_side" and #SFApi.getTechniqueChain(p, "sft_tech") == 2,
-        "editor: Default resets to the ability's own moves")
 end
 
 -- Kahlua differences the stubs can't reproduce ---------------------------------------------------------------
@@ -485,7 +466,7 @@ return function(T)
     guarded(dodge, T, function() instanceof, isKeyDown, Keyboard = instanceWas, keyWas, kbWas end)
     dodgeClips(T.check, T.here)
     guardWalk(T.check, T.here)
-    guarded(function() techniqueEditor(T.check, techniqueRun(T.check, T.Player)) end, nil,
+    guarded(function() techniqueRun(T.check, T.Player) end, nil,
         function() instanceof = instanceWas end)
     noNext(T.check, T.here)
     guarded(itemSkills, T, function() Perks, WeaponCategory = nil, nil end)

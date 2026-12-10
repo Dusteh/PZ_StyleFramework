@@ -48,12 +48,9 @@
 --       },
 --   }
 --
---       rest = "mymod.low_rest",       -- optional: the default rest pose (SF.registerRestPose) for the items it
---                                      -- accepts, held standing, not aiming or guarding; the weapon rests in
---                                      -- the pose's grip
---       sneak = "mymod.low_sneak",     -- optional: the same while sneaking (SF.registerSneakPose)
---       guard = "mymod.high_guard",    -- optional: the default guard pose (SF.registerGuardPose) for the items it
---                                      -- accepts, held while the Guard key is down
+--       rest = "mymod.low_rest",       -- optional: the default pose (SF_Poses.lua) for the items it accepts, per kind:
+--                                      -- rest, sneak, walk, sneakWalk, guard and aim. Without one, and with no pick
+--                                      -- of the player's, the game's own animation plays
 --
 -- A player has one chain of their own, for every melee weapon, built from the move library and styles' own moves;
 -- each move's grip decides the hands the weapon is in before its swing (SF_Moves.lua: SF.registerMove,
@@ -75,9 +72,12 @@
 --   SFMove             the move the attacking hand's style plays on its next (or current) swing, "" with none
 --   SFHeavy            true while heavy attacks are on
 --   SFGuard            true while the player holds their guard up (the Guard key; SF_Guard.lua)
---   SFGuardPose        while guarding, the guard pose of the held item (SF_Moves.lua), "" with none
---   SFRestPose         standing still with a melee weapon, not aiming or guarding, its rest pose, "" with none
+--   SFGuardPose        while guarding, the guard pose of what's held (SF_Poses.lua), "" with none
+--   SFRestPose         standing still, not aiming or guarding, its rest pose, "" with none
 --   SFSneakPose        the same while sneaking, its sneak pose
+--   SFWalkPose         walking, its walk, "" with none; SFWalkScale is the speed its node plays at
+--   SFSneakWalkPose    walking while sneaking, its sneak walk; SFSneakWalkScale likewise
+--   SFAimPose          while aiming, its aiming stance
 --   SFPrimaryLayer, SFSecondaryLayer, SFBothLayer   the layer of the item in that slot, "" with none
 --                      (SF_Layers.lua)
 --
@@ -125,6 +125,8 @@ SF.VARIABLES = {
     active = "SFActive", primary = "SFPrimaryStyle", secondary = "SFSecondaryStyle", both = "SFBothStyle",
     move = "SFMove", heavy = "SFHeavy", guard = "SFGuard", guardPose = "SFGuardPose", guardWalking = "SFWalking",
     restPose = "SFRestPose", sneakPose = "SFSneakPose", aimPose = "SFAimPose",
+    walkPose = "SFWalkPose", sneakWalkPose = "SFSneakWalkPose",
+    walkScale = "SFWalkScale", sneakWalkScale = "SFSneakWalkScale",
     primaryLayer = "SFPrimaryLayer", secondaryLayer = "SFSecondaryLayer", bothLayer = "SFBothLayer",
 }
 
@@ -348,11 +350,11 @@ local function choices(character)
         mine.chains = nil
         mine.chain = nil
     end
-    -- Guard poses picked per item (SF_Moves.lua): full type -> pose id.
+    -- Guard poses picked per hold (SF_Poses.lua): hold -> pose id.
     if type(mine.guards) ~= "table" then
         mine.guards = {}
     end
-    -- Rest poses picked per item, the same way.
+    -- The other kinds, the same way.
     if type(mine.rests) ~= "table" then
         mine.rests = {}
     end
@@ -361,6 +363,12 @@ local function choices(character)
     end
     if type(mine.aims) ~= "table" then
         mine.aims = {}
+    end
+    if type(mine.walks) ~= "table" then
+        mine.walks = {}
+    end
+    if type(mine.sneakWalks) ~= "table" then
+        mine.sneakWalks = {}
     end
     return mine
 end

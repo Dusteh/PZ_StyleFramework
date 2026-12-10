@@ -41,10 +41,16 @@ And the rest pose library (REST_POSES): what the character holds standing or wal
 with a melee weapon, not aiming or guarding (SF.registerRestPose, in the same file),
 the game's own weapon idles, in idle/SFRest<Name>.xml only (standing still: walking
 is driven by the walk clip's own motion, so an idle there would stop the character),
-which need SFRestPose (the pose's id) and sneaking false, at m_ConditionPriority 100:
+which need SFRestPose (the pose's id) and sneaking false, at m_ConditionPriority 105:
 above the game's idles and Photon Sword's rest, below a guard pose. And the sneak
 pose library (SNEAK_POSES), the same while sneaking (the game's sneaking idles,
-idle/SFSneak<Name>.xml, needing SFSneakPose and sneaking true).
+idle/SFSneak<Name>.xml, needing SFSneakPose and sneaking true; by a wall or low
+furniture, where the game crouches lower, SFSneak<Name>Low.xml). Both at 105, above
+the start and stop steps of Hardship: Inertia (100), so a pick holds through them.
+And the walk libraries (WALK_POSES, SNEAK_WALK_POSES), the game's own walks, in
+movement/SFWalk<Name>.xml and SFSneakWalk<Name>.xml (and ...Low.xml): they need SFWalkPose or
+SFSneakWalkPose, play at SFWalkScale or SFSneakWalkScale (SF_Grip.lua), and leave
+trees, turning round and dodging to the game.
 Names and groups are translation keys, in shared/Translate/EN/UI.json.
 
 Each move's hit point and zombie hit reaction are the game's own node's for that
@@ -66,7 +72,6 @@ LUA = os.path.join(MEDIA, "lua", "shared", "StyleFramework", "SF_MoveLibrary.lua
 POSE_LUA = os.path.join(
     MEDIA, "lua", "shared", "StyleFramework", "SF_GuardLibrary.lua"
 )
-IDLE_DIR = os.path.join(MEDIA, "AnimSets", "player", "idle")
 # Where a walking character looks for its clip: the guard-walk nodes go in each
 # walk-speed state. Running and sprinting keep the game's run (the baked clips are
 # walks).
@@ -100,6 +105,18 @@ SNEAK_POSES = [
     ("sf.sneak_heavy", "Heavy", "Bob_IdleSneak_2H_Heavy", "two"),
 ]
 
+# (id, node name, the game's clip, grip). The game's own walks, standing and crouched.
+WALK_POSES = [
+    ("sf.walk_1h", "OneHand", "Bob_Walk", "one"),
+    ("sf.walk_bat", "Bat", "Bob_WalkBat", "two"),
+    ("sf.walk_heavy", "Heavy", "Bob_Walk2H_Heavy", "two"),
+]
+SNEAK_WALK_POSES = [
+    ("sf.sneakwalk_1h", "OneHand", "Bob_WalkSneak", "one"),
+    ("sf.sneakwalk_bat", "Bat", "Bob_WalkSneak_Bat", "two"),
+    ("sf.sneakwalk_heavy", "Heavy", "Bob_WalkSneak_2H_Heavy", "two"),
+]
+
 # (id, node name, the game's clip, grip). The game's own aiming stances: one-handed,
 # bat, heavy, spear.
 AIM_POSES = [
@@ -122,8 +139,9 @@ POSE_NODE = (
 \t<m_Looped>true</m_Looped>
 \t<m_BlendTime>0.2</m_BlendTime>
 \t<m_BlendOutTime>0.2</m_BlendOutTime>
-{conditions}{bones}</animNode>
+{conditions}{extra}</animNode>
 """
+
 
 def _cond(name, typ, value):
     """One AnimSet condition line (tab-indented, newline-terminated)."""
@@ -145,6 +163,30 @@ def _event(name, time_tag, time, param):
 def _conds(*specs):
     """Condition lines for (name, type, value) triples, in order."""
     return "".join(_cond(*spec) for spec in specs)
+
+
+# Crouched. By a wall or low furniture the game crouches lower: every sneak pose has
+# a node for each, or the pose would come and go as the player moves about a room.
+CROUCHED = (
+    ("sneaking", "BOOL", "true"),
+    ("nearWallCrouching", "BOOL", "{low}"),
+)
+
+# What else the movement state plays: a walk pose leaves these to the game.
+NOT_WALKING = (
+    ("inTrees", "BOOL", "false"),
+    ("isTurningAround", "BOOL", "false"),
+    ("SFDodging", "BOOL", "false"),
+)
+
+
+def _walk(scale, footstep):
+    """A walk node's speed and its footsteps, where the game's walks have theirs."""
+    return (
+        f"\t<m_SpeedScale>{scale}</m_SpeedScale>\n"
+        + _event("Footstep", "m_TimePc", "0.2", footstep)
+        + _event("Footstep", "m_TimePc", "0.65", footstep)
+    )
 
 
 POSE_KINDS = {
@@ -181,7 +223,7 @@ POSE_KINDS = {
     },
     "rest": {
         "Kind": "Rest",
-        "priority": 100,
+        "priority": 105,
         "needs": 'SFRestPose "{id}" and sneaking false',
         "conditions": _conds(
             ("SFRestPose", "STRING", "{id}"),
@@ -190,12 +232,40 @@ POSE_KINDS = {
     },
     "sneak": {
         "Kind": "Sneak",
-        "priority": 100,
-        "needs": 'SFSneakPose "{id}" and sneaking true',
+        "priority": 105,
+        "needs": 'SFSneakPose "{id}", sneaking true and nearWallCrouching {low}',
         "conditions": _conds(
             ("SFSneakPose", "STRING", "{id}"),
-            ("sneaking", "BOOL", "true"),
+            *CROUCHED,
         ),
+    },
+    "walk": {
+        "Kind": "Walk",
+        "priority": 105,
+        "needs": (
+            'SFWalkPose "{id}", and sneaking, inTrees, isTurningAround and SFDodging'
+            " false"
+        ),
+        "conditions": _conds(
+            ("SFWalkPose", "STRING", "{id}"),
+            ("sneaking", "BOOL", "false"),
+            *NOT_WALKING,
+        ),
+        "extra": _walk("SFWalkScale", "walk"),
+    },
+    "sneakwalk": {
+        "Kind": "SneakWalk",
+        "priority": 105,
+        "needs": (
+            'SFSneakWalkPose "{id}", sneaking true, nearWallCrouching {low}, and inTrees,'
+            " isTurningAround and SFDodging false"
+        ),
+        "conditions": _conds(
+            ("SFSneakWalkPose", "STRING", "{id}"),
+            *CROUCHED,
+            *NOT_WALKING,
+        ),
+        "extra": _walk("SFSneakWalkScale", "sneak_walk"),
     },
     "aim": {
         "Kind": "Aim",
@@ -211,10 +281,11 @@ POSE_KINDS = {
 
 POSE_LUA_HEADER = (
     "-- Style Framework's pose libraries (SF_Moves.lua): the game's own held aim"
-    " loops as guard poses, and its weapon\n"
-    "-- idles as rest poses, and its sneaking idles as sneak poses. Each has an"
-    " AnimSet node in media/AnimSets/player/idle;\n"
-    "-- the guard also has walk nodes (its pose baked over the game's walk) in the"
+    " loops as guard and aim poses, its\n"
+    "-- weapon idles as rest and sneak poses, and its walks as walk and sneak walk"
+    " poses. Each has an AnimSet node in\n"
+    "-- media/AnimSets/player (idle, movement or aim); the guard also has walk nodes\n"
+    "-- (its pose baked over the game's walk) in the"
     " walk-speed folders. Written by\n"
     "-- tools/gen_move_library.py: change POSES there and re-run, never this file.\n"
     'local SF = require "StyleFramework/SF_Moves"\n'
@@ -376,12 +447,12 @@ def _write_moves():
     _write(LUA, "".join(lines))
 
 
-def _pose_node(kind, pose_id, name, clip, where, suffix=""):
+def _pose_node(kind, pose_id, name, clip, where, suffix="", low="false"):
     k = POSE_KINDS[kind]
     return POSE_NODE.format(
         kind=kind, Kind=k["Kind"], id=pose_id, node=name, suffix=suffix, clip=clip,
-        where=where, needs=k["needs"].format(id=pose_id), priority=k["priority"],
-        conditions=k["conditions"].format(id=pose_id), bones="",
+        where=where, needs=k["needs"].format(id=pose_id, low=low), priority=k["priority"],
+        conditions=k["conditions"].format(id=pose_id, low=low), extra=k.get("extra", ""),
     )
 
 
@@ -394,21 +465,30 @@ def _write_guard_walks(pose_id, name):
                           "walking", suffix="Walk"))
 
 
+# The game's low crouch has its own clips, named after the others.
+LOW = {"sneak": ("IdleSneak", "IdleLowSneak"), "sneakwalk": ("WalkSneak", "WalkLowSneak")}
+
+
 def _write_poses():
     pose_lines = [POSE_LUA_HEADER]
     kinds = (("guard", POSES), ("rest", REST_POSES), ("sneak", SNEAK_POSES),
-             ("aim", AIM_POSES))
+             ("walk", WALK_POSES), ("sneakwalk", SNEAK_WALK_POSES), ("aim", AIM_POSES))
+    places = {"aim": ("aim", "aiming"), "walk": ("movement", "walking"),
+              "sneakwalk": ("movement", "walking crouched")}
     for kind, poses in kinds:
         kind_name = POSE_KINDS[kind]["Kind"]
-        aim = kind == "aim"
-        out_dir = os.path.join(MEDIA, "AnimSets", "player", "aim") if aim else IDLE_DIR
-        where = "aiming" if aim else "standing"
+        folder, where = places.get(kind, ("idle", "standing"))
+        out_dir = os.path.join(MEDIA, "AnimSets", "player", folder)
         for pose_id, name, clip, grip in poses:
             os.makedirs(out_dir, exist_ok=True)
             _write(os.path.join(out_dir, "SF" + kind_name + name + ".xml"),
                    _pose_node(kind, pose_id, name, clip, where))
             if kind == "guard":
                 _write_guard_walks(pose_id, name)
+            elif kind in LOW:
+                _write(os.path.join(out_dir, "SF" + kind_name + name + "Low.xml"),
+                       _pose_node(kind, pose_id, name, clip.replace(*LOW[kind]),
+                                  where + ", low", suffix="Low", low="true"))
             pose_lines.append(_register(
                 f"register{kind_name}Pose", pose_id, f"UI_SF_{kind_name}_{name}",
                 f"UI_SF_{kind_name}Group_Game", clip, grip))
@@ -419,8 +499,9 @@ def main():
     _write_moves()
     _write_poses()
     print(
-        f"Wrote {len(POSES)} guard, {len(REST_POSES)} rest and {len(SNEAK_POSES)}"
-        f" sneak poses (one AnimSet node each) to {os.path.relpath(POSE_LUA, ROOT)}"
+        f"Wrote {len(POSES)} guard, {len(REST_POSES)} rest, {len(SNEAK_POSES)} sneak,"
+        f" {len(WALK_POSES)} walk, {len(SNEAK_WALK_POSES)} sneak walk and"
+        f" {len(AIM_POSES)} aim poses to {os.path.relpath(POSE_LUA, ROOT)}"
     )
     print(
         f"Wrote {len(MOVES)} AnimSet nodes to {os.path.relpath(NODES, ROOT)}"

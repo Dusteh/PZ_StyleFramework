@@ -70,12 +70,6 @@ end
 local function moreFakes(f)
     f.getGuardPoses = function() return POSES end
     f.getGuardPose = function(_, item) rec("getGuardPose " .. tostring(item)) return POSES[1] end
-    f.getTechniqueChain = function(_, id) rec("getTechniqueChain " .. id) return { "m.c", "m.a" } end
-    f.setTechniqueChain = function(_, id, c)
-        rec("setTechniqueChain " .. id .. " " .. refs(c))
-        return state.techOk
-    end
-    f.getAbility = function(id) return id == "t1" and { name = "UI_TechName" } or nil end
     return f
 end
 
@@ -135,7 +129,7 @@ local function describeEditor(ed)
     lines[#lines + 1] = "chain=" .. refs(ed.chain) .. " slot=" .. ed.slot .. " top=" .. ed.top .. " slotsTop=" ..
         tostring(ed.slotsTop) .. " slotsBottom=" .. tostring(ed.slotsBottom) .. " count=" .. tostring(ed.countX) ..
         "," .. tostring(ed.countY) .. " previewY=" .. tostring(ed.previewY) .. " previewMove=" ..
-        tostring(ed.previewMove) .. " savedName=" .. tostring(ed.techniqueSavedName)
+        tostring(ed.previewMove)
     return lines
 end
 
@@ -210,8 +204,7 @@ local function append(out, lines)
 end
 
 local function createTraces()
-    for _, opts in ipairs({ { mode = "chain" }, { mode = "guard", item = "Base.Katana", itemName = "Katana" },
-            { mode = "technique", ability = "t1" } }) do
+    for _, opts in ipairs({ { mode = "chain" }, { mode = "guard", item = "Base.Katana", itemName = "Katana" } }) do
         reset()
         state.chainName = "Mine"
         local ed = build(opts)
@@ -231,8 +224,8 @@ end
 -- The saved-chains row after a pick: the chain, the selection, the list and its buttons.
 local function savedState(ed)
     local c = ed.savedCombo
-    return "chain=" .. refs(ed.chain) .. " slot=" .. ed.slot .. " top=" .. ed.top .. " savedName=" ..
-        tostring(ed.techniqueSavedName) .. " [" .. table.concat(c.options, "|") .. "] sel=" .. c.selected ..
+    return "chain=" .. refs(ed.chain) .. " slot=" .. ed.slot .. " top=" .. ed.top ..
+        " [" .. table.concat(c.options, "|") .. "] sel=" .. c.selected ..
         " upd=" .. tostring(ed.updateButton.enabled) .. " ren=" .. tostring(ed.renameButton.enabled) .. " del=" ..
         tostring(ed.deleteButton.enabled) .. " as=" .. tostring(ed.saveAsButton.enabled)
 end
@@ -259,14 +252,6 @@ local function savedPickedTraces()
     state.setChainFails = false
     state.player = nil
     picked(out, ed, "no player", "Mine")
-    reset()
-    ed = build({ mode = "technique", ability = "t1" })
-    picked(out, ed, "technique saved", "Mine")
-    picked(out, ed, "technique preset", "Preset1")
-    picked(out, ed, "technique preset gone", "PresetGone")
-    state.techOk = false
-    picked(out, ed, "technique refused", "Mine")
-    picked(out, ed, "technique preset refused", "Preset1")
     same("onSavedPicked", out)
 end
 
@@ -301,10 +286,6 @@ local function renderTraces()
     rendered(out, ed, "guard, named item")
     ed.itemName = nil
     rendered(out, ed, "guard, unnamed item")
-    ed = build({ mode = "technique", ability = "t1" })
-    rendered(out, ed, "technique, known ability")
-    ed = build({ mode = "technique", ability = "t9" })
-    rendered(out, ed, "technique, unknown ability")
     same("render", out)
 end
 

@@ -7,7 +7,7 @@ local Common = require "StyleFramework/SF_StylePageCommon"
 
 local PAD, WIDTH, DETAIL_LINES = Common.PAD, Common.WIDTH, Common.DETAIL_LINES
 local COLOR, wrapInto = Common.COLOR, Common.wrapInto
-local POSE_NAMES, tr, heldName = SFStyleView.POSE_NAMES, SFStyleView.tr, SFStyleView.heldName
+local POSE_NAMES, tr = SFStyleView.POSE_NAMES, SFStyleView.tr
 local gripLabel, stepLabel = SFStyleView.gripLabel, SFStyleView.stepLabel
 
 local Details = {}
@@ -31,16 +31,16 @@ local function chainDetail(view)
     return description, state
 end
 
--- A pose (aim, guard, sneak, rest) for the held weapon: none, picked, or the style's default.
+-- A pose for what's held: none, picked, or the style's default.
 local function poseDetail(view, kind)
     local Name = POSE_NAMES[kind]
     local shown = view.poses and view.poses[kind] or {}
     local description = shown.pose and tr(shown.pose.description) or ""
     if not shown.pose then
-        return description, getText("UI_SF_Detail_" .. Name .. "None", heldName(view.weapon))
+        return description, getText("UI_SF_Detail_" .. Name .. "None", view.holdName)
     end
     return description, getText(shown.picked and ("UI_SF_Detail_" .. Name .. "Pick") or
-        ("UI_SF_Detail_" .. Name .. "Default"), heldName(view.weapon))
+        ("UI_SF_Detail_" .. Name .. "Default"), view.holdName)
 end
 
 local function schoolDetail(view)
@@ -54,20 +54,8 @@ local function blockDetail(view)
         getText(view.blockPick and "UI_SF_Detail_BlockOn" or "UI_SF_Detail_BlockOff")
 end
 
-local function techniqueDetail(page, sel)
-    local player = page:player()
-    local ability = player and SF.getAbilitySlot(player, sel.slot)
-    return ability and tr(ability.description) or "", getText("UI_SF_Detail_Technique")
-end
-
-local function itemTechniqueDetail(page, sel)
-    local player = page:player()
-    local ability = player and sel.item and SF.getItemAbilitySlot(player, sel.item, sel.slot)
-    return ability and tr(ability.description) or "", getText("UI_SF_Detail_Technique")
-end
-
 -- The description and state for a selection (both "" for an unknown kind).
-local function selectionDetail(page, view, sel)
+local function selectionDetail(view, sel)
     if sel.kind == "chain" then
         return chainDetail(view)
     elseif POSE_NAMES[sel.kind] then
@@ -76,10 +64,6 @@ local function selectionDetail(page, view, sel)
         return schoolDetail(view)
     elseif sel.kind == "block" then
         return blockDetail(view)
-    elseif sel.kind == "technique" then
-        return techniqueDetail(page, sel)
-    elseif sel.kind == "itemTechnique" then
-        return itemTechniqueDetail(page, sel)
     end
     return "", ""
 end
@@ -88,7 +72,7 @@ end
 function Details.detailLines(self)
     local view = self.viewData or {}
     local sel = self.mainSelected or { kind = "chain" }
-    local description, state = selectionDetail(self, view, sel)
+    local description, state = selectionDetail(view, sel)
     local lines = description ~= "" and wrapInto(description, COLOR.dim, {}, WIDTH - PAD * 2) or {}
     local stateLines = wrapInto(state, COLOR.text, {}, WIDTH - PAD * 2)
     while #lines > 0 and #lines + #stateLines > DETAIL_LINES do

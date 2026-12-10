@@ -276,7 +276,8 @@ local function readNow(page)
     return viewText(page.viewData), page.key
 end
 
-local NO_POSES = "poses={aim={picked=false},guard={picked=false},rest={picked=false},sneak={picked=false}}"
+local NO_POSES = "poses={aim={picked=false},guard={picked=false},rest={picked=false},sneak={picked=false},"
+    .. "sneakWalk={picked=false},walk={picked=false}}"
 local EMPTY_HANDS = "loadout={aiming=false,emptyHanded=true,inVehicle=false,offHanded=false,oneHanded=false," ..
     "signature=\"-,-,asv\",slots={both={live=true},primary={live=false},secondary={live=false}},sneaking=false," ..
     "twoHanded=false,worn={}}"
@@ -286,11 +287,13 @@ local BOTH_HANDS = "loadout={aiming=false,emptyHanded=false,inVehicle=false,offH
     "twoHanded=false,worn={}}"
 local BLOCKS = "blocks={1=#sf_block,2=#sft_shield}"
 local SPEAR = "defaultChain={1=\"atk_spear:s1\",2=\"atk_spear:s2\",3=\"atk_spear:s3\",4=\"atk_spear:s1\"}," ..
-    "guardActive=#sf_block,guardKey=\"Base.Spear\",heavyStyle=#atk_spear,layers={1=#spt_fire,2=#spt_ice},"
+    "guardActive=#sf_block,heavyStyle=#atk_spear,hold=\"Base.Spear+MyMod.Wand\"," ..
+    "holdName=\"UI_SF_Hold_Pair Spear Wand\",layers={1=#spt_fire,2=#spt_ice},"
 local SNEAKS = "sneakActive=#test_sneak_cloak,"
-local KEY_EMPTY = "-,-,asv|nil|-|-|false|-|false|-|false|-|false|nil|false|nil|-|-|Bnil|Bsf_block|Bsft_shield|" ..
+local KEY_EMPTY = "-,-,asv|nil|-|-" ..
+    "|false|-|false|-|false|-|false|-|false|-|false|nil|false|nil|-|-|Bnil|Bsf_block|Bsft_shield|" ..
     "Snil|Stest_sneak_cloak|"
-local KEY_SPEAR = "|-|-|false|-|false|-|false|-|false|"
+local KEY_SPEAR = "|-|-|false|-|false|-|false|-|false|-|false|-|false|"
 local KEY_DEFAULT = "|nil|atk_spear|atk_spear:s1,atk_spear:s2,atk_spear:s3,atk_spear:s1|"
 
 local function step(i, move)
@@ -301,7 +304,8 @@ end
 -- Nothing held or picked, then the hotkey slots filled.
 local function emptyViews(k, page)
     local SF, p, check = k.SF, k.p, k.check
-    local want = "{" .. BLOCKS .. ",guardKey=\"empty\",layers={}," .. EMPTY_HANDS .. ",own=false," .. NO_POSES ..
+    local want = "{" .. BLOCKS .. ",hold=\"empty\",holdName=\"UI_SF_Empty\",layers={}," ..
+        EMPTY_HANDS .. ",own=false," .. NO_POSES ..
         ",slots=\"primary:false,secondary:false,both:true\"," .. SNEAKS .. "sneaks={1=#test_sneak_cloak},steps={}}"
     local v, key = readNow(page)
     check(v == want, "style page view: nothing held reads the empty view (" .. v .. ")")

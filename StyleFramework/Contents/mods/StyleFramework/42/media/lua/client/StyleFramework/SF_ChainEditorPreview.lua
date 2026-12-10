@@ -19,11 +19,12 @@ function Preview.create(editor, player, top, y)
     editor:showMove(editor.chain[1])
 end
 
--- showMove(id): the preview plays it.
+-- showMove(id): the preview plays it, in the version for what the player holds if it has them (registerMove's clipFor).
 local function showMove(self, id)
     self.previewMove = id
     local entry = self.byId[id]
-    self.preview:play(entry and entry.clip)
+    local player = entry and entry.clipFor and getSpecificPlayer(self.playerNum)
+    self.preview:play(entry and (player and entry.clipFor(player) or entry.clip))
 end
 
 -- The preview's caption: the move's name, saying so when it has no clip to preview.

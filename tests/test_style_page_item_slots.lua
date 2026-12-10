@@ -111,8 +111,8 @@ return function(T)
         check(page.view == "main" and SF.getItemAbilitySlotId(staff, 1) == "spis_bolt",
             "style page item slots: Save binds selected ability to item slot 1 and returns to main")
         check(page.mainButtons.itemSlot1.ability.title == "T:UI_SPIS_Bolt"
-            and page.mainButtons.itemSlot1.chain.visible == false,
-            "style page item slots: non-technique bound ability shows name and hides chain button")
+            and page.mainButtons.itemSlot1.chain == nil,
+            "style page item slots: a bound ability shows its name, with no animation button")
 
         -- Picker drawRow in item-slot mode shows item slot badge on the right.
         page:openItemAbilities(staff, 1, "UI_SPIS_G")
@@ -140,35 +140,13 @@ return function(T)
         check(SF.getItemAbilitySlotId(staff, 1) == nil,
             "style page item slots: Save on already-bound ability clears the item slot")
 
-        -- 3. Technique bound to item slot 2 exposes chain button and opens SFChainEditor.
+        -- 3. A technique in slot 2 shows as any other ability: what it plays isn't picked here.
         check(SF.setItemAbilitySlot(p, staff, 2, "spis_cast_tech") == true,
             "style page item slots: bind technique to staff slot 2")
         page:refresh(false) -- non-forced refresh must detect item-slot binding via viewKey
         check(page.mainButtons.itemSlot2.ability.title == "T:UI_SPIS_CastTech"
-            and page.mainButtons.itemSlot2.chain.visible == true
-            and page.mainButtons.itemSlot2.chain.enabled == true
-            and page.mainButtons.itemSlot2.chain.title == "UI_SF_TechniqueChain 1",
-            "style page item slots: non-forced refresh updates bound technique & shows chain button")
-
-        local openedOpts, openedCb
-        local origOpen = SFChainEditor.open
-        SFChainEditor.open = function(playerNum, opts, cb)
-            openedOpts = { playerNum = playerNum, mode = opts.mode, ability = opts.ability }
-            openedCb = cb
-        end
-        page.mainButtons.itemSlot2.chain.onclick(page)
-        SFChainEditor.open = origOpen
-        check(openedOpts ~= nil and openedOpts.mode == "technique" and openedOpts.ability == "spis_cast_tech"
-            and type(openedCb) == "function",
-            "style page item slots: clicking chain button opens SFChainEditor in technique mode for bound ability")
-
-        -- Detail lines for itemTechnique selection.
-        local lines = page:detailLines()
-        local joined = ""
-        for _, l in ipairs(lines) do joined = joined .. l.text .. "|" end
-        check(joined:find("T:UI_SPIS_CastTechD", 1, true) ~= nil
-            and joined:find("UI_SF_Detail_Technique", 1, true) ~= nil,
-            "style page item slots: detailLines describes itemTechnique selection (" .. joined .. ")")
+            and page.mainButtons.itemSlot2.chain == nil and page.openItemSlotTechnique == nil,
+            "style page item slots: non-forced refresh shows the bound technique, with no animation button")
 
         -- 4. Large capacity (55-slot grimoire): paged at 5 rows/page (11 pages).
         p.primary = grimoire
@@ -226,21 +204,13 @@ return function(T)
             "style page item slots: two-handed same item is deduplicated to 3 slots")
 
         -- 6. Edge / invalid cases:
-        -- 6a. Bound ability becomes unknown -> shows Unavailable, chain button hidden, openItemSlotTechnique no-op.
+        -- 6a. Bound ability becomes unknown -> shows Unavailable.
         p.primary, p.secondary = staff, nil
         SF.setItemAbilitySlot(p, staff, 1, "spis_bolt")
         boltKnown = false
         page:refresh(true)
-        check(page.mainButtons.itemSlot1.ability.title == "UI_SF_Abilities_Unavailable"
-            and page.mainButtons.itemSlot1.chain.visible == false,
-            "style page item slots: unknown bound ability shows Unavailable and hides chain button")
-        local openedUnknown = false
-        origOpen = SFChainEditor.open
-        SFChainEditor.open = function() openedUnknown = true end
-        page:openItemSlotTechnique(staff, 1)
-        SFChainEditor.open = origOpen
-        check(not openedUnknown,
-            "style page item slots: openItemSlotTechnique is a no-op for unknown/non-technique ability")
+        check(page.mainButtons.itemSlot1.ability.title == "UI_SF_Abilities_Unavailable",
+            "style page item slots: unknown bound ability shows Unavailable")
         boltKnown = true
 
         -- 6b. onSave with 0-slot item or out-of-range slot safely returns to main without binding.

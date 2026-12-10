@@ -13,7 +13,7 @@ dev/SF_DevKitRuns.lua           extends SFDevKit: NPC spawners (spawnNpc, spawnK
                                 report
 dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
 dev/SF_DevKitTestWorld.lua      extends SFTest: SFTest.powers(), minds(), channel(), bodies(), spawns()
-dev/SF_DevKitTestCombat.lua     extends SFTest: SFTest.guard() (block abilities) and SFTest.enhancements()
+dev/SF_DevKitTestCombat.lua     extends SFTest: SFTest.guard() (block abilities), SFTest.poses() and SFTest.enhancements()
 dev/SF_NpcProbe.lua             the NPC probe: logs and test-blocks each way an NPC mod hurts a player (shared Lua)
 dev/SF_NpcProbeRunner.lua       the probe's test runner and console commands (NPCProbe.run, list, spawn, cleanup)
 dev/SF_NpcProbeTest.lua         NPCProbe.run(): its in-game tests, against real NPCs of each mod loaded
@@ -32,7 +32,7 @@ modtools.conf                   the mods this repo builds (read by the scripts b
 deploy.sh                       copies the mods into ~/Zomboid/mods for testing (--release: without dev files)
 release.sh                      checks and builds the Workshop copies into releases/ and ~/Zomboid/Workshop/
 tools/gen_move_library.py       writes the move library's and guard poses' AnimSet nodes, SF_MoveLibrary.lua and
-                                SF_GuardLibrary.lua from its MOVES, POSES, REST_POSES and SNEAK_POSES tables
+                                SF_GuardLibrary.lua from its MOVES and pose tables
 tools/build_java_fjl.sh         builds the Preview mod's Java against FJL's ZombieBuddy API (deploy.sh uses it)
 tools/gen_art.py                paints the framework's and the Preview mod's preview, poster and icon
                                 (Pillow, DejaVu fonts)
@@ -89,7 +89,8 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   `PSTest.run("duel")`), spawning before each one NPC of every loaded NPC mod that has none within 7 tiles
   (`SFDevKit.spawnKind`: a friendly A-Life NPC, a Bandits companion, an Echoes of Humanity civilian, a Knoxbound
   survivor), so the NPC tests run; a mod that isn't loaded or refuses is said once and its tests skip.
-  `SFTest.spawns()` checks the spawners alone. `SFTest.guard()` checks the guard's block abilities: the framework's
+  `SFTest.spawns()` checks the spawners alone. `SFTest.poses()` checks poses
+  by hold (stock by default, a walk pose shown while you walk). `SFTest.guard()` checks the guard's block abilities: the framework's
   block stays out of the slots, is picked for the guard, and with a katana and the guard up blocks a crowbar blow from
   in front (and not from behind). `SFTest.bodies()` checks that a body the game hands out again (its pooled zombies,
   `resetForReuse`) drops what was kept on it (`SF.bodyToken`, `SF.sameBody`). Then it runs each mod's hand-testing setup (spells and powers learned, tainted

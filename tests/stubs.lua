@@ -70,6 +70,9 @@ local function Player(num)
     function p:getModData() return self.modData end
     function p:setVariable(name, value) self.vars[name] = value end
     function p:getVariableBoolean(name) return self.vars[name] == true end
+    function p:getVariableFloat(name, default)
+        return type(self.vars[name]) == "number" and self.vars[name] or default
+    end
     function p:isDoShove() return self.shove == true end
     p.stats = { ENDURANCE = 1, FATIGUE = 0 }
     function p:getStats()

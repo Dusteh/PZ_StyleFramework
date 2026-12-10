@@ -5,10 +5,11 @@ local SF = require "StyleFramework/SF_API"
 
 local View = {}
 
-View.POSE_NAMES = { guard = "Guard", rest = "Rest", sneak = "Sneak", aim = "Aim" }
+View.POSE_NAMES = { guard = "Guard", rest = "Rest", sneak = "Sneak", aim = "Aim", walk = "Walk",
+    sneakWalk = "SneakWalk" }
 
 -- The pose sections in the order the key lists them.
-local POSE_ORDER = { "guard", "rest", "sneak", "aim" }
+local POSE_ORDER = { "guard", "rest", "sneak", "walk", "sneakWalk", "aim" }
 
 function View.tr(text)
     if not text or text == "" then
@@ -30,6 +31,17 @@ end
 
 function View.heldName(item)
     return item and item:getDisplayName() or getText("UI_SF_Empty")
+end
+
+-- What's held, as a pose is picked for it: "Staff + Librem", "Librem (off hand)", "Staff".
+function View.holdName(loadout)
+    local main, off = loadout.primary, loadout.secondary
+    if off == nil or off == main then
+        return View.heldName(main)
+    elseif main == nil then
+        return getText("UI_SF_Hold_Off", View.heldName(off))
+    end
+    return getText("UI_SF_Hold_Pair", View.heldName(main), View.heldName(off))
 end
 
 function View.stepLabel(step)
@@ -60,14 +72,14 @@ function View.schoolLayers(player, loadout)
     return list
 end
 
--- The guard, rest, sneak and aim poses for the weapon, each with whether the player picked it.
-local function readPoses(player, weapon)
-    local pose, picked = SF.getGuardPose(player, weapon)
-    local rest, restPicked = SF.getRestPose(player, weapon)
-    local sneak, sneakPicked = SF.getSneakPose(player, weapon)
-    local aim, aimPicked = SF.getAimPose(player, weapon)
-    return { guard = { pose = pose, picked = picked }, rest = { pose = rest, picked = restPicked },
-        sneak = { pose = sneak, picked = sneakPicked }, aim = { pose = aim, picked = aimPicked } }
+-- The pose of every kind for a hold, each with whether the player picked it.
+local function readPoses(player, hold)
+    local poses = {}
+    for kind, name in pairs(View.POSE_NAMES) do
+        local pose, picked = SF["get" .. name .. "Pose"](player, hold)
+        poses[kind] = { pose = pose, picked = picked }
+    end
+    return poses
 end
 
 -- SF[name](player) when that part of the API is loaded, else nil.
@@ -155,12 +167,14 @@ end
 function View.readView(player)
     local loadout = SF.getLoadout(player)
     local weapon = loadout.primary
+    local hold = SF.getHold(player)
     local steps, source = SF.getCombo(player)
     local view = {
         loadout = loadout, steps = steps or {}, source = source, heavyStyle = SF.heavyStyle(player),
-        next = SF.getNextStep(player), weapon = weapon, poses = readPoses(player, weapon),
+        next = SF.getNextStep(player), weapon = weapon, poses = readPoses(player, hold),
         slots = SF.describe(player, loadout), own = SF.getChain(player) ~= nil, chainName = SF.getChainName(player),
-        defaultChain = SF.defaultChain(player, weapon), guardKey = SF.itemKey(weapon),
+        defaultChain = SF.defaultChain(player, weapon), hold = hold,
+        holdName = View.holdName(loadout),
         layers = View.schoolLayers(player, loadout), chosen = SF.getChosenLayerId(player),
         blocks = SF.knownBlockAbilities(player), blockPick = SF.getGuardAbilityId(player),
         guardActive = SF.guardAbilityFor(player, SF.guardItem(player)),

@@ -483,9 +483,9 @@ local function pageOpen(SFStylePage, SFChainEditor)
     end
     check(page.view == "main" and btn("attack", "chain").enabled and not btn("attack", "ability").enabled,
         "page: main view; the attack chain opens, no school without a focus")
-    check(btn("guard", "ability").enabled and not btn("hk1", "chain").enabled and btn("hk1", "ability").enabled and
+    check(btn("guard", "ability").enabled and btn("hk1", "chain") == nil and btn("hk1", "ability").enabled and
         not btn("sneak", "ability").enabled,
-        "page: the guard ability opens the block pick; HK chains and sneak ability are placeholders")
+        "page: the guard ability opens the block pick; the hotkeys have no animation to pick, the sneak ability is a placeholder")
     return { page = page, p = p, btn = btn, openChain = openChain, openPose = openPose,
         SFChainEditor = SFChainEditor, dialogs = dialogs, halo = halo }
 end

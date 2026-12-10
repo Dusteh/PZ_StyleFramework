@@ -51,29 +51,9 @@ local function sameRefs(a, b)
 end
 Saved.sameRefs = sameRefs
 
--- The saved chain name currently in use (for primary chain: SF.getChainName; for a technique: matching saved chain).
+-- The name of the saved chain in use, or nil.
 function Methods:currentSavedName(player)
-    if not player then
-        return nil
-    end
-    if not self.technique then
-        return SF.getChainName(player)
-    end
-    local saved = SF.getSavedChains(player) or {}
-    if self.techniqueSavedName then
-        for _, entry in ipairs(saved) do
-            if entry.name == self.techniqueSavedName then
-                return entry.name
-            end
-        end
-    end
-    for _, entry in ipairs(saved) do
-        if sameRefs(entry.moves, self.chain) then
-            self.techniqueSavedName = entry.name
-            return entry.name
-        end
-    end
-    return nil
+    return player and SF.getChainName(player) or nil
 end
 
 -- The name picked in the list, or nil (none saved, or the unsaved entry picked).
@@ -152,20 +132,13 @@ end
 
 -- Picking a saved chain or built-in preset uses it at once, and puts it in the swings. One with a move that isn't
 -- loaded can't be used: the pick goes back to the chain in use.
--- The picked chain (preset or saved) put in use, the technique's or the player's: returns it, and whether it took.
-local function usePicked(editor, player, name, isPreset)
-    local picked = isPreset and (SF.getPresetChain and SF.getPresetChain(name)) or SF.getSavedChain(player, name)
-    local ok
-    if isPreset then
-        if picked then
-            ok = editor.technique and SF.setTechniqueChain(player, editor.technique, picked)
-                or (not editor.technique and pcall(SF.setChain, player, picked))
-        end
-    else
-        ok = editor.technique and (picked and SF.setTechniqueChain(player, editor.technique, picked))
-            or (not editor.technique and SF.useSavedChain(player, name))
+-- The picked chain (preset or saved) put in use: returns it, and whether it took.
+local function usePicked(player, name, isPreset)
+    if not isPreset then
+        return SF.getSavedChain(player, name), SF.useSavedChain(player, name)
     end
-    return picked, ok
+    local picked = SF.getPresetChain and SF.getPresetChain(name)
+    return picked, picked ~= nil and pcall(SF.setChain, player, picked)
 end
 
 function Methods:onSavedPicked()
@@ -176,14 +149,11 @@ function Methods:onSavedPicked()
         return
     end
     local isPreset = self:isPresetSelected()
-    local picked, ok = usePicked(self, player, name, isPreset)
+    local picked, ok = usePicked(player, name, isPreset)
     if not ok or not picked then
         sayBad(player, getText("UI_SF_SavedCantUse", name))
         self:refreshSaved(self:currentSavedName(player))
         return
-    end
-    if self.technique then
-        self.techniqueSavedName = isPreset and nil or name
     end
     self.chain = picked
     self.slot, self.top = 1, 1
@@ -201,12 +171,7 @@ function Methods:onSavedUpdate()
     end
     local kept, problem = SF.saveChain(player, name, self.chain)
     if kept then
-        if self.technique then
-            SF.setTechniqueChain(player, self.technique, self.chain)
-            self.techniqueSavedName = kept
-        else
-            SF.useSavedChain(player, kept)
-        end
+        SF.useSavedChain(player, kept)
     else
         sayBad(player, tostring(problem))
     end
@@ -236,12 +201,7 @@ function Methods:onSavedSaveAs()
         end
         local kept, problem = SF.saveChain(player, name, self.chain)
         if kept then
-            if self.technique then
-                SF.setTechniqueChain(player, self.technique, self.chain)
-                self.techniqueSavedName = kept
-            else
-                SF.useSavedChain(player, kept)
-            end
+            SF.useSavedChain(player, kept)
         else
             sayBad(player, tostring(problem))
         end
@@ -260,9 +220,7 @@ function Methods:onSavedRename()
             return
         end
         local kept, problem = SF.renameChain(player, from, name)
-        if kept and self.technique and self.techniqueSavedName == from then
-            self.techniqueSavedName = kept
-        elseif not kept then
+        if not kept then
             sayBad(player, tostring(problem))
         end
         self:refreshSaved(self:currentSavedName(player))
@@ -282,9 +240,6 @@ function Methods:onSavedDelete()
                 local player = self:player()
                 if player then
                     SF.deleteChain(player, name)
-                end
-                if self.technique and self.techniqueSavedName == name then
-                    self.techniqueSavedName = nil
                 end
                 self:refreshSaved(self:currentSavedName(player))
             end
