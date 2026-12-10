@@ -30,6 +30,7 @@
 --   SF.setChain(character, nil)             -- back to the held style's own combo
 --   SF.getChain(character)                  -- the chain set (a copy), or nil
 --   SF.getCombo(character)                  -- the steps the swings go through now, and where they come from
+--   SF.registerChainSource(id, fn)          -- a mod's own weapon swings the chain fn(character) gives
 --   SF.resolveMove(ref)                     -- one chain entry as a step, or nil when it isn't loaded
 --   SF.chainMoves(character)                -- what a chain may use: the library, then styles' own moves
 --   SF.saveChain(character, name, refs), SF.getSavedChains(character), SF.getSavedChain(character, name),

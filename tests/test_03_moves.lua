@@ -25,6 +25,26 @@ local function otherWeaponAndGuard()
     SF.setChain(p, nil)
     check(SF.getChain(p) == nil and #SF.getCombo(p) == 3, "clearing the chain goes back to the style's own")
 
+    -- A mod's own weapon swings the chain its mod gives, before the player's; anything else is left alone.
+    local wand, given = Item("Base.Wand", { name = "Wand", weapon = true }), { "sf.1h_side", "sf.1h_overhead" }
+    SF.registerChainSource("test_wand", function(character)
+        if character:getPrimaryHandItem() == wand then return given, "spell" end
+    end)
+    SF.setChain(p, { "sf.2h_side" })
+    p:hold(wand)
+    SF.update(p)
+    SF.attackTick(p)
+    check(p.vars.SFMove == "sf.1h_side" and select(2, SF.getCombo(p)) == "source:test_wand:spell",
+        "a chain source's chain comes before the player's")
+    given = { "sf.1h_side", "gone.move" }
+    check(select(2, SF.getCombo(p)) == "player", "a chain source's chain with a move not loaded is left out")
+    p:hold(pipe, pipe)
+    SF.update(p)
+    SF.attackTick(p)
+    check(select(2, SF.getCombo(p)) == "player" and p.vars.SFMove == "sf.2h_side", "other weapons keep the player's chain")
+    check(not pcall(SF.registerChainSource, "bad"), "a chain source needs a function")
+    SF.setChain(p, nil)
+
     -- Guard poses: the library, a style's default, and the player's pick per item.
     check(#SF.getGuardPoses() == 4 and SF.getGuardPoseInfo("sf.guard_spear").grip == "two" and
         SF.getGuardPoseInfo("sf.guard_1h").grip == "one", "the guard pose library has the game's four held stances")

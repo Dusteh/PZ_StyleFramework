@@ -193,6 +193,33 @@ end
 -- getCombo(character): the steps the character's swings go through now, and their source: "player" (the player's
 -- chain, on a melee weapon in the main hand), or the attacking style's id (its combo). nil with neither: the game's
 -- own swing.
+-- registerChainSource(id, fn): what a mod's own weapon swings. fn(character) gives the chain (move refs, as
+-- SF.setChain takes) for what the character holds now, or nil to leave it alone; it's asked on every update, so it
+-- must be quick. It comes before the player's chain and the style's combo, after a running technique. A chain with a
+-- move that isn't loaded is left out. fn may give a second value, a string naming the chain: the swings start over
+-- when it changes.
+local chainSources = {}
+function api.registerChainSource(id, fn)
+    if type(id) ~= "string" or type(fn) ~= "function" then
+        error("StyleFramework.registerChainSource: expected an id and a function", 2)
+    end
+    chainSources[#chainSources + 1] = { id = id, fn = fn }
+end
+
+local function sourceSteps(character)
+    for _, source in ipairs(chainSources) do
+        local refs, name = source.fn(character)
+        local steps = {}
+        for i, ref in ipairs(refs or {}) do
+            steps[i] = SF.resolveMove(ref)
+        end
+        if #steps > 0 and #steps == #refs then
+            return steps, "source:" .. source.id .. ":" .. tostring(name or "")
+        end
+    end
+    return nil
+end
+
 function api.getCombo(character)
     -- A running technique (SF_Techniques.lua) takes the swings while it lasts.
     if SF._Techniques then
@@ -200,6 +227,10 @@ function api.getCombo(character)
         if steps then
             return steps, source
         end
+    end
+    local given, givenSource = sourceSteps(character)
+    if given then
+        return given, givenSource
     end
     local style = SF.getAttackStyle and SF.getAttackStyle(character)
     if style and style.attacks.customChain == false then
