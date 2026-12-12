@@ -1,12 +1,12 @@
 -- Characterization tests of SF_Abilities.lua's resources and using an ability (SF_AbilityUse.lua): registering,
 -- reading and formatting resources, the built-in endurance, an ability's cost and cooldown, using it (every refusal
--- and its message, spending, the cooldown left, the progression hook), slots, and the server's own cooldown.
--- Loaded by tests/offline.lua (T: check, SF, Player, advanceClock). What it patches on SF (runEffect, isHeavyMode,
--- findTracksForAbility, addProgressionPoints) and getText are put back at the end, also on error.
+-- and its message, spending, the cooldown left), slots, and the server's own cooldown.
+-- Loaded by tests/offline.lua (T: check, SF, Player, advanceClock). What it patches on SF (runEffect, isHeavyMode)
+-- and getText are put back at the end, also on error.
 
 local check, SF, Player, advanceClock
 
-local PATCHED = { "runEffect", "isHeavyMode", "findTracksForAbility", "addProgressionPoints" }
+local PATCHED = { "runEffect", "isHeavyMode" }
 
 local function errorOf(fn, ...)
     local ok, err = pcall(fn, ...)
@@ -74,14 +74,12 @@ end
 
 -- The ability every use test casts, and what its aim and the stubbed runEffect saw.
 local function useSetup(pool)
-    local seen = { sent = {}, tracks = {}, aim = "ok" }
+    local seen = { sent = {}, aim = "ok" }
     SF.runEffect = function(c, effect, target, data)
         seen.sent[#seen.sent + 1] = { c = c, effect = effect, target = target, data = data }
         return seen.sendOk ~= false, seen.sendWhy
     end
     SF.isHeavyMode = function() return seen.heavy end
-    SF.findTracksForAbility = function(id) return id == "tab_zap" and { "tab_track" } or nil end
-    SF.addProgressionPoints = function(c, track) seen.tracks[#seen.tracks + 1] = track end
     SF.registerAbility({ id = "tab_zap", group = "UI_TAB_G", known = function(c) return c.knowsZap == true end,
         range = 3, cost = { endurance = 0.25, tab_mana = 2 }, cooldown = 2,
         aim = function(c, heavy, point)
@@ -179,7 +177,7 @@ local function useAimAndSend(seen, p, pool)
     ok, why = SF.useAbility(p, "tab_zap")
     check(not ok and why == "UI_SF_Ability_Cannot", "abilities.use: not sent otherwise can't")
     seen.sendOk, seen.sendWhy = nil, nil
-    check(p.stats.ENDURANCE == 1 and pool[63] == 5 and #seen.tracks == 0
+    check(p.stats.ENDURANCE == 1 and pool[63] == 5
         and SF.abilityCooldownLeft(p, "tab_zap") == 0, "abilities.use: a refusal spends nothing, starts no cooldown")
 end
 
@@ -193,7 +191,6 @@ local function useSuccess(seen, p, pool)
         and sent.data.heavy == true and seen.heavyAim == true and seen.point == nil,
         "abilities.use: its effect is sent with aim's data and heavy mode")
     check(math.abs(p.stats.ENDURANCE - 0.75) < 1e-9 and pool[63] == 3, "abilities.use: it spends what it costs")
-    check(#seen.tracks == 1 and seen.tracks[1] == "tab_track", "abilities.use: its progression track gets points")
     check(math.abs(SF.abilityCooldownLeft(p, "tab_zap") - 2) < 1e-9, "abilities.use: its cooldown starts")
     advanceClock(500)
     local left
@@ -204,7 +201,6 @@ local function useSuccess(seen, p, pool)
     check(SF.abilityCooldownLeft(Player(64), "tab_zap") == 0, "abilities.use: another local player's own cooldown")
     advanceClock(1500)
     check(SF.abilityCooldownLeft(p, "tab_zap") == 0, "abilities.use: ready again after its cooldown")
-    check(#seen.tracks == 1, "abilities.use: a refused use adds no points")
     seen.heavy = nil
 end
 
@@ -219,7 +215,7 @@ local function slotsAndSneak(seen, p)
     check(not ok and why == "UI_SF_Ability_Unavailable", "abilities.slot: a forgotten one is unavailable")
     p.knowsZap = true
     advanceClock(5000)
-    check(SF.useAbilitySlot(p, 3) == true and #seen.tracks == 2, "abilities.slot: uses it, through useAbility")
+    check(SF.useAbilitySlot(p, 3) == true, "abilities.slot: uses it, through useAbility")
     local before = #seen.sent
     check(SF.useSneakAbility(p, "tab_sneak") == true and #seen.sent == before + 1,
         "abilities.sneak: useSneakAbility uses a sneak ability")

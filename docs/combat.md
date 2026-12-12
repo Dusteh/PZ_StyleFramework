@@ -39,6 +39,9 @@ Guard is one of six kinds of pose, all built the same way by `SF_Poses.lua` (its
   `"Base.Katana+Base.Torch"`, `"empty+Base.Torch"`. A pair with no pick of its own uses the main item's, when it fits.
 - **A pose may say which holds it's made for** (`holds = { ... }`); it's offered and used with nothing else, and works
   with no melee weapon in the main hand. One without `holds` fits whatever the main hand holds.
+- **A pose may leave holds out** (`without = { ... }`): any weapon but these, for a general pose with special versions.
+- **A pose may have to be earned:** `known = function(character)` and `locked`, what it takes (text, a key or a function).
+  Until then the picker lists it greyed with that text, and it can't be picked or used.
 - **Rest, sneak and walk poses** show while not aiming, guarding or busy with an action. The weapon takes the pose's
   grip. Running and sprinting stay the game's.
 - **Nodes** need the pose's variable (its id) and sit at `m_ConditionPriority` 105: above the game's and above the start
@@ -235,10 +238,12 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   `SF.showNpcDamage(npc, result)` runs `damageShown`.
 - **Powers** (`SF_Powers.lua`), for abilities that reach into the world, the same for zombies and every NPC mod:
   `SF.charactersInArea(x, y, z, radius, opts)` (a circle or a cone, in sight by default, `mindful` to skip the
-  mindless: zombies, whose minds are gone, never answer a power of the mind), `SF.clearLine`, `SF.push` (a timed
+  mindless: zombies, whose minds are gone, never answer a power of the mind), `SF.clearLine` (over low fences, walls and gates, never tall
+  ones), `SF.push` (a timed
   slide that stops at walls), `SF.knockDown`, and timed statuses `SF.applyStatus(target, name, ms, source)`:
   `frozen` (a zombie body is the game's "useless" zombie, a survivor or player body is held in place and kept from
-  attacking), `calm` and `fleeing` (powers of the mind, an NPC's own mod's way), and `SF.disarm` (what it holds, taken from its hands; Bandits' brain forgets it too). NPC kinds add `knockDown`, `disarm` and
+  attacking), `calm` and `fleeing` (powers of the mind, an NPC's own mod's way), `unaware` (a zombie keeps losing track of
+  `source`, and only of them), and `SF.disarm` (what it holds, taken from its hands; Bandits' brain forgets it too). NPC kinds add `knockDown`, `disarm` and
   `status` hooks to do these their own way. In game: `SFTest.powers()`.
 - **Minds, places and things** (`SF_Powers.lua`, `client/.../SF_Sense.lua`): `calm` and `fleeing` work on every NPC
   mod's NPCs: its hits are stopped (the `sf_pacified` hit guard) and a zombie-bodied NPC drops its target (fleeing:

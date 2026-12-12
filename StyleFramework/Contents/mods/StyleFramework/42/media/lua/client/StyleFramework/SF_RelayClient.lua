@@ -5,7 +5,7 @@ require "StyleFramework/SF_Guard"   -- and the guard
 require "StyleFramework/SF_Block"   -- and the guard's block ability
 require "StyleFramework/SF_Grip"    -- and the guard pose, and the grip effect
 local SF = require "StyleFramework/SF_Layers"
-require "StyleFramework/SF_Enhancements"
+require "StyleFramework/SF_Progression"
 require "StyleFramework/SF_Effects"
 local Effects = SF._Effects
 local Relay = require "StyleFramework/SF_Relay"
@@ -89,6 +89,13 @@ local function onServerCommand(module, command, args)
     end
     if command == "effect" then
         showEffect(args)
+        return
+    end
+    if command == "progress" then
+        local character = getPlayerByOnlineID(args.player)
+        if character and character:isLocalPlayer() then
+            SF._Progression.receive(character, args)
+        end
         return
     end
     if command == "relayEnhancement" then

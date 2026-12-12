@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Automated check (mise run art-check): the generated art and move library match git.
+# Automated check (mise run art-check): the generated art and move library match the tree.
 #
 # Regenerates the art (tools/gen_art.py, with pinned Pillow via `uv run --with pillow==<ver>`) and
-# the move library (tools/gen_move_library.py), then fails if that changed the working tree. Never
-# skips: a missing tool, a missing/stale tools/common (pz_modtools) or a generator error fails.
+# the move library (tools/gen_move_library.py), in a copy of the working tree, and fails if that
+# changes a file. Never skips: a missing tool, a missing/stale tools/common (pz_modtools) or a generator error fails.
 #
 # tools/common links to the sibling checkout ../pz_modtools/common; this script ensures the sibling
 # is at base (fetching/pulling if present, or cloning from PZ_MODTOOLS_URL if absent).
@@ -38,20 +38,30 @@ elif [ -d "$sibling/.git" ]; then
 fi
 [ -d tools/common ] || fail "tools/common does not resolve after updating pz_modtools"
 
-# The tree state before regenerating, so local uncommitted work does not count as a diff.
-snapshot() {
-    git status --porcelain=v1 --untracked-files=all
-    git diff HEAD --binary
+# Regenerate in a copy of the working tree, and compare it with another: local uncommitted work doesn't count as a
+# difference, and a failed check leaves the real files alone (written over, they'd make the next run pass).
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+copy_tree() {
+    mkdir -p "$1"
+    git ls-files -z --cached --others --exclude-standard | while IFS= read -r -d '' file; do
+        if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\0' "$file"; fi
+    done | tar -c --null -T - | tar -x -C "$1"
+    rm -rf "$1/tools/common"
+    ln -s "$(readlink -f tools/common)" "$1/tools/common"
 }
-before="$(snapshot)"
+copy_tree "$work/before"
+copy_tree "$work/after"
 
-uv run --quiet --no-project --with "pillow==${PILLOW_VERSION}" python -I tools/gen_art.py || fail "tools/gen_art.py failed"
-python3 -I tools/gen_move_library.py || fail "tools/gen_move_library.py failed"
+(
+    cd "$work/after"
+    uv run --quiet --no-project --with "pillow==${PILLOW_VERSION}" python -I tools/gen_art.py
+) || fail "tools/gen_art.py failed"
+(cd "$work/after" && python3 -I tools/gen_move_library.py) || fail "tools/gen_move_library.py failed"
 
-after="$(snapshot)"
-if [ "$before" != "$after" ]; then
-    echo "Changed or untracked files after regeneration:" >&2
-    git status --porcelain=v1 --untracked-files=all >&2
-    fail "generated files differ from git"
+if ! changed="$(cd "$work" && diff -rq --no-dereference -x __pycache__ before after)"; then
+    echo "Regenerating changes these files:" >&2
+    echo "$changed" >&2
+    fail "generated files differ from the working tree"
 fi
-echo "ART CHECK: PASS (generated art and move library match git; pillow==${PILLOW_VERSION})"
+echo "ART CHECK: PASS (generated art and move library match the tree; pillow==${PILLOW_VERSION})"

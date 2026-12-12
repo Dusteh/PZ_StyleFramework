@@ -15,8 +15,15 @@ local Details = {}
 -- The attack chain: where it comes from, the next step, and the heavy attack's combo.
 local function chainDetail(view)
     local description = ""
-    local state = getText(view.source == "player" and "UI_SF_Detail_ChainOwn" or
-        (view.source and "UI_SF_Detail_ChainStyle" or "UI_SF_Detail_ChainNone"))
+    local state
+    if view.source == "player" then
+        state = getText("UI_SF_Detail_ChainOwn")
+    elseif view.source then
+        local giver, isStyle = SFStyleView.chainGiver(view)
+        state = isStyle and getText("UI_SF_Detail_ChainStyle") or getText("UI_SF_Detail_ChainGiven", giver)
+    else
+        state = getText("UI_SF_Detail_ChainNone")
+    end
     if view.next and not view.next.heavy then
         description = getText("UI_SF_StepNext", gripLabel(view.next.grip)) .. " " .. stepLabel(view.next)
     end

@@ -44,10 +44,10 @@ end
 -- SF_AbilityInput.lua: the OnTick poll ---------------------------------------------------------------------------
 
 local INPUT_GLOBALS = { "isGamePaused", "isKeyDown", "getSpecificPlayer", "ISChat", "Keyboard", "IsoUtils",
-    "getRenderer", "HaloTextHelper" }
+    "getRenderer", "HaloTextHelper", "getCore", "getCameraOffX", "getCameraOffY" }
 local INPUT_SF = { "abilitySlotKeyName", "reportAbility", "useAbilityWithFeedback", "isAbilityHeld",
     "getAbilitySlot", "isHoldChannel", "isChanneling", "stopChannel", "useAbilitySlot", "isChannelAbility",
-    "abilityCooldownLeft" }
+    "abilityCooldownLeft", "abilityCooldown", "attacksHeld", "cooldownBarBox" }
 local INPUT_EVENTS = { "OnKeyPressed", "OnTick", "OnPreUIDraw", "EveryOneMinute", "OnCreatePlayer" }
 
 local function option(key)
@@ -265,6 +265,35 @@ local function inputKeys(w, fn, SFO)
     isKeyDown = kd
 end
 
+-- The overhead bar, drawn at several zooms: wholly under the line the game's overhead text stands on (128 pixels above
+-- the feet, less the player's own offset), above the head (115), and centred on the player.
+local function inputBarClearOfText(w, draw)
+    w.player = { isDead = function() return false end, getX = function() return 10 end, getY = function() return 20 end,
+        getZ = function() return 1 end, getOffsetX = function() return 3 end, getOffsetY = function() return 5 end }
+    w.slots, w.cool = { { id = "ia_bar" } }, { ia_bar = 5 }
+    SF.abilityCooldown = function() return 10 end
+    SF.attacksHeld = function() return false end
+    IsoUtils = { XToScreen = function(x, y) return (x - y) * 64 end,
+        YToScreen = function(x, y, z) return (x + y) * 32 - z * 192 end }
+    getCameraOffX, getCameraOffY = function() return -900 end, function() return 100 end
+    for _, zoom in ipairs({ 0.5, 1, 1.75, 2.5 }) do
+        getCore = function() return { getZoom = function() return zoom end } end
+        local drawn = {}
+        getRenderer = function()
+            return { render = function(_, _, x, y, width, height) drawn[#drawn + 1] = { x, y, width, height } end }
+        end
+        draw()
+        local feetX, feetY = (-640 + 900 - 3) / zoom, (960 - 192 - 100 - 5) / zoom
+        local back = drawn[1] or { 0, 0, 0, 0 }
+        local at = "cooldown bar at zoom " .. zoom .. ": "
+        check(#drawn == 2, at .. "its back and its fill are drawn")
+        check(back[2] >= feetY - 128 / zoom, at .. "under the overhead text")
+        check(back[2] + back[4] <= feetY - 115 / zoom + 1, at .. "above the head")
+        check(math.abs(back[1] + back[3] / 2 - feetX) < 0.01, at .. "centred on the player")
+        check(math.abs(drawn[2][3] - 28 / zoom) < 0.01, at .. "half full at half the cooldown")
+    end
+end
+
 local function testAbilityInput()
     local restoreG = saver(_G, INPUT_GLOBALS)
     local restoreSF = saver(SF, INPUT_SF)
@@ -295,6 +324,7 @@ local function testAbilityInput()
         check(pre() == 2, "input tick: a fresh press marks the slot last used")
         inputKeys(w, fn, SFO)
         check(pre() == 3, "input tick: slot 3's press marks it last used")
+        inputBarClearOfText(w, added.OnPreUIDraw[1])
     end)
     package.loaded["StyleFramework/SF_Options"] = loaded
     restoreA(); restoreSF(); restoreG()

@@ -14,6 +14,9 @@
 --     heavy attacks option off (the default), a heavy fires only on a fresh click: while the button is held after
 --     one, attacking is banned (the game's own bannedAttacking flag, owned carefully so a ban the game set is never
 --     cleared) until the button is released. With it on, held swings chain heavies like the normal combo;
+--   - a mod can hold attacks for a while (SF.registerAttackHold: Awakened's, while the spell an attack casts
+--     recharges), with the same ban. A button kept down attacks again as soon as the hold ends, and the chain goes on
+--     from where it was. The game's shove key still works;
 --   - a floor attack or a shove is the game's own: it isn't counted, and costs nothing. (The style's nodes need
 --     AimFloorAnim false, as the game's own swing nodes do, so the game's floor animations play.)
 -- SFMove only changes between swings, never during one, so a playing swing keeps its node. Between swings the weapon
@@ -22,12 +25,14 @@
 --
 -- The attacking hand is both hands when that slot is live, else the main hand: the off hand doesn't attack.
 local SF = require "StyleFramework/SF_Moves" -- SF_API, with the player's own chains (SF.getCombo)
+require "StyleFramework/SF_Progression"
 
 local DEFAULT_WINDOW = 1.0
 local SWING_TIMEOUT_MS = 5000 -- a swing that never reports finishing (interrupted) stops counting as one
 
 local states = {} -- playerNum -> { step, heavyStep, heavy, move, swinging, swingStart, lastEnd, pending, source,
-                  --                button, continuous, clickConsumed, bannedByUs, banPrior }
+                  --                button, continuous, clickConsumed, keptDown, hold, holdAbility,
+                  --                bannedByUs, banPrior }
 
 local function isLocal(character)
     return character ~= nil and instanceof(character, "IsoPlayer") and character:isLocalPlayer()
@@ -41,7 +46,8 @@ local function stateOf(character)
     local state = states[num]
     if not state then
         state = { step = 1, heavyStep = 1, heavy = false, move = "", swinging = false, swingStart = 0, lastEnd = 0,
-            button = false, continuous = false, clickConsumed = false, bannedByUs = false, banPrior = false }
+            button = false, continuous = false, clickConsumed = false, keptDown = false, hold = false,
+            bannedByUs = false, banPrior = false }
         states[num] = state
     end
     return state
@@ -116,7 +122,7 @@ local function refresh(character, state)
         return
     end
     local style = SF.getAttackStyle(character)
-    local steps, source = SF.getCombo(character)
+    local steps, source, sourceWindow = SF.getCombo(character)
     local heavyStyle = SF.heavyStyle(character)
     if not source then
         state.step = 1
@@ -137,9 +143,12 @@ local function refresh(character, state)
         state.step = 1
         state.heavyStep = 1
     end
-    local window = (style and style.attacks.window or DEFAULT_WINDOW) * 1000
+    local window = (sourceWindow or style and style.attacks.window or DEFAULT_WINDOW) * 1000
     -- Only the window restarts it, not letting go of aim: a player clicking without holding aim isn't aiming
     -- between swings, and their chain must still go on.
+    if state.hold and state.lastEnd > 0 then
+        state.lastEnd = now() -- attacks are held: the window starts when they aren't
+    end
     if state.lastEnd > 0 and now() - state.lastEnd > window then
         state.step = 1
         state.heavyStep = 1
@@ -148,14 +157,59 @@ local function refresh(character, state)
     setMove(character, state, SF.stepMove(character, state.next))
 end
 
+local attackHolds = {} -- in order: { id, fn }
+
+-- registerAttackHold(id, fn): a mod keeps a local player from attacking for a while. fn(character, keptDown) gives true
+-- to hold attacks now, and may give a second value, the id of the ability they wait for (its recharge is shown over the
+-- player's head); keptDown is true while the attack button has been down since the last swing. It's asked on every
+-- update, so it must be quick. The game's shove key isn't held.
+function SF.registerAttackHold(id, fn)
+    if type(id) ~= "string" or type(fn) ~= "function" then
+        error("StyleFramework.registerAttackHold: expected an id and a function", 2)
+    end
+    for _, hold in ipairs(attackHolds) do
+        if hold.id == id then
+            hold.fn = fn
+            return
+        end
+    end
+    attackHolds[#attackHolds + 1] = { id = id, fn = fn }
+end
+
+local function askHolds(character, state)
+    for _, hold in ipairs(attackHolds) do
+        local held, ability = hold.fn(character, state.keptDown)
+        if held then
+            return true, ability
+        end
+    end
+    return false, nil
+end
+
+-- attacksHeld(character): whether a mod holds a local player's attacks now, and the ability they wait for, if it says.
+function SF.attacksHeld(character)
+    local state = stateOf(character)
+    if not state then
+        return false, nil
+    end
+    return state.hold, state.holdAbility
+end
+
+-- The ban stops the game's shove too, so a hold lets go while the shove key is down.
+local function shoving(character)
+    return character.isMeleePressed ~= nil and character:isMeleePressed() == true
+end
+
 -- The per-click gate: with heavy attacks on and Continuous heavy attacks off, a heavy fires only on a fresh click.
 -- While the button is held after one (clickConsumed), and no swing is playing, attacking is banned with the game's
 -- own flag. Normal swings are never gated: holding the button runs through the chain, as the game's own
 -- swings do. We remember whether the game had banned attacking before we did, and only clear a ban
 -- we set: vanilla's timed actions and UI pages set and clear the same flag.
 local function updateBan(character, state)
-    local gate = state.heavy and not state.continuous and state.button and not state.swinging and
-        state.clickConsumed and SF.heavyStyle(character) ~= nil
+    state.hold, state.holdAbility = askHolds(character, state)
+    local gate = (state.hold and not shoving(character)) or
+        (state.heavy and not state.continuous and state.button and not state.swinging and
+        state.clickConsumed and SF.heavyStyle(character) ~= nil)
     if gate then
         if not state.bannedByUs then
             state.banPrior = character:isBannedAttacking()
@@ -172,6 +226,18 @@ local function updateBan(character, state)
     end
 end
 
+-- keepAttackBan(character): puts our ban back if another mod cleared it since updateBan. The client calls it after
+-- every other mod's player update (SF_AttackInput.lua), just before the game reads the ban: some mods clear it every
+-- update, whoever set it (Horse, while you aren't riding).
+function SF.keepAttackBan(character)
+    local state = stateOf(character)
+    if state and state.bannedByUs and not character:isBannedAttacking() then
+        character:setBannedAttacking(true)
+        return true
+    end
+    return false
+end
+
 -- attackInput(character, buttonDown, continuous): every player update, from the client: the attack button's
 -- state and the Continuous heavy attacks option. A release arms the next click and lifts our ban.
 function SF.attackInput(character, buttonDown, continuous)
@@ -183,22 +249,20 @@ function SF.attackInput(character, buttonDown, continuous)
     state.button = buttonDown == true
     if not state.button then
         state.clickConsumed = false
+        state.keptDown = false
     end
     updateBan(character, state)
 end
 
--- Award the weapon's (if any) progression tracks for a settled swing. Runs under pcall so it never breaks a swing; each
+-- Award the weapon's (if any) progression tracks for a swing that hit. Runs under pcall so it never breaks a hit; each
 -- distinct failure is printed once.
 local reportedAwardErrors = {}
-local function awardSwingProgression(character, weapon)
+local function awardHitProgression(character, weapon)
     if not weapon then
         return
     end
     local ok, err = pcall(function()
-        local tracks = SF.findTracksForItem(weapon)
-        for _, track in ipairs(tracks or {}) do
-            SF.addProgressionPoints(character, track)
-        end
+        SF._Progression.hit(character, weapon)
     end)
     if not ok then
         local key = tostring(err)
@@ -257,8 +321,18 @@ local function settle(character, state)
     if attacks and attacks.onSwing then
         SF._callStyle(style, "onSwing", attacks.onSwing, character, pending.slot, move, pending.weapon)
     end
+end
 
-    awardSwingProgression(character, pending.weapon)
+-- attackHit(character, target, weapon): the game's OnWeaponHitCharacter. The first body a swing strikes makes it count
+-- toward the weapon's tracks, however many it strikes; a swing at nothing, and a shove, don't.
+function SF.attackHit(character, target, weapon)
+    local state = stateOf(character)
+    if not state or not state.mayCount or not target or target == character or character:isDoShove()
+        or now() - state.swingStart > SWING_TIMEOUT_MS then
+        return
+    end
+    state.mayCount = false
+    awardHitProgression(character, weapon)
 end
 
 -- attackTick(character): every player update (the client calls it).
@@ -284,13 +358,24 @@ function SF.attackSwing(character, weapon)
     if not state then
         return
     end
+    if state.swinging then
+        -- The last swing never reported finishing (cut short before its hit): it's over, so the chain goes on.
+        if state.pending then
+            settle(character, state)
+        end
+        state.swinging = false
+        state.lastEnd = now()
+        refresh(character, state)
+    end
     local style, slot = SF.getAttackStyle(character)
     if state.next and state.next.heavy then
         style = SF.getStyle(state.next.style) or style -- the heavy style, whichever is attacking
     end
     local steps, source = SF.getCombo(character)
     state.swinging = true
+    state.keptDown = true -- until the button is seen up (SF.attackInput)
     state.swingStart = now()
+    state.mayCount = true -- until it strikes a body (SF.attackHit)
     if source or (state.next and state.next.heavy) then -- a heavy with no chain is counted (and costs) too
         state.pending = { styleId = style and style.id, slot = slot, move = state.move, heavy = state.heavy,
             weapon = weapon, source = source, steps = steps and #steps or 0 }

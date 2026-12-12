@@ -99,7 +99,7 @@ set +e
 bad_lua_out="$(run_lint "$repo_bad_lua" 2>&1)"
 bad_lua_rc=$?
 set -e
-if [ "$bad_lua_rc" -ne 0 ] && printf '%s\n' "$bad_lua_out" | grep -q 'untracked_bad\.lua'; then
+if [ "$bad_lua_rc" -ne 0 ] && grep -q 'untracked_bad\.lua' <<< "$bad_lua_out"; then
     ok "untracked non-ignored .lua with lint warning fails lint"
 else
     ng "untracked non-ignored .lua with lint warning did not fail as expected (rc=$bad_lua_rc, out=$bad_lua_out)"
@@ -112,7 +112,7 @@ set +e
 bad_py_out="$(run_lint "$repo_bad_py" 2>&1)"
 bad_py_rc=$?
 set -e
-if [ "$bad_py_rc" -ne 0 ] && printf '%s\n' "$bad_py_out" | grep -q 'untracked_bad\.py'; then
+if [ "$bad_py_rc" -ne 0 ] && grep -q 'untracked_bad\.py' <<< "$bad_py_out"; then
     ok "untracked non-ignored .py with lint warning fails lint"
 else
     ng "untracked non-ignored .py with lint warning did not fail as expected (rc=$bad_py_rc, out=$bad_py_out)"
@@ -129,7 +129,7 @@ set +e
 bad_sh_out="$(run_lint "$repo_bad_sh" 2>&1)"
 bad_sh_rc=$?
 set -e
-if [ "$bad_sh_rc" -ne 0 ] && printf '%s\n' "$bad_sh_out" | grep -q 'untracked_bad\.sh'; then
+if [ "$bad_sh_rc" -ne 0 ] && grep -q 'untracked_bad\.sh' <<< "$bad_sh_out"; then
     ok "untracked non-ignored .sh with lint warning fails lint"
 else
     ng "untracked non-ignored .sh with lint warning did not fail as expected (rc=$bad_sh_rc, out=$bad_sh_out)"

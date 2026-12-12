@@ -65,7 +65,7 @@ return function(T)
     getSpecificPlayer = function() return p end
 
     local SFStylePage = require "StyleFramework/SF_StylePage"
-    local SFChainEditor = require "StyleFramework/SF_ChainEditor"
+    require "StyleFramework/SF_ChainEditor"
 
     local ok, err = pcall(function()
         local page = SFStylePage:new(0, 8, 19)
@@ -128,17 +128,16 @@ return function(T)
         check(hasCall(list, "text", "UI_SF_Abilities_InSlot 1"),
             "style page item slots: picker drawRow shows item slot badge when targeting item")
 
-        -- Saving the same bound ability again clears slot 1.
-        for idx, row in ipairs(ap.list.items) do
-            if row.item.ability and row.item.ability.id == "spis_bolt" then
-                ap.list.selected = idx
-                ap:onSelect(row.item)
-                break
-            end
-        end
+        -- Opened on the bound slot, its ability is picked; saving it again keeps it, and Clear takes it out.
+        check(ap:selectedAbility() ~= nil and ap:selectedAbility().id == "spis_bolt",
+            "style page item slots: the picker opens with the item slot's ability picked")
         ap:onSave()
-        check(SF.getItemAbilitySlotId(staff, 1) == nil,
-            "style page item slots: Save on already-bound ability clears the item slot")
+        check(SF.getItemAbilitySlotId(staff, 1) == "spis_bolt",
+            "style page item slots: Save with the same ability keeps it in the item slot")
+        page:openItemAbilities(staff, 1)
+        ap:onClear()
+        check(SF.getItemAbilitySlotId(staff, 1) == nil and page.view == "main",
+            "style page item slots: Clear empties the item slot and returns to main")
 
         -- 3. A technique in slot 2 shows as any other ability: what it plays isn't picked here.
         check(SF.setItemAbilitySlot(p, staff, 2, "spis_cast_tech") == true,

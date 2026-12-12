@@ -23,7 +23,8 @@ local function childText(page, cls, c)
             tostring(c.visible), tostring(c.tooltip), tostring(c.target == page), clickName(cls, c.onclick) }, ",")
     end
     return (c == page.abilityPicker and "abilities" or c == page.layerPicker and "layers" or
-        c == page.blockPicker and "block" or "?") .. "," .. tostring(c.visible)
+        c == page.blockPicker and "block" or c == page.progressionView
+            and "progression" or "?") .. "," .. tostring(c.visible)
 end
 
 -- The page's children in build order, then its joypad rows (by child index).
@@ -87,14 +88,16 @@ WANT["fresh widgets"] = ""
     .. "10,288,440,24,UI_SF_Abilities_Empty,true,true,UI_SF_AbilityPick_tooltip,true,openAbilities 1|"
     .. "10,342,440,24,UI_SF_Abilities_Empty,true,true,UI_SF_AbilityPick_tooltip,true,openAbilities 2|"
     .. "10,396,440,24,UI_SF_Abilities_Empty,true,true,UI_SF_AbilityPick_tooltip,true,openAbilities 3|"
-    .. "abilities,false|layers,false|block,false|joy=2;3+4;5+6;10;15;16;17"
+    .. "10,612,215,24,UI_SF_Progress_Open,true,false,UI_SF_Progress_Open_tooltip,true,openProgression|"
+    .. "abilities,false|layers,false|block,false|progression,false|joy=2;3+4;5+6;10;15;16;17"
 
 WANT["fresh headings"] = ""
     .. "attack@52:UI_SF_Sec_Attack|guard@106:UI_SF_Sec_Guard|sneak@160:UI_SF_Sec_Sneak|"
     .. "aim@52:UI_SF_Sec_Aim:hidden|rest@214:UI_SF_Sec_Rest|walk@52:UI_SF_Sec_Walk:hidden|"
     .. "sneakWalk@52:UI_SF_Sec_SneakWalk:hidden|hk1@268:UI_SF_Sec_HK SF HK 1 UI_SF_Abilities_Empty|"
     .. "hk2@322:UI_SF_Sec_HK SF HK 2 UI_SF_Abilities_Empty|"
-    .. "hk3@376:UI_SF_Sec_HK SF HK 3 UI_SF_Abilities_Empty|52,378,440,514,514,main"
+    .. "hk3@376:UI_SF_Sec_HK SF HK 3 UI_SF_Abilities_Empty|"
+    .. "progression@52:UI_SF_Sec_Progress:hidden|52,378,440,514,514,main"
 
 WANT["fresh details"] = ""
     .. "chain=UI_SF_Detail_ChainNone/0.900|aim=UI_SF_Detail_AimNone UI_SF_Empty/0.900|"
@@ -120,13 +123,15 @@ WANT["held widgets"] = ""
     .. "10,342,440,24,T:UI_SPT_Alpha,true,true,UI_SF_AbilityPick_tooltip,true,openAbilities 1|"
     .. "10,396,440,24,T:UI_SPT_Tech,true,true,UI_SF_AbilityPick_tooltip,true,openAbilities 2|"
     .. "10,450,440,24,UI_SF_Abilities_Empty,true,true,UI_SF_AbilityPick_tooltip,true,openAbilities 3|"
-    .. "abilities,false|layers,false|block,false|joy=1+2;3+4;5+6;8+10;12+14;15;16;17"
+    .. "10,612,215,24,UI_SF_Progress_Open,true,false,UI_SF_Progress_Open_tooltip,true,openProgression|"
+    .. "abilities,false|layers,false|block,false|progression,false|joy=1+2;3+4;5+6;8+10;12+14;15;16;17"
 
 WANT["held headings"] = ""
     .. "attack@52:UI_SF_Sec_Attack|guard@106:UI_SF_Sec_Guard|sneak@160:UI_SF_Sec_Sneak|"
     .. "aim@214:UI_SF_Sec_Aim|rest@235,214:UI_SF_Sec_Rest|walk@268:UI_SF_Sec_Walk|"
     .. "sneakWalk@235,268:UI_SF_Sec_SneakWalk|hk1@322:UI_SF_Sec_HK SF HK 1 T:UI_SPT_Alpha|"
     .. "hk2@376:UI_SF_Sec_HK SF HK 2 T:UI_SPT_Tech|hk3@430:UI_SF_Sec_HK SF HK 3 UI_SF_Abilities_Empty|"
+    .. "progression@52:UI_SF_Sec_Progress:hidden|"
     .. "52,432,494,568,568,main"
 
 WANT["held details"] = ""

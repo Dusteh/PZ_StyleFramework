@@ -148,6 +148,18 @@ local function damageBody(npc, attacker, share, full)
     return {}
 end
 
+-- The kind's healthShare: what's left of its full health (0-1), weighed as damage below weighs it. nil: can't say.
+function ALifeHealth.share(npc)
+    local Sim = ProjectALife and ProjectALife.ShellSimulation
+    if type(Sim) ~= "table" then return nil end
+    local full, now = simHealth(Sim, npc)
+    if full <= 0 or now <= 0 then
+        now = npc.getHealth and tonumber(npc:getHealth()) or 0
+        full = full > 0 and full or math.max(1.0, now)
+    end
+    return math.max(0, math.min(1, now / full))
+end
+
 -- The kind's damage: nil when it can't, { dead = true } once killed, else {}.
 function ALifeHealth.damage(npc, attacker, share)
     local A = ProjectALife

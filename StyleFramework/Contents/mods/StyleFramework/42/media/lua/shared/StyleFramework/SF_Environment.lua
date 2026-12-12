@@ -29,7 +29,11 @@
 --   SF.edgeBlocks(from, to, dx, dy)        whether a shot from square `from` to its neighbour `to` (one axis, dx or
 --                                          dy) is stopped: a wall or anything else isBlockedTo counts, and a closed
 --                                          window or door (isBlockedTo is about walking: a closed window is climbed
---                                          through, so it lets a shot by); an open or smashed one doesn't stop it
+--                                          through, so it lets a shot by); an open or smashed one doesn't stop it,
+--                                          nor does a low obstacle (SF.lowEdge): a shot goes over it
+--   SF.lowEdge(from, to, dx, dy)           whether all that stands on that edge is low, what a player vaults: a low
+--                                          fence, wall, railing or gate. Never a tall fence, nor a low one with a
+--                                          wall, door or window on the same edge. (Hedges and bushes never block)
 --   SF.objectMaxHealth(obj)                its full health, or nil (a window has none: it can be hurt, not mended)
 --   SF.objectWithHealth(obj, character)    the thing a blow at obj lands on: a barricade on character's side (as a
 --                                          zombie's thumps), else obj itself when it has health; else nil
@@ -82,14 +86,58 @@ local function closedOpening(obj)
     return false
 end
 
+local function isNorth(obj)
+    return obj.getNorth ~= nil and obj:getNorth() == true
+end
+
+-- What obj is on its square's north (or west) edge: "low", "high" or nil (nothing there that stops anything).
+local function edgeHeight(obj, north)
+    local props = obj:getProperties()
+    local function has(name)
+        return props ~= nil and props:has(IsoFlagType[name .. (north and "N" or "W")])
+    end
+    if has("Hoppable") then
+        return "low"
+    end
+    if has("TallHoppable") then
+        return "high"
+    end
+    local window, thumpable = instanceof(obj, "IsoWindow"), instanceof(obj, "IsoThumpable")
+    if (window or thumpable or instanceof(obj, "IsoDoor")) and isNorth(obj) == north then
+        if thumpable and obj:isHoppable() then
+            return "low"
+        end
+        if window or closedOpening(obj) then
+            return "high"
+        end
+    end
+    return has("collide") and "high" or nil
+end
+
+function SF.lowEdge(from, to, dx, dy)
+    if not from or not to or (dx == 0) == (dy == 0) or from:isStairBlockedTo(to) then
+        return false
+    end
+    local objects = ((dx > 0 or dy > 0) and to or from):getObjects()
+    local low = false
+    for i = 0, objects:size() - 1 do
+        local height = edgeHeight(objects:get(i), dy ~= 0)
+        if height == "high" then
+            return false
+        end
+        low = low or height == "low"
+    end
+    return low
+end
+
 function SF.edgeBlocks(from, to, dx, dy)
     if not from or not to then
         return true
     end
-    if from:isBlockedTo(to) then
-        return true
+    if from:isBlockedTo(to) or closedOpening(SF.edgeObject(from, dx, dy)) then
+        return not SF.lowEdge(from, to, dx, dy)
     end
-    return closedOpening(SF.edgeObject(from, dx, dy))
+    return false
 end
 
 local HEALTH_CLASSES = { "IsoBarricade", "IsoDoor", "IsoWindow", "IsoThumpable" }
@@ -131,10 +179,6 @@ local function maxHealthOf(obj)
 end
 
 SF.objectMaxHealth = maxHealthOf
-
-local function isNorth(obj)
-    return obj.getNorth ~= nil and obj:getNorth() == true
-end
 
 local function isEdgeObject(obj)
     if instanceof(obj, "IsoDoor") or instanceof(obj, "IsoWindow") then

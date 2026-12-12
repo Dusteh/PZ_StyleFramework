@@ -23,14 +23,19 @@ local function Square(w, x, y)
     function s:getY() return self.y end
     function s:getZ() return 0 end
     function s:isBlockedTo(o)
-        return w.walls[o.x .. "," .. o.y] == true or w.walls[key] == true
+        local to = o.x .. "," .. o.y
+        return w.walls[to] == true or w.walls[key] == true or w.hops[to] == true
     end
     function s:isFree(countChars)
         if w.walls[key] == true then return false end
         if countChars then return w.busy[key] ~= true end
         return true
     end
-    function s:isHoppableTo(o) w.hopAsked = w.hopAsked + 1 return w.hops[o.x .. "," .. o.y] == true end
+    function s:isStairBlockedTo() return false end
+    function s:getObjects() -- a low fence on its west edge where w.hops says
+        local fence = { getProperties = function() return { has = function(_, f) return f == "HoppableW" end } end }
+        return listOf(w.hops[key] and { fence } or {})
+    end
     function s:getDoorOrWindow() return nil end
     function s:getGarageDoor() return nil end
     function s:getThumpableWall() return nil end
@@ -48,7 +53,7 @@ local function Square(w, x, y)
 end
 
 local function World()
-    local w = { walls = {}, busy = {}, holes = {}, hops = {}, extra = {}, squares = {}, bodies = {}, hopAsked = 0 }
+    local w = { walls = {}, busy = {}, holes = {}, hops = {}, extra = {}, squares = {}, bodies = {} }
     function w.sq(x, y, z)
         local key = x .. "," .. y
         if z ~= 0 or w.holes[key] then return nil end
@@ -206,21 +211,21 @@ local function reachNone()
 end
 
 local function reachEdges(w)
-    local fence = SF.edgeBlocks
-    SF.edgeBlocks = function(_, b) return b.x == 13 end
+    local edgeBlocks = SF.edgeBlocks
     w.hops["13,10"] = true
-    w.hopAsked = 0
     local n, x = reach(10.5, 10.5, 14.5, 10.5, 0)
-    check(n == 2 and near(x, 12.75) and w.hopAsked == 0, "powers reach: a fence stops a step " .. tostring(x))
+    check(n == 2 and near(x, 12.75), "powers reach: a fence stops a step " .. tostring(x))
     n, x = reach(10.5, 10.5, 14.5, 10.5, 0, { hop = true })
-    check(n == 2 and near(x, 14.5) and w.hopAsked == 4, "powers reach: ... not a hop " .. w.hopAsked)
+    check(n == 2 and near(x, 14.5), "powers reach: ... not a hop " .. tostring(x))
+    check(SF.clearLine(10.5, 10.5, 14.5, 10.5, 0), "powers: a shot goes over a low fence")
     w.hops["13,10"] = nil
+    SF.edgeBlocks = function(_, b) return b.x == 13 end
     n, x = reach(10.5, 10.5, 14.5, 10.5, 0, { hop = true })
     check(n == 2 and near(x, 12.75), "powers reach: no hop there, stopped")
     SF.edgeBlocks = function(a, b, ex, ey) return ey == 1 and b.y == 11 and a.x == 11 end
     n, x = reach(10.5, 10.5, 12.5, 12.5, 0)
     check(n == 2 and x < 11 and x > 10.5, "powers reach: a diagonal stopped on its y edge " .. tostring(x))
-    SF.edgeBlocks = fence
+    SF.edgeBlocks = edgeBlocks
     w.holes["11,10"] = true
     n, x = reach(10.5, 10.5, 12.5, 12.5, 0)
     check(n == 2 and x < 11 and x > 10.5, "powers reach: a diagonal with no square beside stops")
@@ -360,6 +365,25 @@ local function statusMind(c)
     SF.clearStatus(npc, "fleeing")
 end
 
+local function statusUnaware(c)
+    local zed, target, hidden, other = c.zed, nil, { id = "hidden" }, { id = "other" }
+    local hadGet, hadSet = zed.getTarget, zed.setTarget
+    zed.getTarget, zed.setTarget = function() return target end, function(_, v) target = v end
+    check(same(pack(SF.applyStatus(zed, "unaware", 1000)), 2, false, "refused"), "powers unaware: of nobody, refused")
+    check(SF.applyStatus(zed, "unaware", 1000, hidden) == true, "powers unaware: a zombie")
+    target = hidden
+    P.statusTick()
+    check(target == nil, "powers unaware: it loses the one it's unaware of")
+    target = other
+    P.statusTick()
+    check(target == other, "powers unaware: and goes after anyone else")
+    SF.clearStatus(zed, "unaware")
+    target = hidden
+    P.statusTick()
+    check(target == hidden and not SF.hasStatus(zed, "unaware"), "powers unaware: over, it finds them again")
+    zed.getTarget, zed.setTarget = hadGet, hadSet
+end
+
 local function statusBodies(c)
     local zed = c.zed
     SF.applyStatus(zed, "frozen", 5000)
@@ -412,6 +436,7 @@ local function body(c)
     statusFreeze(c)
     statusSurvivors(c)
     statusMind(c)
+    statusUnaware(c)
     statusBodies(c)
     standalone(c.T)
 end

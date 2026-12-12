@@ -6,7 +6,7 @@ local Common = require "StyleFramework/SF_ChainEditorCommon"
 local Preview = require "StyleFramework/SF_ChainEditorPreview"
 
 local FONT_HGT_SMALL, PAD, INDENT, COLOR = Common.FONT_HGT_SMALL, Common.PAD, Common.INDENT, Common.COLOR
-local tr, gripLabel = Common.tr, Common.gripLabel
+local gripLabel = Common.gripLabel
 
 local Draw = {}
 
@@ -18,14 +18,14 @@ local function drawRow(list, y, item, alt)
         list:drawText(item.text, 4, textY, COLOR.group.r, COLOR.group.g, COLOR.group.b, 1, UIFont.Small)
         return y + item.height
     end
-    local c = COLOR.text
+    local c = row.move.locked and COLOR.dim or COLOR.text
     for _, id in ipairs(editor.chain) do
         if id == row.move.id then
             c = COLOR.inChain
         end
     end
     list:drawText(item.text, INDENT, textY, c.r, c.g, c.b, 1, UIFont.Small)
-    local grip = gripLabel(row.move.grip)
+    local grip = row.move.locked or gripLabel(row.move.grip) -- at the right: what it takes, or how it's held
     if grip ~= "" then
         local width = getTextManager():MeasureStringX(UIFont.Small, grip)
         local right = list:getWidth() - width - 10 - (list:isVScrollBarVisible() and 13 or 0)

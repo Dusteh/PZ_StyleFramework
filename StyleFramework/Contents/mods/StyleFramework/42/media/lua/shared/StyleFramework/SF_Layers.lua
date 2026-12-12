@@ -39,6 +39,7 @@
 --                                     -- SmallBlunt for a melee weapon, by its categories; {} for anything else
 --   SF.getItemSkillLevel(character, item) -- the character's level in it (the highest, for several), 0 with none
 --   SF.setItemSkills(fullType, perks) -- sets a type's skills, for an item the game's categories don't cover
+--   SF.addItemSkill(fullType, perkName) -- one more skill that counts for a type, beside its own, by its name in Perks
 --
 -- The animation variables SFPrimaryLayer, SFSecondaryLayer and SFBothLayer hold the layer id of the item in each
 -- live slot ("" with none), so a layer's AnimSet nodes can add or swap clips for a style's moves (with SFMove and the
@@ -107,15 +108,26 @@ end
 local MELEE_SKILLS = { { "AXE", "Axe" }, { "BLUNT", "Blunt" }, { "SPEAR", "Spear" }, { "LONG_BLADE", "LongBlade" },
     { "SMALL_BLADE", "SmallBlade" }, { "SMALL_BLUNT", "SmallBlunt" } }
 local itemSkills = {} -- fullType -> { perk, ... }
+local addedSkills = {} -- fullType -> { the name of a perk, ... }
 
 function SF.setItemSkills(fullType, perks)
     itemSkills[fullType] = perks
 end
 
-function SF.getItemSkills(item)
-    if not item then
-        return {}
+-- By name, for a mod's own skill may not be there yet as its Lua loads.
+function SF.addItemSkill(fullType, perkName)
+    if type(fullType) ~= "string" or type(perkName) ~= "string" then
+        error("StyleFramework.addItemSkill: expected a full type and the name of a perk", 2)
     end
+    local added = addedSkills[fullType] or {}
+    addedSkills[fullType] = added
+    for _, name in ipairs(added) do
+        if name == perkName then return end
+    end
+    added[#added + 1] = perkName
+end
+
+local function ownSkills(item)
     local set = itemSkills[item:getFullType()]
     if set then
         return set
@@ -133,6 +145,24 @@ function SF.getItemSkills(item)
         if category and Perks[pair[2]] and script and script:containsWeaponCategory(category) then
             perks[#perks + 1] = Perks[pair[2]]
         end
+    end
+    return perks
+end
+
+function SF.getItemSkills(item)
+    if not item then
+        return {}
+    end
+    local own, added = ownSkills(item), addedSkills[item:getFullType()]
+    if not added then
+        return own
+    end
+    local perks = {}
+    for i, perk in ipairs(own) do
+        perks[i] = perk
+    end
+    for _, name in ipairs(added) do
+        perks[#perks + 1] = Perks and Perks[name] or nil
     end
     return perks
 end

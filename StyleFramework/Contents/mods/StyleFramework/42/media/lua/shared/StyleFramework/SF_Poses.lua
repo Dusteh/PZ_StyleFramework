@@ -18,8 +18,11 @@
 -- "empty+Base.Torch". Wherever a hold goes, an item works too: that item by itself.
 --
 -- A pose with holds is made for exactly those, and is offered and used with nothing else. One without fits any melee
--- weapon in the main hand, whatever the other holds. A hold of two items with no pick of its own uses the main item's,
--- when that pose fits. With no pick and no style default, the game's own animation plays: the default everywhere.
+-- weapon in the main hand, whatever the other holds, but those in without = { holds } (it has one of its own for them).
+-- A pose may have to be earned: known = function(character) -> boolean, and locked, what it takes, shown in the picker
+-- until then. A pick of one not known (a save's, say) isn't used (SF.poseKnown). A hold of two items with no pick of
+-- its own uses the main item's, when that pose fits. With no pick and no style default, the game's own animation plays:
+-- the default everywhere.
 --
 -- A Walk or SneakWalk pose's clip must be a whole walk, with the game's own motion: it moves the character. Its nodes
 -- go in the movement state, with m_SpeedScale SFWalkScale or SFSneakWalkScale (SF_Grip.lua). While the character limps
@@ -68,7 +71,19 @@ function SF.poseFits(pose, hold)
     if pose.holds then
         return pose.holds[hold] == true
     end
+    if pose.without and pose.without[hold] then
+        return false
+    end
     return mainOf(hold) ~= "empty"
+end
+
+-- Whether the character may use a pose: any without `known`, else when that says so.
+function SF.poseKnown(character, pose)
+    if not pose.known then
+        return true
+    end
+    local ok, result = pcall(pose.known, character)
+    return ok and result == true
 end
 
 -- A pose's holds as a set, or nil.
@@ -104,7 +119,10 @@ local function defineRegistry(kind, checks)
             error(api .. ": a pose '" .. definition.id .. "' is already registered", 2)
         end
         local pose = checks.copy(definition)
-        pose.holds = holdSet(api, definition.holds)
+        pose.holds, pose.without = holdSet(api, definition.holds), holdSet(api, definition.without)
+        if pose.known ~= nil and type(pose.known) ~= "function" then
+            error(api .. ": known must be a function of the character", 2)
+        end
         for hold in pairs(pose.holds or {}) do
             madeFor[hold] = true
         end
@@ -157,7 +175,7 @@ local function definePicks(kind, registry)
         local hold = holdKey(item) or "empty"
         local style = SF.itemStyles(character, mainOf(hold), function(s)
             local pose = type(s[field]) == "string" and registry[s[field]]
-            return pose and SF.poseFits(pose, hold) or false
+            return pose and SF.poseFits(pose, hold) and SF.poseKnown(character, pose) or false
         end)[1]
         return style and registry[style[field]] or nil
     end
@@ -172,7 +190,7 @@ local function definePicks(kind, registry)
                 return nil, true
             end
             local pose = id and registry[id]
-            if pose and SF.poseFits(pose, hold) then
+            if pose and SF.poseFits(pose, hold) and SF.poseKnown(character, pose) then
                 return pose, true
             end
         end

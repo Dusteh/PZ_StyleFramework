@@ -196,3 +196,47 @@ The framework owns these, and only it sets them. Styles' AnimSets read them.
 | `SFWalkScale`, `SFSneakWalkScale` | the speed a walk pose plays at (set on the player's own game; 1 elsewhere) |
 | `SFPrimaryLayer`, `SFSecondaryLayer`, `SFBothLayer` | the layer of the item in that slot, `""` with none (see [Tags and layers](attacks.md#tags-and-layers)) |
 
+### Effects while a shrine is used
+
+`SF.registerShrine` gives a shrine its actions; `SF.registerShrineRitual(shrineId, { start, stop })`, called from client
+code, says what using it looks and sounds like. Both run on every client:
+
+```lua
+SF.registerShrineRitual("mymod_altar", {
+    start = function(r) end,         -- an action has begun
+    stop = function(r, outcome) end, -- "done", "failed" (it ran and was refused) or "cancelled"
+})
+```
+
+`r` is the same table for both: `character`, `shrineId`, `actionId`, `x`, `y`, `z` (the shrine's middle), `seconds`, `mine`
+(this client's own player), `progress` (0 to 1, kept up to date) and `state`, an empty table for the mod. An action with no
+cast time gets both calls at once. `SF.shrineRitualOf(character)` gives the one they're at, or nil.
+
+### Flashing lights
+
+Flashes can cause seizures. `shared/StyleFramework/SF_Flash.lua` keeps every mod's together within
+[MDN's advice](https://developer.mozilla.org/en-US/docs/Web/Accessibility/Guides/Seizure_disorders) (at most three a second,
+none in saturated red, and a way to turn them off):
+
+| | |
+|---|---|
+| `SF.mayFlash()` | ask before lighting up much of the view for a moment, and don't if it's false. At most one flash every 500 ms, for all mods together; those asked for at the same moment count as one |
+| `SF.reducedFlashing()` | this player wants none: the "Reduce flashing" option, or the game's "Disable Lightning During Storms". Draw something steady instead |
+| `SF.softRed(colour)` | the colour, paler if it's a saturated red |
+
+In what you draw yourself: no alpha picked at random each frame, nothing that blinks or pulses more than three times a
+second, and no more than five bright bands moving at once.
+
+### Glowing lines, rings and lightning
+
+`client/StyleFramework/SF_Glow.lua`, for drawing over the world from `OnPreUIDraw`. Everything goes inside `SF.glow(fn)`,
+which adds it to what's behind it as light and puts the game's blending back, also after an error.
+
+| | |
+|---|---|
+| `SF.glowPoint(x, y, z)` | a world point on screen: `x`, `y`, `zoom`, and the pixels a tile (`across`, `down`) and a floor (`up`) take |
+| `SF.glowOffset(at, dx, dy, dz)` | a point tiles and floors away from one of those |
+| `SF.glowLine(x1, y1, x2, y2, width, colour, alpha)` | a soft line between two points on screen |
+| `SF.glowRing(at, radius, options)` | a ring round the point: `height`, `tip` and `towards` (tipped off the floor), `comets` and `turn` (bright heads running round), `body` (hidden behind whoever stands there), `colour`, `alpha`, `width`, `parts` |
+| `SF.boltPath(from, to, { jag, forks })` | a jagged path between two world points; keep one for each bolt and fade it |
+| `SF.glowBolt(path, { colour, alpha, width })` | draws it as lightning |

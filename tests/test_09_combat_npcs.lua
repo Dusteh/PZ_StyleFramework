@@ -111,9 +111,14 @@ local function Square(w, x, y)
     function s:getZ() return 0 end
     function s:isBlockedTo(o)
         return w.walls[o.x .. "," .. o.y] == true or w.walls[self.x .. "," .. self.y] == true
+            or w.hops[o.x .. "," .. o.y] == true
     end
     function s:isFree() return w.walls[key] ~= true end
-    function s:isHoppableTo(o) return w.hops[o.x .. "," .. o.y] == true end
+    function s:isStairBlockedTo() return false end
+    function s:getObjects() -- a low fence on its west edge where w.hops says
+        local fence = { getProperties = function() return { has = function(_, f) return f == "HoppableW" end } end }
+        return listOf(w.hops[key] and { fence } or {})
+    end
     s.floor = {}
     function s:getWorldObjects()
         return listOf(self.floor)
@@ -387,13 +392,10 @@ local function powersReach(c)
     local rx = SFP.reachPoint(10.5, 10.5, 17.5, 10.5, 0)
     check(rx and rx < 15 and rx > 14, "powers: reaching stops before something in the way (" .. tostring(rx) .. ")")
     walls["15,10"] = nil
-    local fence = SFP.edgeBlocks
-    SFP.edgeBlocks = function(a, b) return b.x == 13 end
     hops["13,10"] = true
     local plain = SFP.reachPoint(10.5, 10.5, 14.5, 10.5, 0)
     local hop = SFP.reachPoint(10.5, 10.5, 14.5, 10.5, 0, { hop = true })
     check(plain < 13 and hop > 14, "powers: a fence stops a step, not a hop")
-    SFP.edgeBlocks = fence
     hops["13,10"] = nil
 end
 

@@ -46,7 +46,7 @@ set +e
 out="$(PATH="$no_uv_bin" bash "$root/tools/art_check.sh" 2>&1)"
 rc=$?
 set -e
-if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q 'ART CHECK: FAIL'; then
+if [ "$rc" -ne 0 ] && grep -q 'ART CHECK: FAIL' <<< "$out"; then
     ok "art_check.sh fails (never skips) when uv is missing"
 else
     ng "art_check.sh did not fail cleanly when uv is missing (rc=$rc, out=$out)"
@@ -76,11 +76,30 @@ set +e
 art_out="$(mise exec -- bash "$root/tools/art_check.sh" 2>&1)"
 art_rc=$?
 set -e
-if [ "$art_rc" -eq 0 ] && printf '%s\n' "$art_out" | grep -q 'ART CHECK: PASS'; then
+if [ "$art_rc" -eq 0 ] && grep -q 'ART CHECK: PASS' <<< "$art_out"; then
     ok "art_check.sh passes on clean repo"
 else
     ng "art_check.sh failed on clean repo (rc=$art_rc, out=$art_out)"
 fi
+
+# 7. A stale image fails every time, and is left as it was
+image="StyleFramework/preview.png"
+cp "$image" "$tmpdir/preview.png"
+trap 'cp "$tmpdir/preview.png" "$root/$image"; rm -rf "$tmpdir"' EXIT
+printf 'stale' >> "$image"
+stale="$(sha256sum "$image")"
+for run in first second; do
+    set +e
+    stale_out="$(mise exec -- bash "$root/tools/art_check.sh" 2>&1)"
+    stale_rc=$?
+    set -e
+    if [ "$stale_rc" -ne 0 ] && grep -q "$image" <<< "$stale_out" && [ "$(sha256sum "$image")" = "$stale" ]; then
+        ok "a stale image fails the $run run and isn't written over"
+    else
+        ng "a stale image wasn't reported on the $run run, or was written over (rc=$stale_rc, out=$stale_out)"
+    fi
+done
+cp "$tmpdir/preview.png" "$image"
 
 echo "Summary: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -14,6 +14,8 @@
 --   SF HK 1 — action/animation chain
 --     [Arcane Bolt]
 --   SF HK 2 ...  SF HK 3 ...
+--   Progress (once a progression track concerns the player: SF_ProgressionView.lua)
+--     [Tracks and enhancements]
 --   (the last-clicked selection's description and state)
 --
 -- - Attack's ability is the school (the chosen layer, on a focus only); its chain is the player's attack chain
@@ -33,11 +35,12 @@ require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local SFChainEditor = require "StyleFramework/SF_ChainEditor"
 local SFAbilityPicker = require "StyleFramework/SF_AbilityPicker"
+local SFProgressionView = require "StyleFramework/SF_ProgressionView"
 local SFStyleView = require "StyleFramework/SF_StyleView"
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
 require "ISUI/ISButton"
-local SF = require "StyleFramework/SF_API"
+require "StyleFramework/SF_API"
 -- The page's parts (SF_StylePage*.lua): the shared sizes and helpers, the school and block pickers, the sections and
 -- the detail lines. Each returns a table and needs nothing from the page when it loads.
 local Common = require "StyleFramework/SF_StylePageCommon"
@@ -78,6 +81,7 @@ function SFStylePage:createChildren()
     self.abilityPicker = Sections.addPicker(self, SFAbilityPicker)
     self.layerPicker = Sections.addPicker(self, Pickers.layer)
     self.blockPicker = Sections.addPicker(self, Pickers.block)
+    self.progressionView = Sections.addPicker(self, SFProgressionView)
     self.detailY = self.headerH + self.mainHeight + PAD
     self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
     self:setHeight(self.fullHeight)
@@ -105,16 +109,16 @@ function SFStylePage:setView(view, slot, group, targetItem)
     self.abilityPicker:setVisible(view == "abilities")
     self.layerPicker:setVisible(view == "layers")
     self.blockPicker:setVisible(view == "block" or view == "sneak")
+    self.progressionView:setVisible(view == "progression")
     if view == "abilities" then
-        self.abilityPicker.slot = slot
-        self.abilityPicker.group = group
-        self.abilityPicker.targetItem = targetItem
-        self.abilityPicker:refresh(true)
+        self.abilityPicker:open(slot, group, targetItem)
     elseif view == "layers" then
         self.layerPicker:refresh(true)
     elseif view == "block" or view == "sneak" then
         self.blockPicker.mode = view
         self.blockPicker:refresh(true)
+    elseif view == "progression" then
+        self.progressionView:refresh(true)
     end
     if main then
         self:updateMain()
@@ -131,6 +135,9 @@ function SFStylePage:setView(view, slot, group, targetItem)
         elseif view == "block" or view == "sneak" then
             h = self.blockPicker.fullHeight
             sub = self.blockPicker
+        elseif view == "progression" then
+            h = self.progressionView.fullHeight
+            sub = self.progressionView
         end
         self.detailY = self.headerH + h + PAD
         self.fullHeight = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
@@ -159,10 +166,17 @@ function SFStylePage:openSneak()
     self:setView("sneak")
 end
 
+function SFStylePage:openProgression()
+    self:setView("progression")
+end
+
 function SFStylePage:refresh(force)
     local player = self:player()
     if not player then
         return
+    end
+    if self.view == "progression" then
+        self.progressionView:refresh(force)
     end
     local view, key = readView(player)
     self.viewData = view
@@ -319,6 +333,9 @@ function SFStylePage:onGainJoypadFocus(joypadData)
         return
     elseif self.view == "block" or self.view == "sneak" then
         joypadData.focus = self.blockPicker
+        return
+    elseif self.view == "progression" then
+        joypadData.focus = self.progressionView
         return
     end
     self:updateMain()

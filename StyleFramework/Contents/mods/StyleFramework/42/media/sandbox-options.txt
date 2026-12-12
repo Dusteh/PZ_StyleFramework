@@ -26,3 +26,6 @@ option StyleFramework.NpcAbilityCooldownMultiplier
 
 option StyleFramework.NpcAbilitiesHurtPlayers
 {type = boolean, default = true, page = StyleFramework, translation = StyleFramework_NpcAbilitiesHurtPlayers,}
+
+option StyleFramework.ProgressionRate
+{type = double, min = 0, max = 20, default = 1, page = StyleFramework, translation = StyleFramework_ProgressionRate,}

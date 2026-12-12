@@ -1,13 +1,13 @@
--- Progression hook tests: settled swings award points to the weapon's progression tracks.
+-- Progression hook tests: swings that hit award points to the weapon's progression tracks.
 -- Loaded by tests/offline.lua, which passes a shared table of helpers (check, Player, Item, SF, ...).
-local tag = "prog_hook_tag"
+local tag = "test:hook"
 
 -- Fixtures: a weapon stub carrying item tags, and a full aim -> swing -> settle -> finish cycle.
 local function makeHelpers(Item, SF)
     local function blade(fullType, tags)
         local item = Item(fullType, { weapon = true })
         function item:hasTag(t)
-            local id = type(t) == "table" and t.id or t
+            local id = t.id -- the game takes its tag object only
             for _, mine in ipairs(tags) do
                 if mine == id then return true end
             end
@@ -24,6 +24,9 @@ local function makeHelpers(Item, SF)
         SF.attackSwing(p, weapon)
         p.shove = opts.shove == true
         SF.attackTick(p) -- settles the pending swing
+        for _ = 1, opts.bodies or 1 do
+            SF.attackHit(p, {}, weapon)
+        end
         SF.attackFinished(p, weapon)
         p.shove = false
     end
@@ -51,10 +54,16 @@ local function noOnSwingScenario(H)
     SF.initVariables(p)
     check(points(p) == 0, "progression hook: no points before any swing")
     settledSwing(p, tagged)
-    check(points(p) == 3, "progression hook: a settled swing with no onSwing adds the track's pointsPerUse (got "
+    check(points(p) == 3, "progression hook: a swing that hits, with no onSwing, adds the track's pointsPerUse (got "
         .. tostring(points(p)) .. ")")
     settledSwing(p, tagged)
-    check(points(p) == 6, "progression hook: each settled swing adds pointsPerUse again")
+    check(points(p) == 6, "progression hook: each swing that hits adds pointsPerUse again")
+    settledSwing(p, tagged, { bodies = 0 })
+    check(points(p) == 6, "progression hook: a swing at nothing adds no points")
+    settledSwing(p, tagged, { bodies = 3 })
+    check(points(p) == 9, "progression hook: a swing through three bodies counts once")
+    SF.attackHit(p, {}, tagged)
+    check(points(p) == 9, "progression hook: a hit that isn't a swing's adds no points")
 
     -- Failure edges: an untagged weapon and a shove award nothing.
     local q = Player(72)
@@ -68,9 +77,9 @@ end
 local function abilityScenario(H)
     local check, Player, SF = H.check, H.Player, H.SF
     -- Ability hook (SF_Abilities): using an ability that belongs to a track grants that track's pointsPerUse.
-    SF.registerAbility({ id = "prog_hook_ability", known = function() return true end, range = 3,
+    SF.registerAbility({ id = "prog_hook_ability", known = function(c) return c.num == 73 end, range = 3,
         aim = function() return nil end })
-    SF.registerAbility({ id = "prog_hook_refused", known = function() return true end, range = 3,
+    SF.registerAbility({ id = "prog_hook_refused", known = function(c) return c.num == 73 end, range = 3,
         aim = function() return false, "UI_SFT_NoRoom" end })
     SF.registerProgressionTrack({ id = "prog_hook_ability_track", thresholds = { 10 }, ability = "prog_hook_ability",
         pointsPerUse = 4 })
@@ -95,6 +104,35 @@ local function abilityScenario(H)
     check(trackPoints(a, "prog_hook_ability_track") == 4,
         "progression hook: using a tracked ability adds its track's pointsPerUse (got "
         .. tostring(trackPoints(a, "prog_hook_ability_track")) .. ")")
+    -- A use that found nothing to affect is still used, and awards nothing; one whose work comes later awards it then.
+    local later
+    for id, server in pairs({ prog_hook_nothing = function() return SF.NO_TARGET end,
+            prog_hook_later = function(caster)
+                later = SF.awardOnce(caster, "prog_hook_later")
+                return SF.NO_TARGET
+            end }) do
+        SF.registerAbility({ id = id, known = function(c) return c.num == 73 end, range = 3,
+            aim = function() return nil end, server = server })
+        SF.registerProgressionTrack({ id = id .. "_track", thresholds = { 10 }, ability = id })
+    end
+    check(SF.useAbility(a, "prog_hook_nothing") == true and trackPoints(a, "prog_hook_nothing_track") == 0,
+        "progression hook: a use with nothing to affect adds no points")
+    check(SF.useAbility(a, "prog_hook_later") == true and trackPoints(a, "prog_hook_later_track") == 0,
+        "progression hook: a use whose work is still to come adds none yet")
+    later()
+    later()
+    check(trackPoints(a, "prog_hook_later_track") == 1, "progression hook: its work adds them, once")
+    -- A technique's work is its hits: one use's points at the first, none for the swings alone.
+    SF.registerAbility({ id = "prog_hook_tech", known = function(c) return c.num == 73 end, range = 3,
+        moves = { "sf.1h_side", "sf.2h_overhead" }, onHit = function() end })
+    SF.registerProgressionTrack({ id = "prog_hook_tech_track", thresholds = { 10 }, ability = "prog_hook_tech" })
+    local started = SF.useAbility(a, "prog_hook_tech")
+    check(started == true and trackPoints(a, "prog_hook_tech_track") == 0,
+        "progression hook: a technique's swings alone add no points")
+    for _ = 1, 2 do
+        SF.runEffect(a, "sf:tech:prog_hook_tech", nil, { damage = 1 })
+    end
+    check(trackPoints(a, "prog_hook_tech_track") == 1, "progression hook: its first hit adds them, once")
     -- Failure edge: a refused use awards nothing.
     okUse = SF.useAbility(a, "prog_hook_refused")
     check(not okUse and trackPoints(a, "prog_hook_refused_track") == 0,
@@ -105,7 +143,7 @@ end
 local function onSwingScenario(H)
     local check, Player, SF, blade, settledSwing = H.check, H.Player, H.SF, H.blade, H.settledSwing
     -- Attack hook with onSwing: a tagged-weapon swing grants points, and crossing a threshold unlocks a slot.
-    local swingTag = "prog_hook_swing_tag"
+    local swingTag = "test:swing"
     local swingBlade = blade("Base.ProgHookSwingBlade", { swingTag })
     local counter = { swung = 0 }
     SF.registerProgressionTrack({ id = "prog_hook_swing_track", thresholds = { 5, 50 }, itemTags = { swingTag },

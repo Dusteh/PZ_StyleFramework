@@ -22,6 +22,8 @@
 --   SF.damageNpc(npc, attacker, share)  hurts an NPC by share of its full health, its kind's way, else through its
 --                                    body damage (as a player's): ok, result (flat, for showNpcDamage). A real
 --                                    player's share is scaled by SF.npcDamageScale (NPC Damage from Players)
+--   SF.npcWouldDie(npc, attacker, share)  whether SF.damageNpc with the same would kill it
+--   SF.killNpc(npc, attacker)        kills it its kind's way, whatever its health: true once it's dead
 --   SF.showNpcDamage(npc, result)    its kind's damageShown, on a client
 --   SF.characterUnderCursor(character, wants)  for a local mouse player: the living character whose body is under
 --                                    the mouse cursor (its feet, or any part of it up to head height), nearest
@@ -265,11 +267,30 @@ local function bodyDamage(npc, attacker, share)
     return {}
 end
 
+-- A player's share, as NPC Damage from Players scales it.
+local function scaled(share, attacker)
+    return math.max(0, math.min((tonumber(share) or 0) * SF.npcDamageScale(attacker), 1))
+end
+
+function api.npcWouldDie(npc, attacker, share)
+    if not npc or npc:isDead() or not SF.isNpc(npc) then return false end
+    share = scaled(share, attacker)
+    return share > 0 and share >= SF.npcHealthShare(npc)
+end
+
+function api.killNpc(npc, attacker)
+    if not npc or npc:isDead() or not SF.isNpc(npc) then return false end
+    Npcs.callKind(npc, "damage", npc, attacker, 1)
+    if not npc:isDead() then npc:Kill(attacker) end
+    print("[StyleFramework] npc_killed mod=" .. tostring(SF.npcKind(npc)))
+    return npc:isDead()
+end
+
 function api.damageNpc(npc, attacker, share)
     if not npc or npc:isDead() then
         return false, "dead"
     end
-    share = math.max(0, math.min((tonumber(share) or 0) * SF.npcDamageScale(attacker), 1))
+    share = scaled(share, attacker)
     local kindId = SF.npcKind(npc)
     local kind = kindId and Combat.kinds[kindId]
     if not kind then

@@ -99,14 +99,19 @@
 -- item's modData (SFAbilities.slots, synced via syncItemModData on the server), and SF.useItemAbilitySlot casts
 -- them.
 --
--- Enhancements (SF_Enhancements.lua): progression tracks and the enhancement slots they unlock.
--- SF.registerProgressionTrack / SF.getProgressionTrack define tracks; SF.findTracksForAbility and
--- SF.findTracksForItem find the tracks an ability or item feeds. Points come from abilities used (SF_Abilities.lua)
--- and settled swings with a track's items/tags (SF_Attacks.lua) via SF.addProgressionPoints; SF.getProgression
--- reports points and slots, which unlock at the track's thresholds. SF.registerEnhancement, SF.getEnhancement and
--- SF.getEnhancementsFor define what can be slotted; SF.equipEnhancement / SF.unequipEnhancement fill or clear a
--- slot (relayed client->server in multiplayer); SF.getEquippedEnhancements and SF.hasEnhancement read it back;
+-- Progression (SF_Enhancements.lua, SF_Progression.lua; docs/abilities.md): tracks that grow as abilities and items are
+-- used and open enhancement slots. SF.registerProgressionTrack / SF.registerEnhancement define them;
+-- SF.getProgression reports points and slots; SF.getAbilityStat / SF.getTrackStat add up what's equipped;
+-- SF.awardProgression / SF.awardAbilityProgression give points where the world is kept (casts that affect something
+-- and swings that hit do by themselves; an ability's server function returns SF.NO_TARGET when it found nothing to
+-- affect, and SF.awardOnce is for work that comes later); SF.equipEnhancement / SF.unequipEnhancement fill or clear a
+-- slot (relayed in multiplayer); SF.getEquippedEnhancements and SF.hasEnhancement read it back;
 -- SF.onProgressionChanged subscribes to changes. State persists in modData under StyleFramework.progression.
+--
+-- Masteries (SF_Mastery.lua; docs/abilities.md): one overall game skill, 0 to 10, for a mod's abilities.
+-- SF.registerMastery defines one; SF.getMasteryLevel and SF.masteryScale read it; SF.awardMastery trains it (casts do
+-- by themselves);
+-- SF.hasMastery(id, level) is a `known` for poses and abilities that open at a level.
 --
 -- Player picks, disabled styles, the player's chain and guard poses (SF_Moves.lua) and chosen layer (SF_Layers.lua)
 -- persist in the player's modData under "StyleFramework". (SF.choose's per-item picks stay in the API, but the

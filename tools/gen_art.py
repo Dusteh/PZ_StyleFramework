@@ -336,6 +336,18 @@ def preview_art():
     return poster, preview, icon
 
 
+def beam():
+    """SF_Glow.lua's line: even along its length, brightest along its middle and fading to nothing at both edges."""
+    width, height = 64, 32
+    img = Image.new("RGBA", (width, height), (255, 255, 255, 0))
+    for y in range(height):
+        off = abs(y - (height - 1) / 2) / (height / 2)
+        shade = round(255 * max(0.0, 1 - off) ** 2)
+        for x in range(width):
+            img.putpixel((x, y), (255, 255, 255, shade))
+    return img
+
+
 def main():
     poster, preview, icon_img = core_art()
     pzart.save(os.path.join(ROOT, CORE_MOD), CORE_MOD, poster, preview, icon_img)
@@ -348,6 +360,10 @@ def main():
         "Wrote preview.png (256), poster.png (256), and icon.png (32) for "
         f"{PREVIEW_MOD}"
     )
+    textures = os.path.join(ROOT, CORE_MOD, "Contents", "mods", CORE_MOD, "42", "media", "textures")
+    os.makedirs(textures, exist_ok=True)
+    beam().save(os.path.join(textures, "SF_Beam.png"))
+    print("Wrote SF_Beam.png (64 x 32)")
 
 
 if __name__ == "__main__":

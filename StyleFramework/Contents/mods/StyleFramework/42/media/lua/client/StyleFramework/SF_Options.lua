@@ -46,6 +46,9 @@ if not SFO.openKey then
     -- where the key walks. Off: the character's own left/right/front/back, whatever the aim faces.
     SFO.dodgeScreenKeys = options:addTickBox("dodgeScreenKeys", getText("UI_SF_Options_DodgeScreenKeys"), true,
         "UI_SF_Options_DodgeScreenKeys_tooltip")
+    -- For players flashing lights can hurt (SF_Flash.lua): every mod's flashes off.
+    SFO.reduceFlashing = options:addTickBox("reduceFlashing", getText("UI_SF_Options_ReduceFlashing"), false,
+        "UI_SF_Options_ReduceFlashing_tooltip")
 end
 
 return SFO

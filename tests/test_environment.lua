@@ -44,6 +44,9 @@ local function Obj(kind, opts)
     function o:isWindow() return opts.window == true end
     function o:isWall() return opts.wall == true end
     function o:isHoppable() return opts.hoppable == true end
+    function o:getNorth() return opts.north == true end
+    function o:IsOpen() return opts.open == true end
+    function o:isSmashed() return opts.smashed == true end
     function o:isThumpable() return true end
     function o:getType() return opts.type end
     function o:getProperties() return not opts.noProps and Props(opts.flags or {}) or nil end
@@ -71,6 +74,7 @@ local function Square(x, y)
     function s:getObjects() return list(self.objects) end
     function s:getTree() return self.tree end
     function s:isBlockedTo(o) return W.blocked[o] == true end
+    function s:isStairBlockedTo(o) return W.stairs == o end
     function s:getProperties() return Props(self.flags) end
     function s:playSound(name) say("sound " .. name .. " " .. x .. "," .. y) end
     function s:transmitRemoveItemFromSquare(obj)
@@ -142,7 +146,9 @@ local function install(was)
         say("fire " .. square.x .. "," .. square.y .. " " .. tostring(ignite) .. " " .. power)
     end }
     IsoFlagType = { burning = "burning", solidfloor = "solidfloor", vegitation = "vegitation", cutN = "cutN",
-        cutW = "cutW", canBeCut = "canBeCut", canBeRemoved = "canBeRemoved", climbSheetN = "climbSheetN" }
+        cutW = "cutW", HoppableN = "HoppableN", HoppableW = "HoppableW", TallHoppableN = "TallHoppableN",
+        TallHoppableW = "TallHoppableW", collideN = "collideN", collideW = "collideW",
+        canBeCut = "canBeCut", canBeRemoved = "canBeRemoved", climbSheetN = "climbSheetN" }
     IsoObjectType = { doorFrW = "doorFrW", doorFrN = "doorFrN" }
     syncItemFields = function(_, item) say("syncItem " .. item.cond) end
     playServerSound = function(sound, square) say("serverSound " .. sound .. " " .. square.x .. "," .. square.y) end
@@ -379,7 +385,51 @@ local function damage()
     damaged("not on a client", { false, "client" }, nil, door, 1)
 end
 
+-- What stops a shot on the edge from (0, 0) to its neighbour (dx, dy), objects standing on the owning square. Walking
+-- is blocked there (isBlockedTo) whatever they are.
+local function shots()
+    local function flags(...)
+        local f = {}
+        for _, name in ipairs({ ... }) do f[name] = true end
+        return { flags = f }
+    end
+    local function case(msg, want, dx, dy, ...)
+        fresh()
+        local from, to = sq(0, 0), sq(dx, dy)
+        local owner = (dx > 0 or dy > 0) and to or from
+        for _, obj in ipairs({ ... }) do onSquare(owner.x, owner.y, obj) end
+        W.blocked[to] = true
+        check(SF.edgeBlocks(from, to, dx, dy) == want and SF.lowEdge(from, to, dx, dy) == not want,
+            "environment: shots: " .. msg)
+    end
+    local function low(side) return Obj("IsoObject", flags("Hoppable" .. side, "collide" .. side)) end
+    local function wall(side) return Obj("IsoObject", flags("collide" .. side)) end
+    case("over a low fence, east", false, 1, 0, low("W"))
+    case("over a low fence, west", false, -1, 0, low("W"))
+    case("over a low fence, south", false, 0, 1, low("N"))
+    case("over a low fence, north", false, 0, -1, low("N"))
+    case("not through a wall", true, 1, 0, wall("W"))
+    case("not over a tall fence", true, 1, 0, Obj("IsoObject", flags("TallHoppableW", "collideW")))
+    case("not where a wall stands behind the low fence", true, 1, 0, low("W"), wall("W"))
+    case("a low fence on the square's other edge doesn't count", true, 1, 0, low("N"), wall("W"))
+    case("a wall on the square's other edge doesn't count", false, 1, 0, low("W"), wall("N"))
+    case("over a built low fence", false, 1, 0, Obj("IsoThumpable", { hoppable = true }))
+    case("over a closed low gate", false, 1, 0, Obj("IsoDoor", flags("HoppableW")))
+    case("not through a closed door", true, 1, 0, Obj("IsoDoor"))
+    case("not through a closed window over a low wall", true, 1, 0, low("W"), Obj("IsoWindow"))
+    case("nothing known there: stopped", true, 1, 0)
+    fresh()
+    local from, to = sq(0, 0), sq(1, 0)
+    onSquare(1, 0, low("W"))
+    W.blocked[to], W.stairs = true, to
+    check(SF.edgeBlocks(from, to, 1, 0), "environment: shots: a staircase still stops it")
+    fresh()
+    onSquare(0, 0, Obj("IsoObject", flags("vegitation", "canBeCut")))
+    check(not SF.edgeBlocks(sq(0, 0), sq(1, 0), 1, 0), "environment: shots: a bush or hedge stops nothing")
+end
+
 local function body()
+    shots()
     refusals()
     directions()
     openingsAndWalls()

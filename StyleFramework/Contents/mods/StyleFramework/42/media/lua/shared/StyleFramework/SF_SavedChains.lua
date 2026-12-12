@@ -191,13 +191,14 @@ local function playerSteps(character)
 end
 
 -- getCombo(character): the steps the character's swings go through now, and their source: "player" (the player's
--- chain, on a melee weapon in the main hand), or the attacking style's id (its combo). nil with neither: the game's
--- own swing.
+-- chain, on a melee weapon in the main hand), or the attacking style's id (its combo), or a chain source's (with
+-- the window it gives, if it does). nil with none: the game's own swing.
 -- registerChainSource(id, fn): what a mod's own weapon swings. fn(character) gives the chain (move refs, as
 -- SF.setChain takes) for what the character holds now, or nil to leave it alone; it's asked on every update, so it
 -- must be quick. It comes before the player's chain and the style's combo, after a running technique. A chain with a
 -- move that isn't loaded is left out. fn may give a second value, a string naming the chain: the swings start over
--- when it changes.
+-- when it changes. A third, a number, is the seconds after a swing ends (or after the attack hold that follows it) that
+-- the next one still goes on through the chain (else the attacking style's window, or 1).
 local chainSources = {}
 function api.registerChainSource(id, fn)
     if type(id) ~= "string" or type(fn) ~= "function" then
@@ -208,13 +209,13 @@ end
 
 local function sourceSteps(character)
     for _, source in ipairs(chainSources) do
-        local refs, name = source.fn(character)
+        local refs, name, window = source.fn(character)
         local steps = {}
         for i, ref in ipairs(refs or {}) do
             steps[i] = SF.resolveMove(ref)
         end
         if #steps > 0 and #steps == #refs then
-            return steps, "source:" .. source.id .. ":" .. tostring(name or "")
+            return steps, "source:" .. source.id .. ":" .. tostring(name or ""), window
         end
     end
     return nil
@@ -228,9 +229,9 @@ function api.getCombo(character)
             return steps, source
         end
     end
-    local given, givenSource = sourceSteps(character)
+    local given, givenSource, givenWindow = sourceSteps(character)
     if given then
-        return given, givenSource
+        return given, givenSource, givenWindow
     end
     local style = SF.getAttackStyle and SF.getAttackStyle(character)
     if style and style.attacks.customChain == false then

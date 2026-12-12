@@ -3,6 +3,7 @@
 --   - Interactive actions (drag-and-drop item rituals with timed cast, character-picker summons, instant actions)
 --   - Passive room auras (low light, ambient hum, zombie repulsion radius, sleep/rest wound healing & infection cure)
 --   - Automatic pickup hooks (e.g. unbinding Traveler's Gate anchors when a shrine is picked up and moved)
+--   - Effects while somebody uses it, on every client (SF.registerShrineRitual, SF_ShrineRitual.lua)
 --   - Unified right-click + Interact-key (E) UI via SF_ShrineUI.lua
 --
 -- Prepared for multiplayer (summon requests & server relay) but untested in live MP.
@@ -10,6 +11,7 @@ local SF = require "StyleFramework/SF_FastTravel"
 require "StyleFramework/SF_Npcs"
 local Summon = require "StyleFramework/SF_Summon"
 local ShrineAura = require "StyleFramework/SF_ShrineAura"
+require "StyleFramework/SF_ShrineRitual"
 
 local SH = {}
 SF._Shrines = SH

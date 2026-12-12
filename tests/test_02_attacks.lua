@@ -134,6 +134,46 @@ local function relayCleanAndStubs()
     dofile(lua .. "client/StyleFramework/SF_RelayClient.lua")
 end
 
+-- A mod loaded after us clears the game's attack ban on every player update (Horse does, while you aren't riding): the
+-- ban must still stand when the game reads it, right after the event.
+local function banKept()
+    -- The real client file, over stubs of what it reads from the game; its handlers are taken off again at the end.
+    local before, sent = {}, #toServer
+    local names = { "OnPlayerUpdate", "OnGameStart", "OnWeaponHitCharacter", "OnWeaponSwing", "OnPlayerAttackFinished",
+        "OnKeyPressed", "OnKeyStartPressed", "OnCreatePlayer" }
+    for _, name in ipairs(names) do
+        before[name] = { unpack(Events[name].fns) }
+    end
+    local realOptions = package.loaded["StyleFramework/SF_Options"]
+    local realMouse, realKeyboard = isMouseButtonDown, Keyboard
+    package.loaded["StyleFramework/SF_Options"] = {}
+    isMouseButtonDown = function() return false end
+    Keyboard = Keyboard or { KEY_NONE = 0 }
+    dofile("StyleFramework/Contents/mods/StyleFramework/42/media/lua/client/StyleFramework/SF_AttackInput.lua")
+    local rider, holding = Player(11), true
+    function rider:isBannedAttacking() return self.banned == true end
+    function rider:setBannedAttacking(on) self.banned = on end
+    rider:hold(spear, spear)
+    SF.registerAttackHold("test_ban_kept", function(c) return c == rider and holding end)
+    local function horse(c) if c == rider then c:setBannedAttacking(false) end end
+    Events.OnPlayerUpdate.Add(horse)
+    fire("OnPlayerUpdate", rider)
+    check(not rider.banned, "attack hold: a mod loaded later clears the ban (before the game starts)")
+    fire("OnGameStart")
+    for _ = 1, 3 do
+        fire("OnPlayerUpdate", rider)
+        check(rider.banned, "attack hold: it stands after every mod's update, whoever clears it")
+    end
+    holding = false
+    fire("OnPlayerUpdate", rider)
+    check(not rider.banned, "attack hold: over, the ban is gone")
+    for _, name in ipairs(names) do
+        Events[name].fns = before[name]
+    end
+    package.loaded["StyleFramework/SF_Options"], isMouseButtonDown, Keyboard = realOptions, realMouse, realKeyboard
+    while #toServer > sent do table.remove(toServer) end
+end
+
 local function relaySendAndPass()
     me = Player(9)
     function me:getOnlineID() return 42 end
@@ -429,6 +469,7 @@ return function(T)
     heavyClicks()
     heavyGate()
     relayCleanAndStubs()
+    banKept()
     relaySendAndPass()
     relayJoinAndSingle()
     failingStyles()

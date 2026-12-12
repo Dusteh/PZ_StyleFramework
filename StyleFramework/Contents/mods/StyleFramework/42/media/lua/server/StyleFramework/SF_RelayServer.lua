@@ -6,6 +6,7 @@ local SF = require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Effects"
 require "StyleFramework/SF_Grip" -- the grip effect (sf:grip) the server runs
 require "StyleFramework/SF_Block" -- the guard's block abilities, judged on the server
+require "StyleFramework/SF_Progression"
 local Effects = SF._Effects
 
 local states = {} -- online id -> state
@@ -14,10 +15,15 @@ local function runEffect(player, args)
     Effects.serverRun(player, Effects.clean(args), true)
 end
 
--- A hit the game decided on the server (it may, for a gun) runs the item's layer here.
+-- A hit the game decided on the server (it may, for a gun) runs the item's layer here, and counts toward the item's
+-- tracks (once, should the client tell of it too).
 Events.OnWeaponHitCharacter.Add(function(character, target, weapon, damage)
     if isServer() then
         SF.layerHit(character, target, weapon, damage)
+        if weapon and target and target ~= character and instanceof(character, "IsoPlayer")
+            and SF.isRealPlayer(character) and not character:isDoShove() then
+            SF._Progression.serverHit(character)
+        end
     end
 end)
 
@@ -92,8 +98,12 @@ local function onClientCommand(module, command, player, args)
                     enhId = enhId,
                     player = player:getOnlineID()
                 })
+            else
+                SF._Progression.send(player, trackId, true) -- their client thought otherwise: put it right
             end
         end
+    elseif command == "progressHit" then
+        SF._Progression.serverHit(player)
     elseif command == "unequipEnhancement" then
         local trackId = args.trackId
         local slotIndex = args.slotIndex
@@ -105,12 +115,15 @@ local function onClientCommand(module, command, player, args)
                     slotIndex = slotIndex,
                     player = player:getOnlineID()
                 })
+            else
+                SF._Progression.send(player, trackId, true)
             end
         end
     elseif command == "hello" then
         for _, state in pairs(states) do
             sendServerCommand(player, Relay.MODULE, "state", state)
         end
+        SF._Progression.sendAll(player)
     end
 end
 

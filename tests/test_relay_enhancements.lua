@@ -69,8 +69,8 @@ local function setupPlayers(T)
         return p
     end
     s.mine, s.onServer, s.seen = player(20, true), player(21, false), player(22, false)
-    SF.addProgressionPoints(s.mine, s.track, 10)
-    SF.addProgressionPoints(s.onServer, s.track, 10)
+    SF.setProgressionPoints(s.mine, s.track, 10)
+    SF.setProgressionPoints(s.onServer, s.track, 10)
     return s
 end
 
@@ -121,20 +121,29 @@ local function unequipRelay(T, net, s)
     check(not SF.hasEnhancement(s.seen, track, enh), "relay enh: another client applies the relayed unequip")
 end
 
--- The server rejects a locked slot and an unknown enhancement: nothing is broadcast.
+-- The server rejects a locked slot, an unknown enhancement and an empty slot: nothing is broadcast, and the sender's
+-- own client is told how the track really stands.
 local function rejectedRequests(T, net, s)
     local check, SF, MODULE = T.check, T.SF, net.Relay.MODULE
     local track, enh = s.track, s.enh
     net.mode = "server"
+    local function refused(command, args, what)
+        local before = #net.toClients
+        net.fire("OnClientCommand", MODULE, command, s.onServer, args)
+        local out = net.toClients[#net.toClients]
+        check(#net.toClients == before + 1 and out.to == s.onServer and out.command == "progress"
+            and out.args.track == track and out.args.points == 10 and #out.args.equipped == 0 and out.args.quiet,
+            "relay enh: the server rejects " .. what .. ", and only puts the sender right")
+    end
+    refused("equipEnhancement", { trackId = track, slotIndex = 2, enhId = enh }, "a locked slot")
+    check(not SF.hasEnhancement(s.onServer, track, enh), "relay enh: a locked slot stays empty on the server")
+    refused("equipEnhancement", { trackId = track, slotIndex = 1, enhId = "relay_enh_unknown" },
+        "an unknown enhancement")
+    refused("unequipEnhancement", { trackId = track, slotIndex = 1 }, "unequipping an empty slot")
+    local before = #net.toClients
     net.fire("OnClientCommand", MODULE, "equipEnhancement", s.onServer,
-        { trackId = track, slotIndex = 2, enhId = enh })
-    check(#net.toClients == 2 and not SF.hasEnhancement(s.onServer, track, enh),
-        "relay enh: the server rejects a locked slot, no broadcast")
-    net.fire("OnClientCommand", MODULE, "equipEnhancement", s.onServer,
-        { trackId = track, slotIndex = 1, enhId = "relay_enh_unknown" })
-    check(#net.toClients == 2, "relay enh: the server rejects an unknown enhancement, no broadcast")
-    net.fire("OnClientCommand", MODULE, "unequipEnhancement", s.onServer, { trackId = track, slotIndex = 1 })
-    check(#net.toClients == 2, "relay enh: the server rejects unequipping an empty slot, no broadcast")
+        { trackId = "relay_no_track", slotIndex = 1, enhId = enh })
+    check(#net.toClients == before, "relay enh: an unknown track is answered with nothing")
 end
 
 -- A relayed change for the local player itself is ignored (it applied it already).
@@ -144,6 +153,71 @@ local function ownRelayIgnored(T, net, s)
     net.fire("OnServerCommand", net.Relay.MODULE, "relayEnhancement",
         { player = 55, trackId = s.track, slotIndex = 1, enhId = s.enh })
     T.check(not T.SF.hasEnhancement(s.mine, s.track, s.enh), "relay enh: a local player's own relay is ignored")
+end
+
+-- Growth: the server awards casts and swings, tells the player's own client, and gives a joining one everything.
+local function growth(T, net, s)
+    local check, SF, MODULE = T.check, T.SF, net.Relay.MODULE
+    SF.registerAbility({ id = "relay_grow", known = function(c) return c == s.mine or c == s.onServer end, range = 3,
+        aim = function() return nil end })
+    SF.registerProgressionTrack({ id = "relay_grow_track", thresholds = { 3 }, abilities = { relay_grow = 2 },
+        items = { "Base.Katana" } })
+    local function points(p) return SF.getProgression(p, "relay_grow_track").points end
+    local function place(p)
+        function p:getX() return 10 end
+        function p:getY() return 10 end
+        function p:getZ() return 0 end
+    end
+    place(s.mine) place(s.onServer)
+
+    -- A cast: nothing on the client, which hears of it from the server.
+    net.mode = "client"
+    check(SF.useAbility(s.mine, "relay_grow") == true and points(s.mine) == 0,
+        "relay growth: a client awards itself nothing for a cast")
+    local sent = net.toServer[#net.toServer]
+    net.mode = "server"
+    net.fire("OnClientCommand", sent.module, sent.command, s.onServer, sent.args)
+    local told
+    for _, out in ipairs(net.toClients) do
+        if out.command == "progress" and out.args.track == "relay_grow_track" then told = out end
+    end
+    check(points(s.onServer) == 2 and told and told.to == s.onServer and told.args.points == 2,
+        "relay growth: the server awards the cast and tells its caster")
+    net.mode = "client"
+    net.byOnlineID[55] = s.mine
+    net.fire("OnServerCommand", told.module, told.command, told.args)
+    check(points(s.mine) == 2, "relay growth: the caster's client takes the server's points")
+
+    -- A hit: asked of the server, which looks at what's held there, at most one each gap.
+    SF._Progression.hit(s.mine, T.katana)
+    sent = net.toServer[#net.toServer]
+    check(sent.command == "progressHit" and points(s.mine) == 2, "relay growth: a client asks for its hit")
+    net.mode = "server"
+    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
+    check(points(s.onServer) == 2, "relay growth: no points for a hit with empty hands there")
+    s.onServer:hold(T.katana, T.katana)
+    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
+    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
+    check(points(s.onServer) == 3, "relay growth: one hit each gap (got " .. points(s.onServer) .. ")")
+    T.advanceClock(300)
+    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
+    check(points(s.onServer) == 4, "relay growth: the next hit counts")
+
+    -- Joining: every track with points, with what's in its slots, said quietly.
+    SF.registerEnhancement({ id = "relay_grow_enh", name = "Grow", target = "relay_grow_track" })
+    SF.equipEnhancement(s.onServer, "relay_grow_track", 1, "relay_grow_enh")
+    local from = #net.toClients
+    net.fire("OnClientCommand", MODULE, "hello", s.onServer, {})
+    net.mode = "client"
+    s.mine.modData.StyleFramework = nil
+    local grew = false
+    SF.onProgressionChanged(function(c, _, old, new) grew = grew or (c == s.mine and old ~= nil and new > old) end)
+    for i = from + 1, #net.toClients do
+        net.fire("OnServerCommand", net.toClients[i].module, net.toClients[i].command, net.toClients[i].args)
+    end
+    check(points(s.mine) == 4 and SF.hasEnhancement(s.mine, "relay_grow_track", "relay_grow_enh")
+        and not grew,
+        "relay growth: a joining player gets their points and slots back, without being told they grew")
 end
 
 return function(T)
@@ -166,6 +240,7 @@ return function(T)
         unequipRelay(T, net, s)
         rejectedRequests(T, net, s)
         ownRelayIgnored(T, net, s)
+        growth(T, net, s)
     end)
 
     restoreNetwork(net.saved, SF)

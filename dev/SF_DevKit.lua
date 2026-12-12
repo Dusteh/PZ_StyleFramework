@@ -9,7 +9,8 @@
 --   SFDevKit.enhancements()      each progression track: "<trackId>: points=<n> unlocked=<n> equipped=<list>" for
 --                                you. The dev kit registers "sfdev_track" (the katana; slots at 2 and 4 points)
 --                                and the enhancement "sfdev_enh" for it
---   SFDevKit.grantProgression(trackId, amount)  add points on a track to you
+--   SFDevKit.grantProgression(trackId, amount)  add points on a track to you, e.g. ("awakened_arcane", 25)
+--   SFDevKit.progression()       the Styles page's progress view (tracks and enhancements)
 --   SFDevKit.attacks()           the attacking style, the next move, heavy mode, endurance and fatigue
 --   SFDevKit.npcAdapter(name, on)  switch an NPC mod's adapter (echoes, alife, bandits) off (false) or on: its
 --                                patches call the mod straight through, to tell its bugs from ours
@@ -223,9 +224,16 @@ end
 SFDevKit.TRACK = "sfdev_track"
 SFDevKit.ENHANCEMENT = "sfdev_enh"
 SF.registerProgressionTrack{ id = SFDevKit.TRACK, name = "Dev: Katana track", thresholds = { 2, 4 },
-    items = { "Base.Katana" } }
+    items = { "Base.Katana" }, abilities = { sf_dev_spark = 1 } }
 SF.registerEnhancement{ id = SFDevKit.ENHANCEMENT, name = "Dev: Keen edge", target = SFDevKit.TRACK,
-    description = "Does nothing: the dev kit's enhancement, to equip in the dev track's slots." }
+    description = "Dev: Spark is ready again in half the time.", stats = { cooldown = -50 } }
+
+-- Opens the Styles page on its progress view (what its Tracks and enhancements button does).
+function SFDevKit.progression()
+    if SFDevKit.styles then SFDevKit.styles() end
+    local w = getPlayerInfoPanel and getPlayerInfoPanel(0)
+    if w and w.sfStylePage then w.sfStylePage:openProgression() end
+end
 
 -- One line per progression track: "<trackId>: points=<n> unlocked=<n> equipped=<ids or none>".
 local function enhancementLine(character, trackId)

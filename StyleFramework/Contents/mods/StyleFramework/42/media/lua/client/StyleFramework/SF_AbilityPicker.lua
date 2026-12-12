@@ -1,6 +1,8 @@
 -- The ability picker: every ability the player knows, under its mod's group; put one in the target slot (or any),
--- use it, and go back. The old Abilities tab, folded into the Styles page (SF_StylePage.lua) as a sub-view; the page
--- requires this module and makes one with SFAbilityPicker:new(x, y, page). Loading it only defines the class.
+-- use it, and go back. Opened on a slot, what's in it is picked, its group first and open; the others start folded, and
+-- a click on a group (or the Save or Use button on one, for a controller) folds or opens it. The old Abilities tab,
+-- folded into the Styles page (SF_StylePage.lua) as a sub-view; the page requires this module and makes one with
+-- SFAbilityPicker:new(x, y, page). Loading it only defines the class.
 require "StyleFramework/SF_Abilities"
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
@@ -51,6 +53,7 @@ local function moveListSelection(list, delta, isSelectable, onPick)
     if not items or #items == 0 then return end
     local count = #items
     local cur = list.selected or 0
+    if cur < 1 then cur = delta > 0 and 0 or 1 end -- nothing picked: down starts at the top, up at the bottom
     for step = 1, count do
         local idx = ((cur - 1 + delta * step) % count) + 1
         local row = items[idx] and items[idx].item
@@ -105,6 +108,8 @@ function SFAbilityPicker:new(x, y, page)
     o.background = false
     o.selected = nil
     o.key = nil
+    o.folds = {}    -- group -> true opened, false folded, by the player
+    o.current = nil -- the group that comes first and starts open
     return o
 end
 
@@ -120,7 +125,7 @@ function SFAbilityPicker:createChildren()
     self.list.font = UIFont.Small
     self.list.drawBorder = true
     self.list.doDrawItem = SFAbilityPicker.drawRow
-    self.list:setOnMouseDownFunction(self, SFAbilityPicker.onSelect)
+    self.list:setOnMouseDownFunction(self, SFAbilityPicker.onClick)
     self:addChild(self.list)
     self.detailY = BUTTON_HGT + PAD + LIST_HGT + PAD
     local row1 = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
@@ -138,12 +143,17 @@ function SFAbilityPicker:createChildren()
         getText("UI_SF_Abilities_Use"), self, SFAbilityPicker.onUse)
     self.useButton:initialise()
     self:addChild(self.useButton)
-    -- When the target hotkey is known (opened from a SF HK row), Save/Cancel replace the slot row.
-    local half = math.floor((self.width - PAD) / 2)
-    self.saveButton = ISButton:new(0, row1, half, BUTTON_HGT, getText("UI_SF_Save"), self, SFAbilityPicker.onSave)
+    -- When the target hotkey is known (opened from a SF HK row), Save/Clear/Cancel replace the slot row.
+    local third = math.floor((self.width - PAD * 2) / 3)
+    self.saveButton = ISButton:new(0, row1, third, BUTTON_HGT, getText("UI_SF_Save"), self, SFAbilityPicker.onSave)
     self.saveButton:initialise()
     self:addChild(self.saveButton)
-    self.cancelButton = ISButton:new(half + PAD, row1, half, BUTTON_HGT, getText("UI_SF_Cancel"), self,
+    self.clearButton = ISButton:new(third + PAD, row1, third, BUTTON_HGT, getText("UI_SF_Clear"), self,
+        SFAbilityPicker.onClear)
+    self.clearButton:initialise()
+    self.clearButton:setTooltip(getText("UI_SF_PickerClear_tooltip"))
+    self:addChild(self.clearButton)
+    self.cancelButton = ISButton:new((third + PAD) * 2, row1, third, BUTTON_HGT, getText("UI_SF_Cancel"), self,
         SFAbilityPicker.onCancel)
     self.cancelButton:initialise()
     self:addChild(self.cancelButton)
@@ -153,6 +163,44 @@ end
 
 function SFAbilityPicker:player()
     return self.page:player()
+end
+
+-- The id of what's in the target slot, or nil (empty, or no target slot).
+function SFAbilityPicker:assignedId()
+    local player = self:player()
+    if not player or not self.slot then
+        return nil
+    elseif self.targetItem then
+        return SF.getItemAbilitySlotId(self.targetItem, self.slot, player)
+    end
+    return SF.getAbilitySlotId(player, self.slot)
+end
+
+function SFAbilityPicker:assign(id)
+    if self.targetItem then
+        SF.setItemAbilitySlot(self:player(), self.targetItem, self.slot, id)
+    else
+        SF.setAbilitySlot(self:player(), self.slot, id)
+    end
+end
+
+-- open(slot, group, targetItem): shows the picker for a slot (of an item, when given), or for none, on one group or
+-- all. What's in the slot is picked; nothing is when it's empty, so Save can't fill it by accident.
+function SFAbilityPicker:open(slot, group, targetItem)
+    self.slot, self.group, self.targetItem = slot, group, targetItem
+    local player, assigned = self:player(), self:assignedId()
+    if slot then
+        self.selected = assigned and { kind = "ability", id = assigned } or nil
+    end
+    local ability = SF.getAbility(assigned or (player and SF.getActiveAbilityId(player)) or "")
+    self.current = ability and ability.group or nil
+    for _, opens in pairs({ self.current, group }) do
+        self.folds[opens] = nil
+    end
+    self:refresh(true)
+    if self.list.ensureVisible then
+        self.list:ensureVisible(self.list.selected)
+    end
 end
 
 -- What the rows show: the abilities known and what's in each slot; the rows are rebuilt when it changes.
@@ -189,32 +237,51 @@ local function addRow(picker, text, row, first)
     return first
 end
 
--- A group's head and the abilities the player knows in it (nothing when none).
-local function addGroup(picker, player, group, first)
-    local known = SF.knownAbilities(player, group)
-    if #known > 0 then
-        first = addRow(picker, tr(group), { head = true, group = group, select = { kind = "group", id = group } },
-            first)
-        for _, ability in ipairs(known) do
-            first = addRow(picker, tr(ability.name), { ability = ability, group = group,
-                select = { kind = "ability", id = ability.id } }, first)
-        end
-    end
-    return first
-end
-
--- Every group shown (only the picker's group when it has one), else the info row; returns the first ability row.
-local function addRows(picker, player)
-    local first
+-- The groups shown (only the picker's group when it has one) that the player knows abilities in, the current one first:
+-- { { group, known = abilities }, ... }.
+local function shownGroups(picker, player)
+    local out = {}
     for _, group in ipairs(SF.getAbilityGroups()) do
         if picker.group == nil or group == picker.group then
-            first = addGroup(picker, player, group, first)
+            local known = SF.knownAbilities(player, group)
+            if #known > 0 then
+                table.insert(out, group == picker.current and 1 or #out + 1, { group = group, known = known })
+            end
         end
     end
-    if #picker.list.items == 0 then
+    return out
+end
+
+-- Whether a group's abilities show: as the player last left it, else only the current group's do, or the only group's.
+local function isOpen(picker, group, count)
+    local choice = picker.folds[group]
+    if choice ~= nil then
+        return choice
+    end
+    return count == 1 or group == picker.current
+end
+
+-- Every group's head, and its abilities when it's open, else the info row. Returns the first ability row, and whether
+-- the picked ability is in one of the groups (folded or not).
+local function addRows(picker, player)
+    local first, offered
+    local groups = shownGroups(picker, player)
+    for _, g in ipairs(groups) do
+        local open = isOpen(picker, g.group, #groups)
+        first = addRow(picker, tr(g.group), { head = true, group = g.group, open = open,
+            select = { kind = "group", id = g.group } }, first)
+        for _, ability in ipairs(g.known) do
+            local select = { kind = "ability", id = ability.id }
+            offered = offered or sameSelection(select, picker.selected)
+            if open then
+                first = addRow(picker, tr(ability.name), { ability = ability, group = g.group, select = select }, first)
+            end
+        end
+    end
+    if #groups == 0 then
         first = addRow(picker, getText("UI_SF_Abilities_None"), { info = true }, first)
     end
-    return first
+    return first, offered
 end
 
 function SFAbilityPicker:refresh(force)
@@ -232,8 +299,10 @@ function SFAbilityPicker:refresh(force)
     local yScroll = list:getYScroll()
     list:clear()
     list.selected = -1
-    local first = addRows(self, player)
-    if list.selected == -1 then
+    local first, offered = addRows(self, player)
+    -- A pick in a folded group stays picked. With no pick, the first ability is, unless it's for a slot.
+    if list.selected == -1 and not offered then
+        if self.slot then first = nil end
         self.selected = first and first.select or nil
         list.selected = first and first.index or -1
     end
@@ -241,30 +310,44 @@ function SFAbilityPicker:refresh(force)
     self:updateButtons()
 end
 
-function SFAbilityPicker:selectedRow()
-    local row = self.list.items[self.list.selected]
-    return row and row.item or nil
+-- The picked ability, also while its group is folded.
+function SFAbilityPicker:selectedAbility()
+    local pick = self.selected
+    return pick and pick.kind == "ability" and SF.getAbility(pick.id) or nil
 end
 
-function SFAbilityPicker:selectedAbility()
-    local row = self:selectedRow()
-    return row and row.ability or nil
+-- The row of the picked group (a controller's pick: a click on a group only folds or opens it), or nil.
+function SFAbilityPicker:selectedGroup()
+    local item = self.list.items[self.list.selected]
+    return item and item.item.head and item.item or nil
+end
+
+function SFAbilityPicker:toggle(row)
+    self.folds[row.group] = not row.open
+    self:refresh(true)
 end
 
 function SFAbilityPicker:updateButtons()
     local player = self:player()
     local ability = self:selectedAbility()
     local targeted = self.slot ~= nil
+    local group = self:selectedGroup()
+    local fold = group and getText(group.open and "UI_SF_Abilities_Fold" or "UI_SF_Abilities_Unfold")
     for slot, b in ipairs(self.slotButtons) do
         local here = player and ability and SF.getAbilitySlotId(player, slot) == ability.id
         b:setTitle(getText(here and "UI_SF_Abilities_ClearSlot" or "UI_SF_Abilities_SetSlot", slot))
         b:setEnable(ability ~= nil)
         b:setVisible(not targeted)
     end
-    self.useButton:setEnable(ability ~= nil and player ~= nil and SF.abilityCooldownLeft(player, ability.id) <= 0)
+    self.useButton:setTitle(fold or getText("UI_SF_Abilities_Use"))
+    self.useButton:setEnable(group ~= nil
+        or ability ~= nil and player ~= nil and SF.abilityCooldownLeft(player, ability.id) <= 0)
     self.useButton:setVisible(not targeted)
     self.saveButton:setVisible(targeted)
-    self.saveButton:setEnable(ability ~= nil)
+    self.saveButton:setTitle(fold or getText("UI_SF_Save"))
+    self.saveButton:setEnable(group ~= nil or ability ~= nil)
+    self.clearButton:setVisible(targeted)
+    self.clearButton:setEnable(self:assignedId() ~= nil)
     if targeted then
         if self.targetItem then
             local name = self.targetItem == SF.ACTIVE_ABILITY_TARGET and getText("UI_SF_ActiveAbility")
@@ -286,6 +369,15 @@ function SFAbilityPicker:onSelect(row)
     self:updateButtons()
 end
 
+-- A click on a row: picks an ability, or folds or opens a group (what was picked stays picked).
+function SFAbilityPicker:onClick(row)
+    if row and row.head then
+        self:toggle(row)
+    else
+        self:onSelect(row)
+    end
+end
+
 function SFAbilityPicker:onSlot(button)
     local player, ability = self:player(), self:selectedAbility()
     if not player or not ability then
@@ -301,27 +393,37 @@ function SFAbilityPicker:onSlot(button)
 end
 
 function SFAbilityPicker:onUse()
+    local group = self:selectedGroup()
+    if group then
+        self:toggle(group)
+        return
+    end
     local player, ability = self:player(), self:selectedAbility()
     if player and ability then
         SF.useAbilityWithFeedback(player, ability.id)
     end
 end
 
--- Save puts the selected ability in the known target slot (clearing it if it's already there), then goes back.
+-- Save puts the picked ability in the target slot (nothing changes when it's already there), then goes back. On a group
+-- it folds or opens it.
 function SFAbilityPicker:onSave()
-    local player, ability = self:player(), self:selectedAbility()
-    if player and ability and self.slot then
-        if self.targetItem then
-            if SF.getItemAbilitySlotId(self.targetItem, self.slot, player) == ability.id then
-                SF.setItemAbilitySlot(player, self.targetItem, self.slot, nil)
-            else
-                SF.setItemAbilitySlot(player, self.targetItem, self.slot, ability.id)
-            end
-        elseif SF.getAbilitySlotId(player, self.slot) == ability.id then
-            SF.setAbilitySlot(player, self.slot, nil)
-        else
-            SF.setAbilitySlot(player, self.slot, ability.id)
-        end
+    local group = self:selectedGroup()
+    if group then
+        self:toggle(group)
+        return
+    end
+    local ability = self:selectedAbility()
+    if self:player() and ability and self.slot and self:assignedId() ~= ability.id then
+        self:assign(ability.id)
+        self.page:refresh(true)
+    end
+    self.page:setView("main")
+end
+
+-- Clear empties the target slot, then goes back.
+function SFAbilityPicker:onClear()
+    if self:assignedId() ~= nil then
+        self:assign(nil)
         self.page:refresh(true)
     end
     self.page:setView("main")
@@ -383,7 +485,8 @@ function SFAbilityPicker.drawRow(list, y, item)
     local picker = list.parent
     drawHighlight(list, y, item, picker and row.select and sameSelection(row.select, picker.selected))
     if row.head then
-        list:drawText(item.text, 6, textY, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1, UIFont.Small)
+        list:drawText(row.open and "-" or "+", 8, textY, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1, UIFont.Small)
+        list:drawText(item.text, INDENT, textY, COLOR.head.r, COLOR.head.g, COLOR.head.b, 1, UIFont.Small)
         return y + item.height
     end
     if row.info then
@@ -392,7 +495,7 @@ function SFAbilityPicker.drawRow(list, y, item)
     end
     local ability = row.ability
     local c = ability.colour or {}
-    list:drawText(item.text, INDENT, textY, c[1] or COLOR.text.r, c[2] or COLOR.text.g, c[3] or COLOR.text.b, 1,
+    list:drawText(item.text, INDENT * 2, textY, c[1] or COLOR.text.r, c[2] or COLOR.text.g, c[3] or COLOR.text.b, 1,
         UIFont.Small)
     local player = picker and picker:player()
     if player then
@@ -436,7 +539,7 @@ end
 function SFAbilityPicker:rebuildJoypadButtons()
     local row = {}
     if self.slot then
-        row = { self.saveButton, self.cancelButton }
+        row = { self.saveButton, self.clearButton, self.cancelButton }
     else
         for slot = 1, SF.ABILITY_SLOTS do
             if self.slotButtons[slot] then row[#row + 1] = self.slotButtons[slot] end
@@ -458,11 +561,11 @@ function SFAbilityPicker:onGainJoypadFocus(joypadData)
 end
 
 function SFAbilityPicker:onJoypadDirUp(joypadData)
-    moveListSelection(self.list, -1, function(r) return r.kind == "ability" end, function(r) self:onSelect(r) end)
+    moveListSelection(self.list, -1, function(r) return r.select ~= nil end, function(r) self:onSelect(r) end)
 end
 
 function SFAbilityPicker:onJoypadDirDown(joypadData)
-    moveListSelection(self.list, 1, function(r) return r.kind == "ability" end, function(r) self:onSelect(r) end)
+    moveListSelection(self.list, 1, function(r) return r.select ~= nil end, function(r) self:onSelect(r) end)
 end
 
 function SFAbilityPicker:onJoypadDown(button, joypadData)

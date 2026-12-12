@@ -45,7 +45,8 @@ local function poser(num, opts)
     function c:isAiming() return opts.aiming end
     function c:isSneaking() return opts.sneaking end
     function c:getVariableBoolean(name)
-        return name == "PerformingAction" and opts.performing == true or name == "nearWallCrouching" and opts.low == true
+        return name == "PerformingAction" and opts.performing == true
+            or name == "nearWallCrouching" and opts.low == true
     end
     function c:getCharacterActions()
         return { isEmpty = function() return not opts.queued end }
@@ -184,7 +185,8 @@ local function walkSpeed(T)
     check(math.abs(tonumber(c.vars.SFSneakWalkScale) - 0.6) < 0.001, "sneak walk pose: the same, on the sneak's speed")
     c.opts.low = true
     tickWith(T, c)
-    check(math.abs(tonumber(c.vars.SFSneakWalkScale) - 0.64) < 0.001, "sneak walk pose: low by a wall, that walk's speed")
+    check(math.abs(tonumber(c.vars.SFSneakWalkScale) - 0.64) < 0.001,
+        "sneak walk pose: low by a wall, that walk's speed")
 end
 
 -- Relay.snapshot ---------------------------------------------------------------------------------------------------

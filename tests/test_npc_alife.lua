@@ -259,6 +259,8 @@ end
 
 local function damageALife()
     local got, n, args
+    damageStub(100, 60)
+    check(kind().healthShare(Npc({})) == 0.6, "alife healthShare: A-Life's own health")
     local log = damageStub(100, 60, function(...) args = pack(...) end)
     got, n = damage(Npc({}), 0.25)
     check(n == 1 and type(got) == "table" and next(got) == nil and log[1] == "setHealth:35",

@@ -1,13 +1,15 @@
 -- Game stubs for tests/offline.lua (moved from it): replaces print to capture what the framework prints, and
 -- defines the game globals the mod's shared Lua uses (ItemTag, WeaponCategory, ResourceLocation, instanceof,
--- tostring, Events, getScriptManager, getTimestampMs, CharacterStat). Loaded once by offline.lua with dofile,
--- before the framework is required; returns the stub helpers offline.lua hands to the tests through T.
+-- tostring, Events, getScriptManager, getTimestampMs, CharacterStat, IsoFlagType). Loaded once by offline.lua with
+-- dofile, before the framework is required; returns the stub helpers offline.lua hands to the tests through T.
 
 local printed = {}
 local realPrint = print
 print = function(message)
     printed[#printed + 1] = tostring(message)
 end
+
+IsoFlagType = setmetatable({}, { __index = function(_, name) return name end })
 
 -- Registries: ids that exist, as the game's ItemTag / WeaponCategory registries would hold them.
 local function Registry(ids)
@@ -24,7 +26,7 @@ local function Registry(ids)
     end
     return registry
 end
-ItemTag = Registry({ "base:crowbar", "mymod:focus" })
+ItemTag = Registry({ "base:crowbar", "mymod:focus", "test:tag", "test:hook", "test:swing" })
 WeaponCategory = Registry({ "base:longblade", "base:spear" })
 ResourceLocation = { of = function(id) return { id = id } end }
 
@@ -88,6 +90,7 @@ local function Player(num)
     p.banned = false
     function p:isBannedAttacking() return self.banned end
     function p:setBannedAttacking(on) self.banned = on == true end
+    function p:isMeleePressed() return self.shoveKey == true end
     function p:getWornItems()
         local worn = self.worn
         return {
@@ -137,6 +140,11 @@ end
 Events = setmetatable({}, { __index = function(t, name)
     local event = { fns = {} }
     function event.Add(fn) event.fns[#event.fns + 1] = fn end
+    function event.Remove(fn)
+        for i, added in ipairs(event.fns) do
+            if added == fn then table.remove(event.fns, i) return end
+        end
+    end
     rawset(t, name, event)
     return event
 end })

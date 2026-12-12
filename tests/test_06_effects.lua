@@ -91,6 +91,14 @@ local function pickerSave(T)
     for i, row in ipairs(ap.list.items) do
         if row.item.ability and row.item.ability.id == "sft_zap" then zapRow = i end
     end
+    if not zapRow then -- its group is folded: nothing is in the slot
+        for _, row in ipairs(ap.list.items) do
+            if row.item.group == SFApi.getAbility("sft_zap").group then ap:onClick(row.item) break end
+        end
+        for i, row in ipairs(ap.list.items) do
+            if row.item.ability and row.item.ability.id == "sft_zap" then zapRow = i end
+        end
+    end
     check(zapRow ~= nil, "picker: the known ability is listed")
     ap.list.selected = zapRow
     ap:onSelect(ap.list.items[zapRow].item)

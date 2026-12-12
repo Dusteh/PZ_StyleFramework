@@ -8,6 +8,8 @@ require "ISUI/ISButton"
 require "ISUI/ISScrollingListBox"
 require "TimedActions/ISBaseTimedAction"
 local SF = require "StyleFramework/SF_Shrines"
+local Ritual = require "StyleFramework/SF_ShrineRitual"
+require "StyleFramework/SF_Glow"
 
 local UI = {}
 SF._ShrineUI = UI
@@ -25,21 +27,23 @@ function SFShrineTimedAction:update()
         local sq = self.shrineObj:getSquare()
         if sq then self.character:faceLocation(sq:getX(), sq:getY()) end
     end
+    Ritual.progress(self.character, self.action and self:getJobDelta())
 end
 
 function SFShrineTimedAction:start()
     self:setActionAnim("Craft")
-    if self.act and type(self.act.showCast) == "function" then
-        pcall(self.act.showCast, self.character, self.shrineObj, self.payload)
-    end
+    Ritual.start(self.character, self.shrineId, self.actionId, self.shrineObj,
+        tonumber(self.act and self.act.castSeconds))
 end
 
 function SFShrineTimedAction:stop()
+    Ritual.stop(self.character, "cancelled")
     ISBaseTimedAction.stop(self)
 end
 
 function SFShrineTimedAction:perform()
     local ok, msg = SF.executeShrineAction(self.character, self.shrineId, self.actionId, self.shrineObj, self.payload)
+    Ritual.stop(self.character, ok and "done" or "failed")
     if self.onDone then
         pcall(self.onDone, ok, msg)
     elseif self.character and self.character.Say and msg then
@@ -259,6 +263,8 @@ function SFShrineWindow:onExecute()
     else
         local ok, msg = SF.executeShrineAction(self.player, self.shrineDef.id, act.id, self.shrineObj,
             self.selectedPayload)
+        Ritual.start(self.player, self.shrineDef.id, act.id, self.shrineObj, 0)
+        Ritual.stop(self.player, ok and "done" or "failed")
         onDone(ok, msg)
     end
 end

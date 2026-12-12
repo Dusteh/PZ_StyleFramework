@@ -22,7 +22,8 @@ attacks = {
 - **The attacking hand** is both hands when that slot is live, else the main hand; an off-hand style can't have
   attacks.
 - **The chain:** each swing moves to the next move, then back to the first. The chain starts over when the player doesn't swing again within
-  `window` seconds of the last swing ending. Letting go of aim doesn't restart it: a player clicking without holding
+  `window` seconds of the last swing ending (a mod's chain source can give its own window: `SF.registerChainSource`'s
+  `fn` returns the chain, its name and the seconds). Letting go of aim doesn't restart it: a player clicking without holding
   aim isn't aiming between swings.
 - **Heavy attacks** are turned on and off with the **Heavy attacks on/off** key (Options > Mods > Style
   Framework; Caps Lock by default, which nothing in the game uses). While on, every swing is the held weapon's
@@ -40,6 +41,14 @@ attacks = {
   attacking first (vanilla's timed actions and UI pages use the same flag) and never clears a ban it didn't set.
   On: held swings chain heavies like the normal combo. The option is per client; other players see the moves
   through the relay as usual.
+- **Holding attacks back:** `SF.registerAttackHold("mymod_wand", fn)` keeps a local player from attacking while
+  `fn(character, keptDown)` gives true, with the same ban. `keptDown` is true while the button has been down since the
+  last swing. A second value, an ability's id, shows that ability's recharge over the player's head. A button kept down
+  attacks as soon as the hold ends, and the chain goes on from where it was: its window doesn't run while attacks are
+  held. The game's shove key isn't held. `fn` is asked on every update, so it must be quick. Awakened holds attacks this
+  way while the spell they cast recharges. Nothing is sent: a swing that isn't made needs no relay.
+  Some mods clear the ban on every player update, whoever set it (Horse, while you aren't riding), so the framework puts
+  it back in a handler that runs after every other mod's (`SF.keepAttackBan`).
 - **Floor attacks and shoves stay the game's own.** They aren't counted in the chain and cost nothing. A style's
   nodes need `AimFloorAnim` false, as the game's own swing nodes do, so the game's floor animations play. (The
   game's Manual floor attack key, Left Alt, always makes the swing a floor attack, which is why heavy attacks have
@@ -173,7 +182,8 @@ must do the same.
 | `SF.resolveMove(ref)` | a chain entry as a step `{ ref, move, grip, style, name, group, clip }`, or nil if not loaded |
 | `SF.setChain(character, moves)` | sets the player's chain (four refs), or `nil` for the held style's combo |
 | `SF.getChain(character)` | the player's chain (a copy), or `nil` |
-| `SF.getCombo(character)` | the steps the swings go through now, and their source (`"player"` or a style id) |
+| `SF.getCombo(character)` | the steps the swings go through now, their source (`"player"`, a style id or a chain source's) and the window its chain source gives, if any |
+| `SF.registerAttackHold(id, fn)`, `SF.attacksHeld(character)` | keeps a player from attacking while `fn` says so; whether one does now, and the ability it waits for |
 | `SF.getNextStep(character)`, `SF.isSwinging(character)` | the step the next swing plays (its grip included); whether a swing is playing |
 | `SF.wantedGrip(character)`, `SF.applyGrip(character, grip)` | the grip the weapon should be in now; moving it there, if the rules allow |
 
@@ -219,6 +229,7 @@ must do the same.
 | `SF.getItemLayer(item, character)` | the layer on the item while the character holds it: their choice, if accepted and known |
 | `SF.getActiveLayers(character)` | the layer ids of the items in each live slot |
 | `SF.getItemSkills(item)`, `SF.getItemSkillLevel(character, item)`, `SF.setItemSkills(fullType, perks)` | the game skill an item's hits train (Aiming for a gun, the melee skill by category, none for anything else), the character's level in it, and a type's skills set by a mod; for a layer that grows with skill |
+| `SF.addItemSkill(fullType, perkName)` | one more skill that counts for a type, beside its own (the best level wins), by its name in `Perks`: a mod's mastery, say |
 
 ## Effects
 
@@ -255,6 +266,7 @@ spell, called from an effect's `server` part:
 
 ```lua
 -- objects with health, a little at a time (doors, windows, barricades, player-built objects; map walls have none):
+-- SF.edgeBlocks(from, to, dx, dy) (what stops a shot: low fences don't), SF.lowEdge(from, to, dx, dy),
 -- SF.edgeObject(square, dx, dy), SF.objectWithHealth(obj, character) (a barricade on their side first),
 -- SF.objectNear(x, y, z, radius), SF.repairObject(character, obj, share), SF.damageObject(character, obj, amount)
 -- (breaks it at none left). See SF_Environment.lua's header.

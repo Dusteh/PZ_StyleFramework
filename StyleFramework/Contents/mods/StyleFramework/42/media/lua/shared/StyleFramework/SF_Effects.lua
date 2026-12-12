@@ -18,7 +18,7 @@
 --
 --   SF.runEffect(character, "mymod:fire_hit", target, data) -- from the caster's client (a layer's onHit, say)
 --
--- data is a flat table of numbers, booleans and short strings (at most 16). In multiplayer the client shows the
+-- data is a flat table of numbers, booleans and short strings (at most 32). In multiplayer the client shows the
 -- effect at once and sends it; the server checks it (the effect exists, the caster is alive, the point is within
 -- range, at most 8 effects per 250 ms per player: a shotgun blast hits several targets), runs `server`, and passes
 -- it to the other clients for `show`. Run on the server itself (a hit the game decided there, as it may for a
@@ -27,7 +27,7 @@
 local SF = require "StyleFramework/SF_API"
 
 local Effects = {}
-Effects.MAX_DATA = 16
+Effects.MAX_DATA = 32
 Effects.BURST = 8           -- effects a player may send per window
 Effects.WINDOW_MS = 250
 Effects.REPEAT_MS = 300     -- the same effect, caster and target within this runs once

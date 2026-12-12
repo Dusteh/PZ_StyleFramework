@@ -5,8 +5,8 @@
 --
 -- Who:
 --   SF.isMindless(character)         a zombie that isn't an NPC: nothing left for a power of the mind to work on
---   SF.clearLine(x0, y0, x1, y1, z)  whether nothing stops a straight line on floor z (SF.edgeBlocks: walls, closed
---                                    doors and windows)
+--   SF.clearLine(x0, y0, x1, y1, z)  whether nothing stops a straight line on floor z (SF.edgeBlocks: walls, tall
+--                                    fences, closed doors and windows; it goes over low fences and walls)
 --   SF.charactersInArea(x, y, z, radius, opts)  the living characters (zombies, NPCs, players) within radius tiles,
 --                                    nearest first. opts (all optional):
 --       except = character           never this one (the caster)
@@ -43,6 +43,8 @@
 --             nothing while it lasts (a Style Framework hit guard), and a zombie-bodied NPC drops its target
 --   "fleeing" (mind) an NPC runs from `source`: its kind's way (Bandits: a run away); otherwise as calm, and a
 --             zombie-bodied NPC is walked away from the source
+--   "unaware" a zombie loses track of `source`, and only of them, each time it finds them (zombies only: for an NPC use
+--             calm)
 --   A status of the mind never takes on the mindless.
 --
 -- Places and things:
@@ -347,9 +349,10 @@ Statuses.setup(SF, { Powers = Powers, Npcs = Npcs, log = log, sameBody = sameBod
 
 -- Places and things ---------------------------------------------------------------------------------------------------
 
--- Whether an edge from a to b (ex, ey) stops a body: walk.opts.hop lets it over fences and low walls.
+-- Whether an edge from a to b (ex, ey) stops a body: what stops a shot does, and unless walk.opts.hop, the low fences
+-- and walls a shot goes over.
 local function edgeStops(walk, a, b, ex, ey)
-    if walk.opts.hop and a:isHoppableTo(b) then return false end
+    if not walk.opts.hop and a:isBlockedTo(b) then return true end
     return SF.edgeBlocks(a, b, ex, ey)
 end
 

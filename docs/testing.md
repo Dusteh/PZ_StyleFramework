@@ -13,7 +13,7 @@ dev/SF_DevKitRuns.lua           extends SFDevKit: NPC spawners (spawnNpc, spawnK
                                 report
 dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
 dev/SF_DevKitTestWorld.lua      extends SFTest: SFTest.powers(), minds(), channel(), bodies(), spawns()
-dev/SF_DevKitTestCombat.lua     extends SFTest: SFTest.guard() (block abilities), SFTest.poses() and SFTest.enhancements()
+dev/SF_DevKitTestCombat.lua     extends SFTest: SFTest.guard() (block abilities), SFTest.poses(), SFTest.enhancements() and SFTest.mastery()
 dev/SF_NpcProbe.lua             the NPC probe: logs and test-blocks each way an NPC mod hurts a player (shared Lua)
 dev/SF_NpcProbeRunner.lua       the probe's test runner and console commands (NPCProbe.run, list, spawn, cleanup)
 dev/SF_NpcProbeTest.lua         NPCProbe.run(): its in-game tests, against real NPCs of each mod loaded
@@ -34,7 +34,7 @@ release.sh                      checks and builds the Workshop copies into relea
 tools/gen_move_library.py       writes the move library's and guard poses' AnimSet nodes, SF_MoveLibrary.lua and
                                 SF_GuardLibrary.lua from its MOVES and pose tables
 tools/build_java_fjl.sh         builds the Preview mod's Java against FJL's ZombieBuddy API (deploy.sh uses it)
-tools/gen_art.py                paints the framework's and the Preview mod's preview, poster and icon
+tools/gen_art.py                paints the framework's and the Preview mod's preview, poster and icon, and SF_Beam.png
                                 (Pillow, DejaVu fonts)
 tools/common/                   a link to pz_modtools/common: change it there, never here
 LICENSE                         MIT
@@ -57,6 +57,10 @@ shared/StyleFramework/SF_Statuses.lua          timed statuses on a character and
 shared/StyleFramework/SF_Summon.lua            the summon system: named NPCs and online players (from SF_Shrines.lua)
 shared/StyleFramework/SF_ShrineAura.lua        shrine passive auras and the consume-on-read registry (from
                                                SF_Shrines.lua)
+shared/StyleFramework/SF_ShrineRitual.lua      what a shrine shows while it's used, on every client
+                                               (SF.registerShrineRitual; from SF_Shrines.lua)
+shared/StyleFramework/SF_Flash.lua             flashes kept safe, for all mods together (SF.mayFlash...)
+client/StyleFramework/SF_Glow.lua              glowing lines, rings and lightning for mods' effects (SF.glow...)
 shared/StyleFramework/SF_FastTravelNet.lua     fast travel's multiplayer effects and tick (from SF_FastTravel.lua)
 shared/StyleFramework/SF_EnvironmentBreak.lua  what a strike breaks and SF.strikeEnvironment (from SF_Environment.lua)
 client/StyleFramework/SF_StyleView.lua         the Styles page's view model (readView) and its text helpers
@@ -74,7 +78,8 @@ client/StyleFramework/SF_ChainEditorSaved.lua  the chain editor's saved chains r
 ```
 
 Also covered by the offline tests: `shared/StyleFramework/SF_Enhancements.lua` (progression tracks and
-enhancements; `tests/test_enhancements.lua`, `tests/test_progression_hooks.lua`) and the relay files
+enhancements; `tests/test_enhancements.lua`, `tests/test_progression_hooks.lua`, and `tests/test_progression.lua` for
+`SF_Progression.lua` and the Styles page's progress view) and the relay files
 `shared/StyleFramework/SF_Relay.lua`, `client/StyleFramework/SF_RelayClient.lua` and
 `server/StyleFramework/SF_RelayServer.lua` (`tests/test_relay_enhancements.lua`, `tests/test_grip_relay.lua`). The
 [core table](api.md#the-core) describes the rest.
@@ -90,7 +95,8 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   (`SFDevKit.spawnKind`: a friendly A-Life NPC, a Bandits companion, an Echoes of Humanity civilian, a Knoxbound
   survivor), so the NPC tests run; a mod that isn't loaded or refuses is said once and its tests skip.
   `SFTest.spawns()` checks the spawners alone. `SFTest.poses()` checks poses
-  by hold (stock by default, a walk pose shown while you walk). `SFTest.guard()` checks the guard's block abilities: the framework's
+  by hold (stock by default, a walk pose shown while you walk). `SFTest.mastery()` checks a mastery on the game's own
+  Cooking skill (its level, its scales, the experience asked for) and a pose that opens at a level. `SFTest.guard()` checks the guard's block abilities: the framework's
   block stays out of the slots, is picked for the guard, and with a katana and the guard up blocks a crowbar blow from
   in front (and not from behind). `SFTest.bodies()` checks that a body the game hands out again (its pooled zombies,
   `resetForReuse`) drops what was kept on it (`SF.bodyToken`, `SF.sameBody`). Then it runs each mod's hand-testing setup (spells and powers learned, tainted
@@ -133,8 +139,9 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
     unavailable or refuses the file, `~/Zomboid/Lua/StyleFrameworkTests.log`). Each run prints the path it used as
     `[SFTest] log: ...`.
   - `SFTest.enhancements()` uses the dev kit's `sfdev_track` / `sfdev_enh` and checks points, unlocking, equipping and
-    unequipping on the player, then puts the player's state back. `SFDevKit.enhancements()` prints each track's
+    unequipping on the player, and an ability's points and what an enhancement is worth, then puts the player's state back. `SFDevKit.enhancements()` prints each track's
     points, unlocked slots and equipped enhancements; `SFDevKit.grantProgression(trackId, amount)` adds points.
+    `SFDevKit.progression()` opens the progress view.
   - `NPCProbe.run()` (the NPC probe, `dev/SF_NpcProbe.lua`) drives each NPC mod's damage path against you, with
     its blocking switch off and on; stand still in the open, away from zombies. `NPCProbe.list()`, `NPCProbe.spawn(kind)`.
     `NPCProbe.stuck(seconds, radius)` during a lock-up names the NPC mod whose NPCs play movement without getting

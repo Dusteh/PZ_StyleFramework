@@ -400,6 +400,11 @@ local function damage()
     check(select(2, SF.damageNpc(newBody({ tnpcsKind = true }), nil, 0.2)) == "no_damage", "damageNpc: no body damage")
     local f = newBody({ tnpcsKind = true, getBodyDamage = bodyDamageOf(100, true) })
     check(select(2, SF.damageNpc(f, nil, 0.2)) == "failed", "damageNpc: its body damage failed")
+    local h = newBody({ tnpcsKind = true, getBodyDamage = bodyDamageOf(50) })
+    check(SF.npcWouldDie(h, attacker, 0.5) and not SF.npcWouldDie(h, attacker, 0.4)
+        and not SF.npcWouldDie(newBody({}), attacker, 1) and not SF.npcWouldDie(h, attacker, 0), "npcWouldDie")
+    check(SF.killNpc(h, attacker) and h.dead and h.killedBy == attacker and not SF.killNpc(h, attacker),
+        "killNpc: dead, the attacker's kill, once")
     shows(SF.showNpcDamage, n, "damageShownWith", "showNpcDamage")
 end
 

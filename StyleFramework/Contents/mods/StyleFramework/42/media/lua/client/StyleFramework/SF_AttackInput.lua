@@ -73,9 +73,28 @@ Events.OnPlayerUpdate.Add(function(character)
     end
 end)
 
--- A hit with an item that carries a layer runs the layer's onHit.
+-- The attack ban, kept last: handlers run in the order they were added, which is the mods' load order, and the game
+-- reads the ban right after them. Added again as a game starts, so it's after every mod's.
+local keptLogged = false
+local function keepBan(character)
+    if isLocal(character) and SF.keepAttackBan(character) and not keptLogged then
+        keptLogged = true
+        print("[StyleFramework] attack_ban_kept reason=another_mod_clears_it")
+    end
+end
+
+Events.OnPlayerUpdate.Add(keepBan)
+Events.OnGameStart.Add(function()
+    Events.OnPlayerUpdate.Remove(keepBan)
+    Events.OnPlayerUpdate.Add(keepBan)
+end)
+
+-- A hit with an item that carries a layer runs the layer's onHit; a swing's first counts toward the item's tracks.
 Events.OnWeaponHitCharacter.Add(function(character, target, weapon, damage)
     SF.layerHit(character, target, weapon, damage)
+    if isLocal(character) then
+        SF.attackHit(character, target, weapon)
+    end
     if SF._Techniques then
         SF._Techniques.onHit(character, target, weapon, damage)
     end

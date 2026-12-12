@@ -185,6 +185,18 @@ function View.readView(player)
     return view, viewKey(player, view)
 end
 
+-- Who gives the chain in use, from SF.getCombo's source: a style, a running technique, or (a mod's chain source) what's
+-- held. Returns its name, and whether it's a style.
+function View.chainGiver(view)
+    local style = SF.getStyle(view.source)
+    if style then
+        return tr(style.name), true
+    end
+    local technique = string.match(view.source, "^technique:(.+)$")
+    local ability = technique and SF.getAbility(technique)
+    return ability and tr(ability.name) or view.holdName, false
+end
+
 -- The attack chain button's label: just the saved set's name, else a short source (the full text overruns the button).
 function View.chainButtonLabel(view)
     if view.chainName then
@@ -192,7 +204,7 @@ function View.chainButtonLabel(view)
     elseif view.source == "player" then
         return getText("UI_SF_ChainShort_Yours")
     elseif view.source then
-        return tr(SF.getStyle(view.source).name)
+        return (View.chainGiver(view))
     end
     return getText("UI_SF_None")
 end

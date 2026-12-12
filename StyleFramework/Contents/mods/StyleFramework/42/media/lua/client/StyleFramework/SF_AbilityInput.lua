@@ -186,8 +186,12 @@ Events.OnTick.Add(function()
     end
 end)
 
--- Overhead cooldown bar: drawn above the local player's head while a slotted ability is recharging.
-local BAR_LIFT = 0.72 -- floors above the player's feet (just above the head)
+-- Overhead cooldown bar: drawn above the local player's head while a slotted ability, or the one their attacks wait for
+-- (SF.registerAttackHold), is recharging.
+-- The game stands the text over the player's head (HaloTextHelper, and its action bar) on a line TEXT_LIFT pixels above
+-- the feet, and stacks it upwards. A standing head reaches about 115, so the bar goes between the two.
+local TEXT_LIFT = 128
+local BAR_GAP = 2 -- from that line down to the bar
 local BAR_W, BAR_H = 56, 7
 
 local function activeCooldownAbility(character)
@@ -197,6 +201,10 @@ local function activeCooldownAbility(character)
             return ab
         end
     end
+    local _, waitedFor = SF.attacksHeld(character)
+    if waitedFor and SF.abilityCooldownLeft(character, waitedFor) > 0 then
+        return SF.getAbility(waitedFor)
+    end
     for slot = 1, SF.ABILITY_SLOTS do
         local ab = SF.getAbilitySlot(character, slot)
         if ab and SF.abilityCooldownLeft(character, ab.id) > 0 then
@@ -204,6 +212,17 @@ local function activeCooldownAbility(character)
         end
     end
     return nil
+end
+
+-- cooldownBarBox(character): the bar's x, y, width and height on screen, then the y the game's overhead text stands on.
+function SF.cooldownBarBox(character)
+    local zoom = getCore():getZoom(0)
+    local x, y, z = character:getX(), character:getY(), character:getZ()
+    local middle = (IsoUtils.XToScreen(x, y, z, 0) - getCameraOffX() - character:getOffsetX()) / zoom
+    local line = (IsoUtils.YToScreen(x, y, z, 0) - getCameraOffY() - character:getOffsetY() - TEXT_LIFT) / zoom
+    local w, h = BAR_W / zoom, BAR_H / zoom
+    -- 1 for the bar's border, which doesn't shrink with the zoom
+    return middle - w / 2, line + BAR_GAP / zoom + 1, w, h, line
 end
 
 if Events and Events.OnPreUIDraw then
@@ -222,13 +241,7 @@ if Events and Events.OnPreUIDraw then
             return
         end
         local frac = math.min(1, math.max(0, left / total))
-        local zoom = getCore():getZoom(0)
-        local sx = (IsoUtils.XToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0)
-            - getCameraOffX()) / zoom
-        local sy = (IsoUtils.YToScreen(character:getX(), character:getY(), character:getZ() + BAR_LIFT, 0)
-            - getCameraOffY()) / zoom
-        local w, h = BAR_W / zoom, BAR_H / zoom
-        local x, y = sx - w / 2, sy - h / 2
+        local x, y, w, h = SF.cooldownBarBox(character)
         local c = ability.colour or { 0.75, 0.85, 1.0 }
         local r = getRenderer()
         r:render(nil, x - 1, y - 1, w + 2, h + 2, 0.05, 0.05, 0.08, 0.80, nil)

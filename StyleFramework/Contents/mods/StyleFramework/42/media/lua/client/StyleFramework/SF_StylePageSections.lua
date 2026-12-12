@@ -6,6 +6,7 @@ require "ISUI/ISButton"
 local SF = require "StyleFramework/SF_API"
 local SFStyleView = require "StyleFramework/SF_StyleView"
 local Common = require "StyleFramework/SF_StylePageCommon"
+local SFProgressionView = require "StyleFramework/SF_ProgressionView"
 
 local FONT_HGT_SMALL, PAD, WIDTH = Common.FONT_HGT_SMALL, Common.PAD, Common.WIDTH
 local BUTTON_HGT, DETAIL_LINES, setJoypadRows = Common.BUTTON_HGT, Common.DETAIL_LINES, Common.setJoypadRows
@@ -62,6 +63,7 @@ function Sections.addSections(page, class)
         y = addSection(page, "hk" .. slot, getText("UI_SF_Sec_HK", "SF HK " .. slot, getText("UI_SF_Abilities_Empty")),
             { function(target) target:openAbilities(slot) end }, y)
     end
+    y = addSection(page, "progression", getText("UI_SF_Sec_Progress"), { class.openProgression }, y)
     return y
 end
 
@@ -139,6 +141,14 @@ local function updateHotkey(page, player, slot)
     b[key].ability:setEnable(true)
     b[key].ability:setTooltip(getText("UI_SF_AbilityPick_tooltip"))
     return key, { left = true, right = false }
+end
+
+-- The way to the progress view: shown once a progression track concerns the player.
+local function updateProgression(b, player)
+    b.progression.ability:setTitle(getText("UI_SF_Progress_Open"))
+    b.progression.ability:setEnable(true)
+    b.progression.ability:setTooltip(getText("UI_SF_Progress_Open_tooltip"))
+    return { left = #SFProgressionView.tracksFor(player) > 0, right = false }
 end
 
 local function placeBtn(btn, x, by, w)
@@ -367,6 +377,7 @@ function Sections.updateMain(self)
         local key, vis = updateHotkey(self, player, slot)
         rowVis[key] = vis
     end
+    rowVis.progression = updateProgression(b, player)
     updateItemSlots(self, player, view.loadout, rowVis)
     local y, joyRows = packSections(self, rowVis, main)
     setJoypadRows(self, joyRows)

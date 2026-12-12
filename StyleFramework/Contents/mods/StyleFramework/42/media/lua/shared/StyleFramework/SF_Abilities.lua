@@ -27,7 +27,9 @@
 --                                      -- target is a zombie, player, or nil for a point in data.x/y/z (or the
 --                                      -- caster's own square); data is a flat table (SF_Effects.lua). Return
 --                                      -- false, "UI_Key" to refuse with that message (nothing to aim at, say)
---       server = function(caster, target, point, data) end, -- the world's side (SF_Effects.lua); false cancels
+--       server = function(caster, target, point, data) end, -- the world's side (SF_Effects.lua); false cancels.
+--                                      -- SF.NO_TARGET: used, paid for and shown, but nothing was there for it to
+--                                      -- work on, so it gives no progression (SF_Progression.lua)
 --       show = function(caster, target, point, data) end,   -- every client
 --   }
 --
@@ -58,6 +60,7 @@ require "StyleFramework/SF_Attacks"
 local AbilityUse = require "StyleFramework/SF_AbilityUse"
 -- Per-item bound ability slots: SF_ItemAbilities.lua, which this file sets up.
 local ItemAbilities = require "StyleFramework/SF_ItemAbilities"
+require "StyleFramework/SF_Progression"
 
 local Abilities = {}
 SF._Abilities = Abilities
@@ -69,6 +72,10 @@ Abilities.EFFECT_PREFIX = "sf:ability:"
 
 local abilities, order = {}, {}
 local resources, resourceOrder = {}, {}
+-- caster -> what their running technique's first hit awards (world's side)
+local owed = setmetatable({}, { __mode = "k" })
+
+SF.NO_TARGET = "no_target"
 
 local function log(event, fields)
     local parts = { "[StyleFramework]", event }
@@ -91,6 +98,21 @@ local function call(fn, ...)
         return nil
     end
     return result
+end
+
+-- awardOnce(caster, abilityId): for an ability whose work comes later than its cast (a bolt on its way, a shield that
+-- may never be struck). Its server function returns SF.NO_TARGET, and calls what this returns as the work is done: the
+-- first call gives one use's progression, the others nothing.
+function SF.awardOnce(caster, abilityId)
+    local given = false
+    return function()
+        if given then
+            return false
+        end
+        given = true
+        call(SF.awardAbilityProgression, caster, abilityId)
+        return true
+    end
 end
 
 -- Resources (SF.registerResource, SF.getResource, SF.formatResource, the built-in endurance), costs, cooldowns and
@@ -167,7 +189,15 @@ function SF.registerAbility(def)
                 inner(caster, target, point, data)
             end
         end
-        SF.registerEffect("sf:tech:" .. def.id, { range = ability.range, server = def.onHit, show = def.show })
+        SF.registerEffect("sf:tech:" .. def.id, { range = ability.range, show = def.show,
+            server = def.onHit and function(caster, target, point, data)
+                local outcome = def.onHit(caster, target, point, data)
+                if outcome ~= false and outcome ~= SF.NO_TARGET and owed[caster] then
+                    owed[caster]()
+                    owed[caster] = nil
+                end
+                return outcome
+            end })
     end
     SF.registerEffect(ability.effect, {
         range = ability.range,
@@ -191,11 +221,17 @@ function SF.registerAbility(def)
                     end
                 end
             end
-            if ability.server and ability.server(caster, target, point, data) == false then
+            local outcome = ability.server and ability.server(caster, target, point, data)
+            if outcome == false then
                 return false
             end
             if not isNpcCaster then
                 Abilities.stampServerCooldown(caster, ability)
+                if isTech and def.onHit then
+                    owed[caster] = SF.awardOnce(caster, ability.id) -- its first hit's
+                elseif outcome ~= SF.NO_TARGET then
+                    call(SF.awardAbilityProgression, caster, ability.id)
+                end
             end
             log("ability_used", { ability = ability.id, x = math.floor(point.x), y = math.floor(point.y) })
         end,

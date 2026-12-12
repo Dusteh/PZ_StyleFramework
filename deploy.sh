@@ -22,7 +22,7 @@ devkit StyleFramework --side shared SF_NpcProbe.lua SF_NpcProbeRunner.lua SF_Npc
 # ...and its AnimSet nodes (the dev katana's moves), which reference the game's own swing and clips.
 # shellcheck disable=SC2154  # release is set by tools/common/lib.sh
 if [ "$release" = 0 ]; then
-    cp -r "$root/dev/AnimSets" "$HOME/Zomboid/mods/StyleFramework/42/media/"
+    cp -R "$root/dev/AnimSets" "$HOME/Zomboid/mods/StyleFramework/42/media/"
 fi
 deployed StyleFramework
 

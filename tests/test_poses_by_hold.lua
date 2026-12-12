@@ -124,7 +124,8 @@ local function nodes(T)
                 local xml = f and f:read("*a") or ""
                 if f then f:close() end
                 T.check(xml:find("<m_Name>nearWallCrouching</m_Name><m_Type>BOOL</m_Type><m_Value>" .. low, 1, true)
-                    and (xml:find("LowSneak", 1, true) ~= nil) == (low == "true"), "sneak node: " .. file .. name .. suffix)
+                    and (xml:find("LowSneak", 1, true) ~= nil) == (low == "true"),
+                    "sneak node: " .. file .. name .. suffix)
             end
         end
     end

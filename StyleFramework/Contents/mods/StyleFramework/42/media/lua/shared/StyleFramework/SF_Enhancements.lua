@@ -1,11 +1,34 @@
--- Progression tracks and ability/item enhancements (open registries; no closed lists).
+-- Progression tracks and ability/item enhancements (open registries; no closed lists). What awards points, what the
+-- equipped enhancements are worth: SF_Progression.lua. Points never teach an ability: that's its learn or known test's.
 --
 --   local SF = require "StyleFramework/SF_Enhancements"
+--
+--   SF.registerProgressionTrack{
+--       id = "mymod_fire",               -- unique, at most 48 characters
+--       name = "UI_MyMod_Fire",          -- translation key (or plain text), as the Styles tab shows it
+--       colour = { 1.0, 0.5, 0.2 },      -- optional: its progress bar
+--       thresholds = { 25, 75, 150 },    -- an enhancement slot opens at each
+--       abilities = { mymod_spark = 1, mymod_inferno = 3 }, -- points each use gives; or a list of ids, each
+--                                        -- pointsPerUse; or ability = id for one
+--       items = { "Base.Katana" }, itemTags = { "base:crowbar" }, -- each swing with one that hits a body: pointsPerUse
+--       pointsPerUse = 1,
+--   }
+--   SF.registerEnhancement{
+--       id = "mymod_pierce", name = "UI_MyMod_Pierce", description = "UI_MyMod_Pierce_Desc",
+--       target = "mymod_fire",           -- the track whose slots take it, or a list of tracks
+--       abilities = { "mymod_spark" },   -- optional: only these abilities of the track feel it
+--       stats = { pierce = 1, cost = -25 }, -- numbers under names, added up over what's equipped. The framework
+--                                        -- applies cost and cooldown (percent); the mod reads its own
+--                                        -- (SF.getAbilityStat, SF.getTrackStat)
+--   }
 
 local SF = require "StyleFramework/SF_API"
+local Match = require "StyleFramework/SF_Match"
 
 local Enhancements = {}
 local ProgressionTracks = {}
+local trackOrder = {}        -- track ids, in the order they were registered
+local tracksByAbility = {}   -- ability id -> sorted track ids
 local progressionListeners = {}
 
 SF.Enhancements = Enhancements
@@ -60,9 +83,9 @@ local function count_unlocked(points, thresholds)
     return count
 end
 
-local function triggerProgressionChanged(character, trackId)
+local function triggerProgressionChanged(character, trackId, oldPoints, newPoints)
     for _, fn in ipairs(progressionListeners) do
-        local ok, err = pcall(fn, character, trackId)
+        local ok, err = pcall(fn, character, trackId, oldPoints, newPoints)
         if not ok then
             print("[StyleFramework] enhancements listener failed: " .. tostring(err))
         end
@@ -94,18 +117,58 @@ function SF.getEnhancementsFor(trackId)
 end
 
 -- Progression Tracks
+
+-- A track's abilities as { [id] = points a use gives }, from ability, or abilities as a map or a list.
+local function abilityPoints(def)
+    local out = {}
+    if def.ability then
+        out[def.ability] = def.pointsPerUse
+    end
+    for key, value in pairs(def.abilities or {}) do
+        if type(key) == "string" then
+            out[key] = tonumber(value) or def.pointsPerUse
+        else
+            out[value] = def.pointsPerUse
+        end
+    end
+    return out
+end
+
+local function indexAbilities(def)
+    for id in pairs(def.abilityPoints) do
+        local list = tracksByAbility[id] or {}
+        tracksByAbility[id] = list
+        list[#list + 1] = def.id
+        table.sort(list)
+    end
+end
+
 function SF.registerProgressionTrack(def)
     assert(type(def) == "table", "Progression track definition must be a table")
     assert(def.id, "Progression track must have an id")
     assert(type(def.thresholds) == "table", "Progression track must have thresholds")
+    assert(not ProgressionTracks[def.id], "Progression track is already registered: " .. tostring(def.id))
+    def.name = def.name or def.id
     def.pointsPerUse = def.pointsPerUse or 1
+    def.abilityPoints = abilityPoints(def)
     local sorted = {}
     for i = 1, #def.thresholds do
         table.insert(sorted, def.thresholds[i])
     end
     table.sort(sorted)
     def.thresholds = sorted
+    indexAbilities(def)
     ProgressionTracks[def.id] = def
+    trackOrder[#trackOrder + 1] = def.id
+end
+
+-- The track ids, in the order they were registered.
+function SF.getProgressionTracks()
+    local out = {}
+    for i, id in ipairs(trackOrder) do
+        out[i] = id
+    end
+    return out
 end
 
 function SF.getProgressionTrack(id)
@@ -114,13 +177,9 @@ end
 
 function SF.findTracksForAbility(abilityId)
     local results = {}
-    if not abilityId then return results end
-    for id, def in pairs(ProgressionTracks) do
-        if def.ability == abilityId then
-            table.insert(results, id)
-        end
+    for i, id in ipairs(tracksByAbility[abilityId or ""] or {}) do
+        results[i] = id
     end
-    table.sort(results)
     return results
 end
 
@@ -148,7 +207,7 @@ function SF.findTracksForItem(item)
 
         if not found and type(item) ~= "string" and type(item.hasTag) == "function" and def.itemTags then
             for _, tag in ipairs(def.itemTags) do
-                if item:hasTag(tag) then
+                if Match.itemHasTag(item, tag) then
                     found = true
                     break
                 end
@@ -191,8 +250,20 @@ function SF.addProgressionPoints(character, trackId, amount)
 
     trace("track=" .. tostring(trackId) .. " points=" .. tostring(state.points)
         .. " unlocked=" .. tostring(new_unlocked))
-    triggerProgressionChanged(character, trackId)
+    triggerProgressionChanged(character, trackId, old_points, state.points)
     return state.points, new_unlocked, newly_unlocked
+end
+
+-- setProgressionPoints(character, trackId, points, quiet): puts a track at these points: what the server says of a
+-- multiplayer client's own player. quiet: listeners aren't told of it as growth (a joining player's saved points).
+function SF.setProgressionPoints(character, trackId, points, quiet)
+    local data = ProgressionTracks[trackId] and type(points) == "number" and get_progression_data(character, true)
+    if not data then return false end
+    data[trackId] = data[trackId] or { points = 0, equipped = {} }
+    local old = data[trackId].points
+    data[trackId].points = math.max(0, points)
+    triggerProgressionChanged(character, trackId, quiet and points or old, points)
+    return true
 end
 
 function SF.getProgression(character, trackId)
@@ -302,13 +373,40 @@ function SF.getEquippedEnhancements(character, trackId)
     for k in pairs(state.equipped) do
         table.insert(slots, k)
     end
-    table.sort(slots)
+    if #slots > 1 then
+        table.sort(slots)
+    end
 
     local list = {}
     for _, k in ipairs(slots) do
         table.insert(list, state.equipped[k])
     end
     return list
+end
+
+-- The slot an enhancement is equipped in, or nil.
+function SF.getEnhancementSlot(character, trackId, enhId)
+    local data = get_progression_data(character, false)
+    local state = data and data[trackId]
+    for slot, id in pairs(state and state.equipped or {}) do
+        if id == enhId then
+            return slot
+        end
+    end
+    return nil
+end
+
+-- The first unlocked slot of a track with nothing in it, or nil.
+function SF.getFreeEnhancementSlot(character, trackId)
+    local prog = SF.getProgression(character, trackId)
+    local data = get_progression_data(character, false)
+    local equipped = data and data[trackId] and data[trackId].equipped or {}
+    for slot = 1, prog and prog.unlockedSlots or 0 do
+        if equipped[slot] == nil then
+            return slot
+        end
+    end
+    return nil
 end
 
 function SF.hasEnhancement(character, trackId, enhId)
@@ -324,6 +422,7 @@ function SF.hasEnhancement(character, trackId, enhId)
     return false
 end
 
+-- fn(character, trackId, oldPoints, newPoints) after points change; the points are nil when only a slot did.
 function SF.onProgressionChanged(fn)
     if type(fn) ~= "function" then return end
     table.insert(progressionListeners, fn)

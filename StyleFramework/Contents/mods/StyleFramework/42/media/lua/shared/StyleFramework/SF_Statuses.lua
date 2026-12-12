@@ -6,7 +6,7 @@
 local Statuses = {}
 
 local MIND = { calm = true, fleeing = true }
-local KNOWN = { frozen = true, calm = true, fleeing = true }
+local KNOWN = { frozen = true, calm = true, fleeing = true, unaware = true }
 
 -- calm and fleeing for any NPC: its hits do nothing (the guard below), a zombie body forgets its target, and a
 -- fleeing zombie body is walked away from the source.
@@ -48,6 +48,8 @@ local function start(ctx, target, name, ms, source)
         return defaultFreeze(target)
     elseif MIND[name] and ctx.SF.isNpc(target) then
         return defaultMind(target, name, source)
+    elseif name == "unaware" and source and ctx.SF.isMindless(target) then
+        return function() end
     end
     return nil
 end
@@ -67,6 +69,7 @@ local function applyStatus(ctx, target, name, ms, source)
     local entry = mine and mine[name]
     if entry then
         entry.untilMs = math.max(entry.untilMs, now + ms)
+        entry.source = source or entry.source
         return true
     end
     local undo, hold, flee = start(ctx, target, name, ms, source)
@@ -77,7 +80,8 @@ local function applyStatus(ctx, target, name, ms, source)
         mine = {}
         ctx.statuses[target] = mine
     end
-    mine[name] = { untilMs = now + ms, undo = undo, hold = hold, flee = flee, md = ctx.bodyData(target) }
+    mine[name] = { untilMs = now + ms, undo = undo, hold = hold, flee = flee, source = source,
+        md = ctx.bodyData(target) }
     ctx.count = ctx.count + 1
     ctx.log("status_applied", { status = name, ms = ms, npc = ctx.SF.npcKind(target) or "-" })
     return true
@@ -127,6 +131,10 @@ local function keep(ctx, target, name, entry, now)
         if entry.hold.zombie then target:setTarget(nil) end
     end
     if MIND[name] and instanceof(target, "IsoZombie") then
+        target:setTarget(nil)
+    end
+    -- Unaware of one character: it drops them each time it finds them, and goes after anyone else as usual.
+    if name == "unaware" and target:getTarget() == entry.source then
         target:setTarget(nil)
     end
     fleeStep(ctx.Powers, target, entry.flee, now)

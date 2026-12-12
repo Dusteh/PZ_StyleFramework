@@ -41,9 +41,90 @@ local function otherWeaponAndGuard()
     p:hold(pipe, pipe)
     SF.update(p)
     SF.attackTick(p)
-    check(select(2, SF.getCombo(p)) == "player" and p.vars.SFMove == "sf.2h_side", "other weapons keep the player's chain")
+    check(select(2, SF.getCombo(p)) == "player" and p.vars.SFMove == "sf.2h_side",
+        "other weapons keep the player's chain")
     check(not pcall(SF.registerChainSource, "bad"), "a chain source needs a function")
+
+    -- A mod holds attacks back: banned while it says so, the button kept down attacking again as it ends.
+    local holding, keptDown = false, nil
+    SF.registerAttackHold("test_hold", function(_, kept)
+        keptDown = kept
+        return holding, "test_ability"
+    end)
+    check(not pcall(SF.registerAttackHold, "bad"), "an attack hold needs a function")
+    SF.setChain(p, { "sf.2h_side", "sf.2h_uppercut" })
+    SF.attackInput(p, false, false)
+    SF.attackTick(p)
+    check(not p.banned and SF.attacksHeld(p) == false, "attack hold: nothing held, no ban")
+    SF.attackSwing(p, pipe) -- a click: the swing starts before the button is seen down
+    holding = true
+    SF.attackInput(p, true, false)
+    check(p.banned and keptDown == true, "attack hold: banned from the swing on, the button kept down")
+    advanceClock(800)
+    SF.attackTick(p)
+    SF.attackFinished(p, pipe)
+    for _ = 1, 10 do
+        advanceClock(500)
+        SF.attackInput(p, true, false)
+        SF.attackTick(p)
+    end
+    check(p.banned and select(2, SF.attacksHeld(p)) == "test_ability",
+        "attack hold: it lasts, and says what it waits for")
+    p.shoveKey = true
+    SF.attackTick(p)
+    check(not p.banned, "attack hold: the shove key still shoves")
+    p.shoveKey = false
+    SF.attackTick(p)
+    check(p.banned, "attack hold: and attacks are held again after it")
+    holding = false
+    SF.attackInput(p, true, false)
+    SF.attackTick(p)
+    check(not p.banned and p.vars.SFMove == "sf.2h_uppercut",
+        "attack hold: over, the kept button attacks with the chain's next move, however long it took")
+    advanceClock(1500)
+    SF.attackTick(p)
+    check(p.vars.SFMove == "sf.2h_side", "attack hold: the window runs from its end")
+    SF.attackInput(p, false, false)
+    check(keptDown == false, "attack hold: the button let go")
+    p:setBannedAttacking(true) -- by the game
+    holding = true
+    SF.attackTick(p)
+    holding = false
+    SF.attackTick(p)
+    check(p.banned, "attack hold: a ban the game set stays")
+    p:setBannedAttacking(false)
     SF.setChain(p, nil)
+
+    -- A chain source's own window, and a swing that never reported finishing.
+    local wandChain = { "sf.1h_side", "sf.1h_overhead", "sf.2h_side" }
+    local wand2 = Item("Base.Wand2", { name = "Wand", weapon = true })
+    SF.registerChainSource("test_window", function(character)
+        if character:getPrimaryHandItem() == wand2 then return wandChain, "spell", 4 end
+    end)
+    p:hold(wand2)
+    SF.update(p)
+    SF.attackTick(p)
+    local function swing(finishes)
+        SF.attackSwing(p, wand2)
+        local move = p.vars.SFMove
+        SF.attackTick(p)
+        advanceClock(600)
+        if finishes then SF.attackFinished(p, wand2) end
+        SF.attackTick(p)
+        return move
+    end
+    check(swing(true) == "sf.1h_side", "chain window: starts at the first move")
+    advanceClock(3500)
+    SF.attackTick(p)
+    check(p.vars.SFMove == "sf.1h_overhead" and select(3, SF.getCombo(p)) == 4, "chain window: the source's, not 1 s")
+    advanceClock(1000)
+    SF.attackTick(p)
+    check(p.vars.SFMove == "sf.1h_side", "chain window: over, it starts again")
+    check(swing(false) == "sf.1h_side" and swing(false) == "sf.1h_overhead" and swing(true) == "sf.2h_side",
+        "a swing that never finishes doesn't keep the chain on its move")
+    p:hold(pipe, pipe)
+    SF.update(p)
+    SF.attackTick(p)
 
     -- Guard poses: the library, a style's default, and the player's pick per item.
     check(#SF.getGuardPoses() == 4 and SF.getGuardPoseInfo("sf.guard_spear").grip == "two" and
@@ -307,6 +388,7 @@ local function Element(x, y, w, h)
     function e:drawText(text) drawn[#drawn + 1] = text end
     function e:drawTextCentre(text) drawn[#drawn + 1] = text end
     function e:drawRectBorder() end
+    function e:drawRect() end
     function e:drawSelection() end
     function e:drawMouseOverHighlight() end
     function e:isMouseOver() return false end
@@ -485,7 +567,8 @@ local function pageOpen(SFStylePage, SFChainEditor)
         "page: main view; the attack chain opens, no school without a focus")
     check(btn("guard", "ability").enabled and btn("hk1", "chain") == nil and btn("hk1", "ability").enabled and
         not btn("sneak", "ability").enabled,
-        "page: the guard ability opens the block pick; the hotkeys have no animation to pick, the sneak ability is a placeholder")
+        "page: the guard ability opens the block pick; the hotkeys have no animation to pick, "
+        .. "the sneak ability is a placeholder")
     return { page = page, p = p, btn = btn, openChain = openChain, openPose = openPose,
         SFChainEditor = SFChainEditor, dialogs = dialogs, halo = halo }
 end

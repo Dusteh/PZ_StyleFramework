@@ -74,6 +74,13 @@ local function typesMeet(types, item)
     return anyOf(types, function(t) return item:getFullType() == t end)
 end
 
+-- itemHasTag(item, id): whether an item has the tag with this id ("base:crowbar"). The game's hasTag takes its tag
+-- object, never the id.
+function Match.itemHasTag(item, id)
+    local tag = lookup("tag", id)
+    return tag ~= nil and item:hasTag(tag) == true
+end
+
 local function tagsMeet(tags, item)
     return anyOf(tags, function(id)
         local tag = lookup("tag", id)

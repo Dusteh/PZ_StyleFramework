@@ -129,7 +129,18 @@ function SFChainEditor:label(id)
     return group ~= "" and (tr(entry.name) .. " (" .. group .. ")") or tr(entry.name)
 end
 
--- The entries the list offers, each { id, name, group, clip, grip }.
+-- What a pose not known yet takes: its own words (text, a key, or a function giving them), else just that it's locked.
+local function lockedText(pose)
+    local text = pose.locked
+    if type(text) == "function" then
+        local ok, said = pcall(text)
+        text = ok and said or nil
+    end
+    return text and tr(text) or getText("UI_SF_Pose_Locked")
+end
+
+-- The entries the list offers, each { id, name, group, clip, grip, locked }: locked says what a pose still to be earned
+-- takes. It's listed and previewed, but can't be picked.
 function SFChainEditor:entries(player)
     local list = {}
     if self.pose then
@@ -137,7 +148,7 @@ function SFChainEditor:entries(player)
         list[1] = { id = SF.STOCK_POSE, name = "UI_SF_Pose_Stock", group = "UI_SF_PoseGroup_Stock" }
         for _, pose in ipairs(SF["get" .. self.pose .. "Poses"](self.itemKey)) do
             list[#list + 1] = { id = pose.id, name = pose.name, group = pose.group, clip = pose.clip,
-                grip = pose.grip }
+                grip = pose.grip, locked = player and not SF.poseKnown(player, pose) and lockedText(pose) or nil }
         end
         return list
     end
@@ -349,6 +360,10 @@ end
 -- An entry clicked: it goes in the selected swing, and the next swing is selected. Headings do nothing.
 function SFChainEditor:onPick(row)
     if not row or not row.move then
+        return
+    end
+    if row.move.locked then
+        self:showMove(row.move.id)
         return
     end
     self.chain[self.slot] = row.move.id

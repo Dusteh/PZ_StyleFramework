@@ -30,7 +30,7 @@ local function newFighter(T, num, weapon)
     return p
 end
 
--- One click: press, OnWeaponSwing, the next tick settles it, then the swing finishes.
+-- One click: press, OnWeaponSwing, the next tick settles it, it strikes a body (not on the floor), then it finishes.
 local function click(T, p, weapon, opts)
     opts = opts or {}
     T.SF.attackInput(p, true, false)
@@ -39,6 +39,7 @@ local function click(T, p, weapon, opts)
     p.vars.AimFloorAnim = opts.floor == true
     T.advanceClock(100)
     T.SF.attackTick(p)
+    if not opts.floor then T.SF.attackHit(p, {}, weapon) end
     T.advanceClock(100)
     T.SF.attackFinished(p, weapon)
     p.shove = false
@@ -54,11 +55,11 @@ local function lightSwings(T, events)
     click(T, p, blade)
     check(p.vars.SFMove == "a2", "settle: a light swing advances the chain a step")
     check(#events == 2 and events[1].what == "onSwing" and events[2].what == "award",
-        "settle: onSwing runs, then the progression award (last)")
+        "settle: onSwing runs, then the hit's progression award")
     local e = events[1]
     check(e.character == p and e.slot == "both" and e.move == "a1" and e.weapon == blade,
         "settle: onSwing gets (character, slot, move, weapon)")
-    check(events[2].weapon == blade, "settle: the award gets the swing's weapon")
+    check(events[2].weapon == blade, "hit: the award gets the swing's weapon")
     click(T, p, blade, { shove = true })
     check(p.vars.SFMove == "a2" and #events == 2, "settle: a shove isn't counted: no step, no onSwing, no award")
     click(T, p, blade, { floor = true })

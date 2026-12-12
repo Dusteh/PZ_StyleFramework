@@ -118,18 +118,21 @@ local function head(k, item, list)
     ap.selected = { kind = "group", id = "UI_SPT_G" }
     local y = ap.drawRow(list, 100, item)
     check(y == 124 and callsText(list) == expect("selection", 0, 100, 300, 23) .. "|" ..
-        expect("text", "T:UI_SPT_G", 6, 104, 0.85, 0.8, 0.55, 1, "small"),
+        expect("text", "-", 8, 104, 0.85, 0.8, 0.55, 1, "small") .. "|" ..
+        expect("text", "T:UI_SPT_G", 22, 104, 0.85, 0.8, 0.55, 1, "small"),
         "style page picker: a selected head draws the selection, then its name in head colour (" ..
         callsText(list) .. ")")
     ap.selected = nil
     list.calls, list.over, list.mouseoverselected, item.index = {}, true, 5, 5
     ap.drawRow(list, 0, item)
     check(callsText(list) == expect("highlight", 0, 0, 300, 23) .. "|" ..
-        expect("text", "T:UI_SPT_G", 6, 4, 0.85, 0.8, 0.55, 1, "small"),
+        expect("text", "-", 8, 4, 0.85, 0.8, 0.55, 1, "small") .. "|" ..
+        expect("text", "T:UI_SPT_G", 22, 4, 0.85, 0.8, 0.55, 1, "small"),
         "style page picker: the head under the mouse is highlighted (" .. callsText(list) .. ")")
     list.calls, list.overBar = {}, true
     ap.drawRow(list, 0, item)
-    check(callsText(list) == expect("text", "T:UI_SPT_G", 6, 4, 0.85, 0.8, 0.55, 1, "small"),
+    check(callsText(list) == expect("text", "-", 8, 4, 0.85, 0.8, 0.55, 1, "small") .. "|" ..
+        expect("text", "T:UI_SPT_G", 22, 4, 0.85, 0.8, 0.55, 1, "small"),
         "style page picker: not over the scroll bar")
     list.calls, list.overBar, list.over = {}, false, false
 end
@@ -149,7 +152,7 @@ local function abilityRows(k, list)
         select = { kind = "ability", id = "spt_alpha" } }, height = 24, index = 2 }
     ap.selected = nil
     local y = ap.drawRow(list, 0, alpha)
-    check(y == 24 and callsText(list) == expect("text", "T:UI_SPT_Alpha", 22, 4, 0.1, 0.2, 0.3, 1, "small"),
+    check(y == 24 and callsText(list) == expect("text", "T:UI_SPT_Alpha", 44, 4, 0.1, 0.2, 0.3, 1, "small"),
         "style page picker: an unslotted ability draws in its colour, nothing on the right (" .. callsText(list) .. ")")
     list.calls = {}
     SF.setAbilitySlot(k.p, 2, "spt_alpha")
@@ -157,7 +160,7 @@ local function abilityRows(k, list)
         ap.drawRow(list, 0, alpha)
     end)
     local slot = "UI_SF_Abilities_InSlot 2 [K2]"
-    check(callsText(list) == expect("text", "T:UI_SPT_Alpha", 22, 4, 0.1, 0.2, 0.3, 1, "small") .. "|" ..
+    check(callsText(list) == expect("text", "T:UI_SPT_Alpha", 44, 4, 0.1, 0.2, 0.3, 1, "small") .. "|" ..
         expect("text", slot, 300 - #slot * 7 - 10, 4, 0.45, 0.9, 0.45, 1, "small"),
         "style page picker: a slotted ability shows its slot and key on the right (" .. callsText(list) .. ")")
     list.calls, list.bar = {}, true
@@ -170,7 +173,7 @@ local function abilityRows(k, list)
         ap.drawRow(list, 0, alpha)
     end)
     local wait = "UI_SF_Ability_Recharging 1.5"
-    check(callsText(list) == expect("text", "T:UI_SPT_Alpha", 22, 4, 0.1, 0.2, 0.3, 1, "small") .. "|" ..
+    check(callsText(list) == expect("text", "T:UI_SPT_Alpha", 44, 4, 0.1, 0.2, 0.3, 1, "small") .. "|" ..
         expect("text", wait, 300 - #wait * 7 - 23, 4, 0.9, 0.6, 0.4, 1, "small"),
         "style page picker: recharging shows the seconds left instead of the slot (" .. callsText(list) .. ")")
     list.calls, list.bar = {}, false
@@ -186,26 +189,26 @@ local function plainRows(k, list)
     ap.selected = { kind = "ability", id = "spt_beta" }
     ap.drawRow(list, 0, beta)
     check(callsText(list) == expect("selection", 0, 0, 300, 23) .. "|" ..
-        expect("text", "T:UI_SPT_Beta", 22, 4, 0.9, 0.9, 0.9, 1, "small"),
+        expect("text", "T:UI_SPT_Beta", 44, 4, 0.9, 0.9, 0.9, 1, "small"),
         "style page picker: no colour falls back to the text colour (" .. callsText(list) .. ")")
     k.beta.colour = colour
     list.calls, k.fake.p = {}, nil
     ap.drawRow(list, 0, beta)
     check(callsText(list) == expect("selection", 0, 0, 300, 23) .. "|" ..
-        expect("text", "T:UI_SPT_Beta", 22, 4, 0.8, 0.8, 0.85, 1, "small"),
+        expect("text", "T:UI_SPT_Beta", 44, 4, 0.8, 0.8, 0.85, 1, "small"),
         "style page picker: no player, nothing on the right (" .. callsText(list) .. ")")
     k.fake.p = k.p
     local orphan = RecordingList(nil, 300)
     orphan.over, orphan.mouseoverselected = true, 3
     ap.drawRow(orphan, 0, beta)
     check(callsText(orphan) == expect("highlight", 0, 0, 300, 23) .. "|" ..
-        expect("text", "T:UI_SPT_Beta", 22, 4, 0.8, 0.8, 0.85, 1, "small"),
+        expect("text", "T:UI_SPT_Beta", 44, 4, 0.8, 0.8, 0.85, 1, "small"),
         "style page picker: a list with no picker still highlights and draws (" .. callsText(orphan) .. ")")
 end
 
 local function drawRows(k)
     local list = RecordingList(k.ap, 300)
-    head(k, { text = "T:UI_SPT_G", item = { head = true, group = "UI_SPT_G",
+    head(k, { text = "T:UI_SPT_G", item = { head = true, group = "UI_SPT_G", open = true,
         select = { kind = "group", id = "UI_SPT_G" } }, height = 24, index = 1 }, list)
     info(k, list)
     abilityRows(k, list)
@@ -231,11 +234,78 @@ local function callbacks(k)
     check(SF.getAbilitySlotId(k.p, 2) == "spt_alpha" and fake.views[#fake.views] == "main",
         "style page picker: Save puts it in the target slot and goes back")
     ap:onSave()
-    check(SF.getAbilitySlotId(k.p, 2) == nil, "style page picker: Save on its own slot clears it")
+    check(SF.getAbilitySlotId(k.p, 2) == "spt_alpha" and #fake.views == 2,
+        "style page picker: Save with the same ability keeps it in the slot and goes back")
+    ap:refresh(true)
+    check(ap.clearButton.visible and ap.clearButton.enabled, "style page picker: Clear is offered on a filled slot")
+    ap:onClear()
+    check(SF.getAbilitySlotId(k.p, 2) == nil, "style page picker: Clear empties the slot")
     ap:onBack()
     ap:onCancel()
-    check(#fake.views == 4, "style page picker: Back and Cancel go back to the sections")
+    check(#fake.views == 5, "style page picker: Back and Cancel go back to the sections")
     ap.slot = nil
+end
+
+-- Opened on a slot, with two groups: what's in it is picked and shown, its group first and open, the others folded.
+local function openedOnSlot(k)
+    local check, ap, SF, p = k.check, k.ap, k.SF, k.p
+    SF.registerAbility({ id = "spt_gamma", group = "UI_SPT_H", name = "UI_SPT_Gamma",
+        known = function(c) return c == p end, range = 3, aim = function(c) return c end })
+    local groups = SF.getAbilityGroups
+    SF.getAbilityGroups = function() return { "UI_SPT_G", "UI_SPT_H" } end
+    ap.folds = {}
+    local HEAD_G, HEAD_H = "T:UI_SPT_G:head:UI_SPT_G:group=UI_SPT_G", "T:UI_SPT_H:head:UI_SPT_H:group=UI_SPT_H"
+    local GAMMA = "T:UI_SPT_Gamma:ability:UI_SPT_H:ability=spt_gamma"
+    local ok, err = pcall(function()
+        SF.setAbilitySlot(p, 1, "spt_gamma")
+        SF.setAbilitySlot(p, 2, "spt_beta")
+        ap:open(1)
+        check(rowsText(ap.list) == HEAD_H .. "|" .. GAMMA .. "|" .. HEAD_G, "style page picker: the slot's ability's "
+            .. "group comes first and open, the other is folded (" .. rowsText(ap.list) .. ")")
+        check(ap.list.selected == 2 and ap:selectedAbility().id == "spt_gamma",
+            "style page picker: the slot's ability is picked, not the top one")
+        ap:onSave()
+        check(SF.getAbilitySlotId(p, 1) == "spt_gamma", "style page picker: opened and saved, the slot keeps it")
+        ap:open(2)
+        check(ap:selectedAbility().id == "spt_beta" and ap.list.selected == 3,
+            "style page picker: opened on another slot, that slot's ability is picked")
+
+        -- Folding its group by a click keeps the pick, and Save still saves it.
+        ap.list.selected = 1 -- what the game's list does before it calls back
+        ap:onClick(ap.list.items[1].item)
+        check(rowsText(ap.list) == HEAD_G .. "|" .. HEAD_H and ap.list.selected == -1,
+            "style page picker: a click folds the group (" .. rowsText(ap.list) .. ")")
+        check(ap:selectedAbility().id == "spt_beta" and ap.saveButton.title == "UI_SF_Save" and ap.saveButton.enabled,
+            "style page picker: the pick stays while its group is folded")
+        ap:onSave()
+        check(SF.getAbilitySlotId(p, 2) == "spt_beta", "style page picker: and Save keeps it in the slot")
+        ap:open(2)
+        check(ap.list.selected == 3, "style page picker: opened again, the group is open again")
+
+        -- An empty slot picks nothing, so Save can't fill it by accident.
+        ap:open(3)
+        check(ap:selectedAbility() == nil and ap.list.selected == -1 and not ap.saveButton.enabled
+            and not ap.clearButton.enabled,
+        "style page picker: an empty slot has nothing picked, Save and Clear are off")
+
+        -- A controller: down picks a group, and Save opens it.
+        ap.folds = {}
+        ap:refresh(true)
+        ap:onJoypadDirDown({})
+        check(ap.list.selected == 1 and ap.saveButton.title == "UI_SF_Abilities_Unfold" and ap.saveButton.enabled,
+            "style page picker: the controller's first step picks the top group, and Save offers to open it")
+        ap:onSave()
+        check(ap.list.items[1].item.open and ap.list.selected == 1 and ap.saveButton.title == "UI_SF_Abilities_Fold",
+            "style page picker: it opens, and offers to fold it")
+        ap:onJoypadDirDown({})
+        check(ap:selectedAbility().id == "spt_alpha" and ap.saveButton.title == "UI_SF_Save",
+            "style page picker: the next step picks its first ability, and Save saves again")
+    end)
+    SF.getAbilityGroups = groups
+    for slot = 1, SF.ABILITY_SLOTS do SF.setAbilitySlot(p, slot, nil) end
+    SF.getAbility("spt_gamma").known = function() return false end
+    ap.slot, ap.selected, ap.current, ap.folds = nil, nil, nil, {}
+    check(ok, "style page picker: opening on a slot runs without error: " .. tostring(err))
 end
 
 -- The picker lives in its own module, the page uses that class.
@@ -370,7 +440,26 @@ local function cleanUp(k)
     p.primary, p.secondary = nil, nil
 end
 
+-- A chain no style gives: a mod's chain source names what's held, a technique its ability (both used to throw).
+local function givenChains(k, page)
+    local SF, p, check = k.SF, k.p, k.check
+    local given
+    SF.registerChainSource("spt_source", function(c) return c == p and given or nil, "spell" end)
+    p.primary = k.T.Item("Base.Wand", { name = "Wand", weapon = true })
+    given = { "sf.1h_side" }
+    local ok, err = pcall(page.refresh, page, true)
+    local View = require "StyleFramework/SF_StyleView"
+    local view = View.readView(p)
+    check(ok and view.source == "source:spt_source:spell" and View.chainButtonLabel(view) == "Wand",
+        "style page: opens with a chain source's chain, named after what's held (" .. tostring(err) .. ")")
+    check(View.chainButtonLabel({ source = "technique:spt_alpha", holdName = "Wand" }) == View.tr("UI_SPT_Alpha"),
+        "style page: a technique's chain is named after it")
+    given, p.primary = nil, nil
+    page:refresh(true)
+end
+
 local function readViews(k, page)
+    givenChains(k, page)
     emptyViews(k, page)
     local want, key = heldViews(k, page)
     viewModule(k, page, want, key)
@@ -387,6 +476,7 @@ return function(T)
     refreshRows(k)
     drawRows(k)
     callbacks(k)
+    openedOnSlot(k)
     module(k)
     readViews(k, k.page)
     layout(k)

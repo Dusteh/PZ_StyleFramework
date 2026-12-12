@@ -76,8 +76,10 @@ function api.abilityCost(character, ability, heavy)
         cost = call(cost, character, heavy == true)
     end
     local out = {}
+    local share = SF._Progression.share(character, ability.id, "cost")
     for resource, amount in pairs(type(cost) == "table" and cost or {}) do
         amount = math.max(tonumber(amount) or 0, 0)
+        amount = amount * share
         if resource == "endurance" then
             amount = math.min(amount, 1)
         end
@@ -93,7 +95,7 @@ function api.abilityCooldown(character, ability)
     if type(value) == "function" then
         value = call(value, character)
     end
-    return math.max(tonumber(value) or 0, 0)
+    return math.max(tonumber(value) or 0, 0) * SF._Progression.share(character, ability.id, "cooldown")
 end
 
 -- Cooldowns: the caster's client keeps its own (the window shows it); the server keeps one per player too, so a
@@ -133,19 +135,7 @@ end
 -- translation key saying why not, and its argument (the seconds left, the resource lacking). A block ability is
 -- refused ("only with the guard"): the guard raises it (SF.useGuardAbility, SF_Block.lua).
 function api.useAbility(character, id)
-    local ok, why, arg = Abilities.use(character, id, false, false)
-    if ok then
-        pcall(function()
-            local tracks = SF.findTracksForAbility(id)
-            if tracks then
-                for _, trackId in ipairs(tracks) do
-                    SF.addProgressionPoints(character, trackId)
-                end
-            end
-        end)
-        return true
-    end
-    return ok, why, arg
+    return Abilities.use(character, id, false, false)
 end
 
 function api.useSneakAbility(character, id)

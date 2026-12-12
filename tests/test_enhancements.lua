@@ -2,7 +2,7 @@
 -- Loaded by tests/offline.lua, which passes a shared table: { check = check, Player = Player, SF = SF, ... }.
 local track_id = "test_track"
 local enh_id = "test_enh"
-local item_tag = "test_tag"
+local item_tag = "test:tag"
 
 -- Fixture: a local, living player stub with position, mod data, stats and animation variables.
 local function makePlayer(Player)
@@ -92,7 +92,8 @@ end
 -- 6-9. Item-tag lookup, ability tracks, multi-threshold jumps and mismatched targets.
 local function trackScenario(check, SF_E, p_test)
     -- 6. Test item tag track
-    local axe = { getFullType = function() return "Base.Axe" end, hasTag = function(_, tag) return tag == item_tag end }
+    local axe = { getFullType = function() return "Base.Axe" end,
+        hasTag = function(_, tag) return tag.id == item_tag end }
     local axe_tracks = SF_E.findTracksForItem(axe)
     local found_tag_track = false
     for _, tid in ipairs(axe_tracks) do if tid == "item_tag_track" then found_tag_track = true end end

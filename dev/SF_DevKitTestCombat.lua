@@ -12,8 +12,20 @@
 --   SFTest.enhancements()  Progression and enhancements (SF_Enhancements.lua), at once, on the dev kit's sfdev_track
 --                    and sfdev_enh: registered (a track for the katana), slot 1 locked with no points, 2 points
 --                    unlock it, sfdev_enh equips there, slot 2 stays locked, SFDevKit.enhancements() lists it, it
---                    unequips. Your state on sfdev_track is put back. Results added to the same log, ending with
---                    "enhancements: N checks, 0 failed".
+--                    unequips; then Dev: Spark's points, and its halved
+--                    cooldown with sfdev_enh. Your state on sfdev_track is put back. Results added to the same
+--                    log, ending with "enhancements: N checks, 0 failed".
+--   SFTest.progressWindow()  The Styles tab's progress view, at once, with an ability active that has a track: its
+--                    track is first and open, the next is folded, and a click folds and opens each. The window is left
+--                    open
+--                    to look at. Same log.
+--   SFTest.cooldownBar()  The overhead cooldown bar, 6 seconds, with an ability in a slot: a pretend cooldown and two
+--                    lines of text over your head, for you to see they don't touch. Zoom in and out meanwhile. Same
+--                    log.
+--   SFTest.abilityPicker()  The Styles tab's ability picker, at once, with two abilities known: opened on slot 1 with
+--                    the last one in it, that one is picked and its group is first and open; Save keeps it; Clear
+--                    empties
+--                    the slot. Your slots are put back, and the picker is left open on slot 1. Same log.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 
@@ -208,6 +220,27 @@ local function enhancementSteps(p, track, enh, check)
     check(not ok, "an empty slot can't be unequipped")
 end
 
+-- Dev: Spark's points through its real effect, and the enhancement's worth.
+local function growthSteps(p, track, enh, check)
+    SF.awardAbilityProgression(p, "sf_dev_spark")
+    local points = SF.getProgression(p, track).points
+    check(points == SF.progressionRate(), "a use of Dev: Spark gives its point (" .. tostring(points) .. ")")
+    local later = SF.awardOnce(p, "sf_dev_spark")
+    later()
+    later()
+    check(SF.getProgression(p, track).points == 2 * SF.progressionRate(), "work that lands later gives it once")
+    SF._Progression.hit(p, "Base.Katana")
+    check(SF.getProgression(p, track).points == 3 * SF.progressionRate(), "a katana's hit gives its point")
+    SF.attackHit(p, p, p:getPrimaryHandItem())
+    check(SF.getProgression(p, track).points == 3 * SF.progressionRate(), "no swing, no target: no point")
+    SF.setProgressionPoints(p, track, 3, true)
+    local spark = SF.getAbility("sf_dev_spark")
+    local plain = SF.abilityCooldown(p, spark)
+    SF.equipEnhancement(p, track, 1, enh)
+    check(SF.getAbilityStat(p, "sf_dev_spark", "cooldown") == -50 and SF.abilityCooldown(p, spark) == plain / 2,
+        "sfdev_enh halves Dev: Spark's cooldown")
+end
+
 function SFTest.enhancements()
     local p = getSpecificPlayer(0)
     if not p then print("[SFTest] no player 0") return false end
@@ -224,9 +257,204 @@ function SFTest.enhancements()
     local was = progression[track]
     progression[track] = nil
     local ran, err = pcall(enhancementSteps, p, track, enh, check)
+    progression[track] = nil
+    if ran then
+        ran, err = pcall(growthSteps, p, track, enh, check)
+    end
     progression[track] = was
     if not ran then check(false, "error: " .. tostring(err)) end
     local summary = string.format("Style Framework enhancements: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    writeTestLog(lines, true)
+    return fails == 0
+end
+
+local function progressSteps(p, view, check)
+    local function rowOf(id)
+        for i, item in ipairs(view.list.items) do
+            if item.item.kind == "track" and item.item.id == id then return item.item, i end
+        end
+    end
+    local ids = require("StyleFramework/SF_ProgressionView").tracksFor(p)
+    local ability = SF.getActiveAbilityId(p)
+    local first = SF.getProgressionTrack(ids[1])
+    check(first ~= nil and (first.abilities or {})[ability] ~= nil,
+        "the active ability's track comes first (" .. tostring(ability) .. ", " .. tostring(ids[1]) .. ")")
+    check(rowOf(ids[1]).open == true, "its enhancements show")
+    if ids[2] and not (SF.getProgressionTrack(ids[2]).abilities or {})[ability] then
+        check(rowOf(ids[2]).open == false, "the next track is folded")
+        view:onClick(rowOf(ids[2]))
+        check(rowOf(ids[2]).open == true, "a click opens it")
+        view:onClick(rowOf(ids[2]))
+        check(rowOf(ids[2]).open == false, "and another folds it")
+    end
+end
+
+function SFTest.progressWindow()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local ran, err = pcall(function()
+        SF.openAbilitiesTab(p)
+        local window = getPlayerInfoPanel(p:getPlayerNum())
+        local page = window and window.sfStylePage
+        check(page ~= nil, "the Styles tab opens")
+        page:openProgression()
+        local view = page.progressionView
+        view.folds = {}
+        view:refresh(true)
+        progressSteps(p, view, check)
+    end)
+    if not ran then check(false, "error (have an ability with a track active): " .. tostring(err)) end
+    local summary = string.format("Style Framework progress window: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    writeTestLog(lines, true)
+    return fails == 0
+end
+
+local BAR_SECONDS = 6
+
+function SFTest.cooldownBar()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local slotted = false
+    for slot = 1, SF.ABILITY_SLOTS do slotted = slotted or SF.getAbilitySlot(p, slot) ~= nil end
+    local _, y, _, h, line = SF.cooldownBarBox(p)
+    local ok = slotted and y - 1 >= line
+    local result = not slotted and "FAIL put an ability in a slot first"
+        or string.format("%s the bar (%.1f to %.1f) is under the text's line (%.1f)", ok and "ok  " or "FAIL", y - 1,
+            y + h + 1, line)
+    local summary = string.format("Style Framework cooldown bar: 1 checks, %d failed", ok and 0 or 1)
+    print("[SFTest] " .. result)
+    print("[SFTest] " .. summary)
+    writeTestLog({ result, summary }, true)
+    if not slotted then return false end
+
+    local left, total = SF.abilityCooldownLeft, SF.abilityCooldown
+    local ends = getTimestampMs() + BAR_SECONDS * 1000
+    local function pretend() return math.max(0, (ends - getTimestampMs()) / 1000) end
+    local function whole() return BAR_SECONDS end
+    SF.abilityCooldownLeft, SF.abilityCooldown = pretend, whole
+    HaloTextHelper.addGoodText(p, "Cooldown bar test")
+    HaloTextHelper.addBadText(p, "A second line")
+    local function finish()
+        if getTimestampMs() < ends then return end
+        Events.OnTick.Remove(finish)
+        if SF.abilityCooldownLeft == pretend then SF.abilityCooldownLeft = left end
+        if SF.abilityCooldown == whole then SF.abilityCooldown = total end
+        print("[SFTest] cooldown bar: done")
+    end
+    Events.OnTick.Add(finish)
+    return ok
+end
+
+local function pickerSteps(p, page, id, check)
+    local picker = page.abilityPicker
+    SF.setAbilitySlot(p, 1, id)
+    page:openAbilities(1)
+    local top, picked = picker.list.items[1].item, picker.list.items[picker.list.selected]
+    check(top.head == true and top.open == true and top.group == SF.getAbility(id).group,
+        "its group is first and open (" .. tostring(top.group) .. ")")
+    check(picked ~= nil and picked.item.ability ~= nil and picked.item.ability.id == id, id .. " is picked")
+    picker:onSave()
+    check(SF.getAbilitySlotId(p, 1) == id, "Save keeps it in the slot")
+    page:openAbilities(1)
+    picker:onClick(picker.list.items[1].item)
+    check(picker.list.items[1].item.open == false, "a click folds the group")
+    picker:onSave()
+    check(SF.getAbilitySlotId(p, 1) == id, "Save keeps it with the group folded too")
+    page:openAbilities(1)
+    picker:onClear()
+    check(SF.getAbilitySlotId(p, 1) == nil, "Clear empties the slot")
+end
+
+function SFTest.abilityPicker()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local was = {}
+    for slot = 1, SF.ABILITY_SLOTS do was[slot] = SF.getAbilitySlotId(p, slot) end
+    local known, page = SF.knownAbilities(p), nil
+    local ran, err = pcall(function()
+        check(#known >= 2, "two abilities are known")
+        SF.openAbilitiesTab(p)
+        local window = getPlayerInfoPanel(p:getPlayerNum())
+        page = window and window.sfStylePage
+        check(page ~= nil, "the Styles tab opens")
+        pickerSteps(p, page, known[#known].id, check)
+    end)
+    -- Straight into the saved slots: setAbilitySlot refuses an ability that isn't available now.
+    SF.setAbilitySlot(p, 1, nil)
+    for slot = 1, SF.ABILITY_SLOTS do p:getModData().SFAbilities.slots[slot] = was[slot] end
+    if not ran then check(false, "error: " .. tostring(err)) end
+    if page then page:openAbilities(1) end
+    local summary = string.format("Style Framework ability picker: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    writeTestLog(lines, true)
+    return fails == 0
+end
+
+-- A mastery on one of the game's own skills (the dev kit adds none), and a pose that opens with one. What's awarded is
+-- caught before it reaches the player.
+local function masterySteps(p, id, check)
+    local perk = SF.getMasteryPerk(id)
+    check(perk ~= nil, "the skill is found by its id")
+    local level = SF.getMasteryLevel(p, id)
+    check(level == p:getPerkLevel(perk), "its level is the player's (" .. tostring(level) .. ")")
+    check(math.abs(SF.masteryScale(p, id, "power") - (1 + level * 0.1)) < 0.001, "the power scale follows it")
+    check(SF.masteryScale(p, id, "nothing") == 1, "a scale it hasn't got is 1")
+    local asked, real = nil, addXp
+    addXp = function(who, which, amount) asked = { who = who, which = which, amount = amount } end
+    local ok, err = pcall(SF.awardAbilityProgression, p, "sf_dev_spark")
+    addXp = real
+    check(ok and asked ~= nil and asked.who == p and asked.which == perk and asked.amount == 20,
+        "a use of Dev: Spark asks for its experience (" .. tostring(not ok and err or asked and asked.amount) .. ")")
+    local hold = SF.getHold(p)
+    local was = SF.getRestPick(p, hold)
+    local open = SF.getRestPoseInfo("sf.dev_mastery")
+    SFTest._masteryOpen = false
+    SF.setRestPose(p, hold, "sf.dev_mastery")
+    check(not SF.poseKnown(p, open) and SF.getRestPose(p, hold) ~= open, "a pose still to be earned isn't used")
+    SFTest._masteryOpen = true
+    check(hold == "empty" or SF.getRestPose(p, hold) == open, "once earned, it is")
+    SF.setRestPose(p, hold, was)
+end
+
+function SFTest.mastery()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local id = "sf_dev_mastery"
+    if not SF.getMastery(id) then
+        SF.registerMastery{ id = id, perk = "Cooking", xp = 10, points = { sf_dev_spark = 2 },
+            scales = { power = function(level) return 1 + level * 0.1 end } }
+        SF.registerRestPose{ id = "sf.dev_mastery", clip = "Bob_Idle", name = "Dev: earned",
+            known = function() return SFTest._masteryOpen == true end }
+    end
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local ran, err = pcall(masterySteps, p, id, check)
+    if not ran then check(false, "error: " .. tostring(err)) end
+    local summary = string.format("Style Framework mastery: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
     writeTestLog(lines, true)

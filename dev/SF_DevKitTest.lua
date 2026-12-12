@@ -82,6 +82,24 @@ local function checkRegistries(t)
     check(not okMissing or missing == nil, "an unknown tag gives nil or an error (both mean no match)")
 end
 
+local function checkFlashes(t)
+    -- The options that turn flashes off (SF_Flash.lua), the game's and ours, and the limit.
+    local check = t.check
+    local core = getCore()
+    check(core.getOptionDisableLightningDuringStorms ~= nil, "the game's Disable Lightning During Storms can be read")
+    check(StyleFrameworkOptions.reduceFlashing ~= nil, "Options > Mods > Style Framework has Reduce flashing")
+    if SF.reducedFlashing() then
+        check(not SF.mayFlash(), "flashing is reduced: no flash is allowed")
+    else
+        SF._Flash.EVERY_MS, t.flashEvery = 60000, SF._Flash.EVERY_MS
+        SF.mayFlash()
+        local same = SF._Flash.SAME_MS
+        SF._Flash.SAME_MS = -1
+        check(not SF.mayFlash(), "a second flash straight after isn't allowed")
+        SF._Flash.EVERY_MS, SF._Flash.SAME_MS = t.flashEvery, same
+    end
+end
+
 local function checkPreviewScene(t)
     local check, lines = t.check, t.lines
     -- The chain editor's preview: the game's 3D scene and the editor AnimSet it loops clips in, and with the
@@ -259,6 +277,11 @@ local function checkStylesTab(t)
                 "the Styles page has a section per input (attack/aim/guard/sneak/rest + HK)")
             check(page.mainButtons.guard.ability:isEnabled() and not page.mainButtons.hk1.chain:isEnabled(),
                 "the guard ability opens the block pick; HK chains are placeholders")
+            local View = require "StyleFramework/SF_StyleView"
+            for _, source in ipairs({ "source:some_mod:", "technique:sf_dev_spark" }) do
+                local named = View.chainButtonLabel({ source = source, holdName = "Held" })
+                check(type(named) == "string" and named ~= "", "the chain button names a chain from " .. source)
+            end
             page:openAbilities(1)
             check(page.view == "abilities" and page.abilityPicker.slot == 1, "the HK row opens the picker on its slot")
             page:setView("main")
@@ -392,7 +415,8 @@ local function checkCursorTargeting(t)
     end
 end
 
-local AREAS = { checkRegistries, checkPreviewScene, checkItemMatches, checkGrips, checkAcceptance, checkAttacks,
+local AREAS = { checkRegistries, checkPreviewScene, checkFlashes, checkItemMatches,
+    checkGrips, checkAcceptance, checkAttacks,
     checkLoadout, checkVariables, checkAbilities, checkDodge, checkTechniques, checkNpcTargets, checkNpcDamage,
     checkCursorTargeting }
 
