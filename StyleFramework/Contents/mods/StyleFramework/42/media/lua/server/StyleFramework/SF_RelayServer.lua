@@ -124,6 +124,7 @@ local function onClientCommand(module, command, player, args)
     elseif command == "shrineSummonRequest" then
         relaySummon(player, args)
     elseif command == "equipEnhancement" then
+        args = type(args) == "table" and args or {} -- a malformed message is ignored below, never an error
         local trackId = args.trackId
         local slotIndex = args.slotIndex
         local enhId = args.enhId
@@ -141,6 +142,7 @@ local function onClientCommand(module, command, player, args)
             end
         end
     elseif command == "unequipEnhancement" then
+        args = type(args) == "table" and args or {} -- a malformed message is ignored below, never an error
         local trackId = args.trackId
         local slotIndex = args.slotIndex
         if type(trackId) == "string" and type(slotIndex) == "number" then

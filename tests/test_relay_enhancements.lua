@@ -147,6 +147,21 @@ local function rejectedRequests(T, net, s)
 end
 
 -- A relayed change for the local player itself is ignored (it applied it already).
+-- A malformed enhancement command (no args, or not a table) is ignored, never a Lua error on the server.
+local function malformedIgnored(T, net, s)
+    net.mode = "server"
+    local sent = #net.toClients
+    for _, command in ipairs({ "equipEnhancement", "unequipEnhancement" }) do
+        for _, args in ipairs({ false, "x", 7 }) do
+            local ok, err = pcall(net.fire, "OnClientCommand", net.Relay.MODULE, command, s.onServer,
+                args or nil)
+            T.check(ok, "relay enh: " .. command .. " with " .. tostring(args or "no") .. " args is ignored: "
+                .. tostring(err))
+        end
+    end
+    T.check(#net.toClients == sent, "relay enh: and nothing is relayed for them")
+end
+
 local function ownRelayIgnored(T, net, s)
     net.mode = "client"
     net.byOnlineID[55] = s.mine
@@ -254,6 +269,7 @@ return function(T)
         unequipRelay(T, net, s)
         rejectedRequests(T, net, s)
         ownRelayIgnored(T, net, s)
+        malformedIgnored(T, net, s)
         growth(T, net, s)
     end)
 
