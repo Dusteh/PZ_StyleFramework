@@ -403,18 +403,26 @@ end
 
 -- Multiplayer Summon Accept/Decline Prompt (prepared for multiplayer, untested in live MP) -----------------------
 
+-- A summon offer's place: x and y numbers, z a number or left out. Anything else moves no one.
+local function validPlace(x, y, z)
+    return type(x) == "number" and type(y) == "number" and (z == nil or type(z) == "number")
+end
+
+-- Moves p beside the summoner at x, y, z.
+local function teleportBeside(p, x, y, z)
+    local tx, ty, tz = math.floor(x) + 1.5, math.floor(y) + 0.5, math.floor(z or 0)
+    if p.teleportTo then
+        p:teleportTo(tx, ty, tz)
+    else
+        p:setX(tx); p:setY(ty); p:setZ(tz)
+        if p.setLx then p:setLx(tx); p:setLy(ty); p:setLz(tz) end
+    end
+end
+
 function UI.promptSummon(fromName, targetPlayer, x, y, z, allowDecline)
     local p = targetPlayer or (getSpecificPlayer and getSpecificPlayer(0))
-    if not p or type(x) ~= "number" or type(y) ~= "number" or (z ~= nil and type(z) ~= "number") then return end
-    local function doTp()
-        local tx, ty, tz = math.floor(x) + 1.5, math.floor(y) + 0.5, math.floor(z or 0)
-        if p.teleportTo then
-            p:teleportTo(tx, ty, tz)
-        else
-            p:setX(tx); p:setY(ty); p:setZ(tz)
-            if p.setLx then p:setLx(tx); p:setLy(ty); p:setLz(tz) end
-        end
-    end
+    if not p or not validPlace(x, y, z) then return end
+    local function doTp() teleportBeside(p, x, y, z) end
     if allowDecline == false then
         doTp()
         return
