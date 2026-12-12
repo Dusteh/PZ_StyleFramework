@@ -220,7 +220,7 @@ local function testShrineUI()
     for _, name in ipairs(SHRINE_PRELOAD) do package.preload[name] = function() end end
     local ok, err = pcall(function()
         shrineStubs()
-        getTextOrNull = nil -- no translations: the window shows its English fallbacks (tests/test_shrine_text.lua)
+        getTextOrNull = nil -- no translations here (put back after): the window's English fallbacks
         runClient("StyleFramework/SF_ShrineUI.lua", SHRINE_EVENTS)
         testRefreshItems()
         testRefreshOthers()

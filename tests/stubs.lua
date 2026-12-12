@@ -157,6 +157,14 @@ getScriptManager = function()
     return { FindItem = function(_, key) return knownScripts[key] and {} or nil end }
 end
 
+-- The game's translations, for every test file: getText echoes the key and its arguments; getTextOrNull answers
+-- "T:<key>" for a UI_ key and nil otherwise. A file that wants no translations (the English fallbacks) sets its own
+-- and puts these back.
+getText = function(key, a, b)
+    return key .. (a and (" " .. tostring(a)) or "") .. (b and (" " .. tostring(b)) or "")
+end
+getTextOrNull = function(key) return key:find("^UI_") and ("T:" .. key) or nil end
+
 local clock = 0
 getTimestampMs = function() return clock end
 CharacterStat = { ENDURANCE = "ENDURANCE", FATIGUE = "FATIGUE", CONSTITUTION = "CONSTITUTION", STRONG = "STRONG",
