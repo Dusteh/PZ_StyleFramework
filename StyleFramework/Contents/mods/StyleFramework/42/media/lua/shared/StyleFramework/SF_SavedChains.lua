@@ -98,7 +98,9 @@ function api.saveChain(character, name, refs)
         end
     end
     if SF.trace then
-        print("[StyleFramework] chain_saved name=" .. clean .. " player=" .. tostring(character:getPlayerNum()))
+        if SF.trace then
+            print("[StyleFramework] chain_saved name=" .. clean .. " player=" .. tostring(character:getPlayerNum()))
+        end
     end
     return clean
 end
@@ -154,7 +156,9 @@ function api.useSavedChain(character, name)
     end
     SF._choices(character).chainName = name
     if SF.trace then
-        print("[StyleFramework] chain_used name=" .. name .. " player=" .. tostring(character:getPlayerNum()))
+        if SF.trace then
+            print("[StyleFramework] chain_used name=" .. name .. " player=" .. tostring(character:getPlayerNum()))
+        end
     end
     return true
 end

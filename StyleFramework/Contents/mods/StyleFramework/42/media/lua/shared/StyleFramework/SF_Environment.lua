@@ -259,8 +259,10 @@ function SF.repairObject(character, obj, share)
     local after = math.min(max, before + math.max(1, math.ceil(max * (tonumber(share) or 0))))
     target:setHealth(after)
     syncObject(target)
-    print("[StyleFramework] object_repaired object=" .. objectName(target) .. " before=" .. before .. " after=" .. after
-        .. " max=" .. max)
+    if SF.trace then
+        print("[StyleFramework] object_repaired object=" .. objectName(target) .. " before=" .. before
+            .. " after=" .. after .. " max=" .. max)
+    end
     return true, { before = before, after = after, max = max }
 end
 
@@ -278,8 +280,10 @@ function SF.restoreObject(character, obj)
         local was = target:isSmashed()
         target:setSmashed(false)
         syncObject(target)
-        print("[StyleFramework] object_restored object=" .. objectName(target) .. " smashed=" .. tostring(was)
-            .. " before=" .. before .. " after=" .. target:getHealth())
+        if SF.trace then
+            print("[StyleFramework] object_restored object=" .. objectName(target) .. " smashed=" .. tostring(was)
+                .. " before=" .. before .. " after=" .. target:getHealth())
+        end
         return true, { before = before, after = target:getHealth(), unsmashed = was }
     end
     if target:isDestroyed() then
@@ -294,7 +298,10 @@ function SF.restoreObject(character, obj)
     end
     target:setHealth(max)
     syncObject(target)
-    print("[StyleFramework] object_restored object=" .. objectName(target) .. " before=" .. before .. " after=" .. max)
+    if SF.trace then
+        print("[StyleFramework] object_restored object=" .. objectName(target) .. " before=" .. before
+            .. " after=" .. max)
+    end
     return true, { before = before, after = max, max = max }
 end
 
@@ -329,8 +336,10 @@ function SF.damageObject(character, obj, amount)
         destroy({ character = character, rules = {}, struck = 0 }, target)
         broke = true
     end
-    print("[StyleFramework] object_damaged object=" .. name .. " before=" .. before .. " after=" .. after
-        .. " broke=" .. tostring(broke))
+    if SF.trace then
+        print("[StyleFramework] object_damaged object=" .. name .. " before=" .. before .. " after=" .. after
+            .. " broke=" .. tostring(broke))
+    end
     return true, { before = before, after = after, broke = broke }
 end
 

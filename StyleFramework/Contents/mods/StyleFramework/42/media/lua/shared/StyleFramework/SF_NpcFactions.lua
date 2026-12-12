@@ -430,7 +430,10 @@ function SF.setNpcApplyListFaction(listId, factionKey, enabled)
             })
         end
     end
-    print(string.format("[StyleFramework] npc_apply_list list=%s faction=%s on=%s", listId, factionKey, tostring(on)))
+    if SF.trace then
+        print(string.format("[StyleFramework] npc_apply_list list=%s faction=%s on=%s", listId, factionKey,
+            tostring(on)))
+    end
     return true
 end
 
