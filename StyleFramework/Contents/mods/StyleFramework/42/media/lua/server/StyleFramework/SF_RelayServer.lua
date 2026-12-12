@@ -15,6 +15,58 @@ local function runEffect(player, args)
     Effects.serverRun(player, Effects.clean(args), true)
 end
 
+-- A shrine summon (SF_Summon.lua's relaySummon). The client only names whom to summon: the server takes the place
+-- from where the sender stands, makes sure the sender is at a shrine, always lets the target decline, and hears one
+-- request per sender each SUMMON_GAP_MS. A client's x, y, z and allowDecline are never used, so no client can pull
+-- another player somewhere of its choosing.
+local SUMMON_GAP_MS = 10000
+local SUMMON_SHRINE_RADIUS = 2.2 -- as SF_ShrineUI.lua finds the shrine the player uses
+local lastSummon = {} -- online id -> time of the last request the server passed on
+
+local function onlinePlayerNamed(name)
+    local plist = getOnlinePlayers and getOnlinePlayers()
+    if not plist then return nil end
+    for i = 0, plist:size() - 1 do
+        local p = plist:get(i)
+        if p and p:getUsername() == name then return p end
+    end
+    return nil
+end
+
+local function refuseSummon(player, reason)
+    if SF.trace then
+        print("[StyleFramework] shrine_summon_refused player=" .. tostring(player:getUsername())
+            .. " reason=" .. reason)
+    end
+    return false
+end
+
+local function relaySummon(player, args)
+    if type(args) ~= "table" or type(args.targetUsername) ~= "string" then
+        return refuseSummon(player, "bad_args")
+    end
+    local target = onlinePlayerNamed(args.targetUsername)
+    if not target or target == player then
+        return refuseSummon(player, "no_target")
+    end
+    -- SF_Shrines.lua (shared) defines SF.findNearbyShrine; without it no summon is passed on.
+    if not (SF.findNearbyShrine and SF.findNearbyShrine(player, SUMMON_SHRINE_RADIUS)) then
+        return refuseSummon(player, "not_at_shrine")
+    end
+    local id, now = player:getOnlineID(), getTimestampMs()
+    if lastSummon[id] and now - lastSummon[id] < SUMMON_GAP_MS then
+        return refuseSummon(player, "too_soon")
+    end
+    lastSummon[id] = now
+    sendServerCommand(target, Relay.MODULE, "shrineSummonOffer", {
+        from = player:getUsername(),
+        x = player:getX(), y = player:getY(), z = math.floor(player:getZ()),
+        allowDecline = true,
+    })
+    return true
+end
+SF._relaySummon = relaySummon -- for the dev kit's SFTest.summonGuard()
+
 -- A hit the game decided on the server (it may, for a gun) runs the item's layer here, and counts toward the item's
 -- tracks (once, should the client tell of it too).
 Events.OnWeaponHitCharacter.Add(function(character, target, weapon, damage)
@@ -69,22 +121,7 @@ local function onClientCommand(module, command, player, args)
             end
         end
     elseif command == "shrineSummonRequest" then
-        if type(args) == "table" and type(args.targetUsername) == "string" then
-            local plist = getOnlinePlayers and getOnlinePlayers()
-            if plist then
-                for i = 0, plist:size() - 1 do
-                    local tp = plist:get(i)
-                    if tp and tp:getUsername() == args.targetUsername then
-                        sendServerCommand(tp, Relay.MODULE, "shrineSummonOffer", {
-                            from = player:getUsername(),
-                            x = args.x, y = args.y, z = args.z,
-                            allowDecline = args.allowDecline ~= false,
-                        })
-                        break
-                    end
-                end
-            end
-        end
+        relaySummon(player, args)
     elseif command == "equipEnhancement" then
         local trackId = args.trackId
         local slotIndex = args.slotIndex

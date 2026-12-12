@@ -388,7 +388,7 @@ end
 
 function UI.promptSummon(fromName, targetPlayer, x, y, z, allowDecline)
     local p = targetPlayer or (getSpecificPlayer and getSpecificPlayer(0))
-    if not p then return end
+    if not p or type(x) ~= "number" or type(y) ~= "number" or (z ~= nil and type(z) ~= "number") then return end
     local function doTp()
         local tx, ty, tz = math.floor(x) + 1.5, math.floor(y) + 0.5, math.floor(z or 0)
         if p.teleportTo then
