@@ -372,7 +372,9 @@ function SFProgressionView.announce(character, trackId, oldPoints, newPoints)
     local track = SF.getProgressionTrack(trackId)
     for _, threshold in ipairs(track.thresholds) do
         if oldPoints < threshold and newPoints >= threshold then
-            print("[StyleFramework] progress_slot_opened track=" .. trackId .. " threshold=" .. threshold)
+            if SF.trace then
+                print("[StyleFramework] progress_slot_opened track=" .. trackId .. " threshold=" .. threshold)
+            end
             if HaloTextHelper then
                 HaloTextHelper.addGoodText(character, getText("UI_SF_Progress_SlotOpened", tr(track.name)))
             end

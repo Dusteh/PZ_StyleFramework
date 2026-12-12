@@ -74,7 +74,9 @@ function SF.sense(viewer, radius, ms, colour)
     view.radius, view.colour = radius, colour or { 1, 1, 1 }
     view.nextMs = getTimestampMs() + Sense.REFRESH_MS
     refresh(viewer, view)
-    print("[StyleFramework] sensed count=" .. view.count .. " radius=" .. radius)
+    if SF.trace then
+        print("[StyleFramework] sensed count=" .. view.count .. " radius=" .. radius)
+    end
     return view.count
 end
 

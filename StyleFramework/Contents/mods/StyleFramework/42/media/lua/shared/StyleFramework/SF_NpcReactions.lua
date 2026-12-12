@@ -75,8 +75,10 @@ local function ended(npc, how, run)
     runningCount = runningCount - 1
     local outcome = { how = how, ms = run.ms, entered = run.entered }
     if SF.trace then
-        print(string.format("[StyleFramework] npc_reaction_end id=%s npc=%s how=%s ms=%d entered=%s", run.id,
-            tostring(SF.npcId(npc)), how, run.ms, tostring(run.entered)))
+        if SF.trace then
+            print(string.format("[StyleFramework] npc_reaction_end id=%s npc=%s how=%s ms=%d entered=%s", run.id,
+                tostring(SF.npcId(npc)), how, run.ms, tostring(run.entered)))
+        end
     end
     for _, fn in ipairs(endListeners) do
         pcall(fn, npc, run.id, outcome)
@@ -135,8 +137,10 @@ function api.playNpcReaction(npc, id)
         played = true
     end
     if SF.trace then
-        print("[StyleFramework] npc_reaction id=" .. id .. " npc=" .. tostring(SF.npcId(npc)) .. " played=" ..
-            tostring(played))
+        if SF.trace then
+            print("[StyleFramework] npc_reaction id=" .. id .. " npc=" .. tostring(SF.npcId(npc)) .. " played=" ..
+                tostring(played))
+        end
     end
     return played
 end
@@ -239,7 +243,9 @@ function api.healNpc(npc, share)
     if type(result) ~= "table" then
         return false, tostring(result)
     end
-    print("[StyleFramework] npc_healed mod=" .. kindId .. " share=" .. string.format("%.2f", share))
+    if SF.trace then
+        print("[StyleFramework] npc_healed mod=" .. kindId .. " share=" .. string.format("%.2f", share))
+    end
     return true, result
 end
 
@@ -282,7 +288,9 @@ function api.killNpc(npc, attacker)
     if not npc or npc:isDead() or not SF.isNpc(npc) then return false end
     Npcs.callKind(npc, "damage", npc, attacker, 1)
     if not npc:isDead() then npc:Kill(attacker) end
-    print("[StyleFramework] npc_killed mod=" .. tostring(SF.npcKind(npc)))
+    if SF.trace then
+        print("[StyleFramework] npc_killed mod=" .. tostring(SF.npcKind(npc)))
+    end
     return npc:isDead()
 end
 
@@ -298,12 +306,17 @@ function api.damageNpc(npc, attacker, share)
     end
     local ok, result = call(kind, "damage", npc, attacker, share)
     if ok and type(result) == "table" then
-        print("[StyleFramework] npc_damaged mod=" .. kindId .. " share=" .. string.format("%.2f", share))
+        if SF.trace then
+            print("[StyleFramework] npc_damaged mod=" .. kindId .. " share=" .. string.format("%.2f", share))
+        end
         return true, result
     end
     local okBody, body = pcall(bodyDamage, npc, attacker, share)
     if okBody and body then
-        print("[StyleFramework] npc_damaged mod=" .. kindId .. " share=" .. string.format("%.2f", share) .. " via=body")
+        if SF.trace then
+            print("[StyleFramework] npc_damaged mod=" .. kindId .. " share=" .. string.format("%.2f", share)
+                .. " via=body")
+        end
         return true, body
     end
     return false, okBody and "no_damage" or "failed"

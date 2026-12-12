@@ -350,6 +350,10 @@ local function healing()
         "healNpc: none or dead: not needed")
     check(select(2, SF.healNpc(newBody({}), 0.5)) == "no_heal", "healNpc: not an NPC: no heal")
     local n = newBody({ tnpcsKind = true, healResult = { hp = 1 } })
+    local quiet = capture()
+    SF.healNpc(n, 0.5)
+    check(#quiet == 0, "healNpc: prints nothing unless SF.trace is on")
+    local trace = SF.trace; SF.trace = true
     local printed = capture()
     local ok, r = SF.healNpc(n, 2)
     check(ok == true and r == n.healResult and n.healShare == 1
@@ -357,6 +361,7 @@ local function healing()
     SF.healNpc(n, "x")
     check(n.healShare == 0 and saw(printed, "[StyleFramework] npc_healed mod=tnpcs_kind share=0.00"),
         "healNpc: a bad share is none")
+    SF.trace = trace
     for _, case in ipairs({ { nil, "no_heal" }, { "not_needed", "not_needed" }, { 5, "5" }, { {}, "failed", 1 } }) do
         n.healResult, n.healMode = case[1], case[3] and "error"
         local okR, why = SF.healNpc(n, 0.5)
@@ -382,6 +387,10 @@ local function damage()
         and select(2, SF.damageNpc(newBody({ dead = true }), nil, 0.5)) == "dead", "damageNpc: none or dead")
     check(select(2, SF.damageNpc(newBody({}), nil, 0.5)) == "not_npc", "damageNpc: not an NPC")
     local n = newBody({ tnpcsKind = true, damageResult = { hit = 1 } })
+    local quiet = capture()
+    SF.damageNpc(n, nil, 0.25)
+    check(#quiet == 0, "damageNpc: prints nothing unless SF.trace is on")
+    local trace = SF.trace; SF.trace = true
     local printed = capture()
     local ok, r = SF.damageNpc(n, nil, 0.25)
     check(ok == true and r == n.damageResult and n.damageShare == 0.25
@@ -394,6 +403,7 @@ local function damage()
     check(okB == true and type(rB) == "table" and next(rB) == nil and b.attackedBy == attacker and not b.dead
         and saw(printed, "[StyleFramework] npc_damaged mod=tnpcs_kind share=0.30 via=body"),
         "damageNpc: else through its body damage")
+    SF.trace = trace
     local k = newBody({ tnpcsKind = true, getBodyDamage = bodyDamageOf(50) })
     SF.damageNpc(k, attacker, 0.6)
     check(k.dead and k.killedBy == attacker, "damageNpc: none left kills it")
