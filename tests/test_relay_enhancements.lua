@@ -188,19 +188,33 @@ local function growth(T, net, s)
     net.fire("OnServerCommand", told.module, told.command, told.args)
     check(points(s.mine) == 2, "relay growth: the caster's client takes the server's points")
 
-    -- A hit: asked of the server, which looks at what's held there, at most one each gap.
+    -- A hit: the server counts the hit it applies itself, by what's held there, at most one each gap. A client
+    -- asks for nothing, and one that does ("progressHit", from an older version or a cheat) gets nothing.
+    local asked = #net.toServer
     SF._Progression.hit(s.mine, T.katana)
-    sent = net.toServer[#net.toServer]
-    check(sent.command == "progressHit" and points(s.mine) == 2, "relay growth: a client asks for its hit")
+    check(#net.toServer == asked and points(s.mine) == 2, "relay growth: a client sends nothing for its hit")
     net.mode = "server"
-    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
+    local target = T.Player(9)
+    local function serverSees(weapon)
+        net.fire("OnWeaponHitCharacter", s.onServer, target, weapon, 1)
+    end
+    s.onServer:hold(T.katana, T.katana)
+    for _ = 1, 20 do
+        net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, {})
+        T.advanceClock(300)
+    end
+    check(points(s.onServer) == 2, "relay growth: spamming progressHit with no hit gives nothing")
+    s.onServer:hold(nil, nil)
+    serverSees(T.katana)
     check(points(s.onServer) == 2, "relay growth: no points for a hit with empty hands there")
     s.onServer:hold(T.katana, T.katana)
-    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
-    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
-    check(points(s.onServer) == 3, "relay growth: one hit each gap (got " .. points(s.onServer) .. ")")
+    serverSees(T.katana)
+    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, {})
+    serverSees(T.katana)
+    check(points(s.onServer) == 3,
+        "relay growth: a real hit counts once, one each gap (got " .. points(s.onServer) .. ")")
     T.advanceClock(300)
-    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
+    serverSees(T.katana)
     check(points(s.onServer) == 4, "relay growth: the next hit counts")
 
     -- Joining: every track with points, with what's in its slots, said quietly.

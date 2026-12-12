@@ -67,8 +67,9 @@ local function relaySummon(player, args)
 end
 SF._relaySummon = relaySummon -- for the dev kit's SFTest.summonGuard()
 
--- A hit the game decided on the server (it may, for a gun) runs the item's layer here, and counts toward the item's
--- tracks (once, should the client tell of it too).
+-- A hit the game applies on the server (every hit a client's packet reports, and a gun's) runs the item's layer here,
+-- and counts toward the item's tracks. It is the only way a hit counts in multiplayer: a client's "progressHit" (sent
+-- by older versions) is ignored, so a client can't claim hits it didn't make.
 Events.OnWeaponHitCharacter.Add(function(character, target, weapon, damage)
     if isServer() then
         SF.layerHit(character, target, weapon, damage)
@@ -139,8 +140,6 @@ local function onClientCommand(module, command, player, args)
                 SF._Progression.send(player, trackId, true) -- their client thought otherwise: put it right
             end
         end
-    elseif command == "progressHit" then
-        SF._Progression.serverHit(player)
     elseif command == "unequipEnhancement" then
         local trackId = args.trackId
         local slotIndex = args.slotIndex
