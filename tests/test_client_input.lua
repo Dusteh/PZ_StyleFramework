@@ -334,7 +334,7 @@ end
 -- SF_ShrineUI.lua: SFShrineWindow:refreshPicker and :prerender ---------------------------------------------------
 
 local SHRINE_GLOBALS = { "SFShrineTimedAction", "SFShrineWindow", "ISBaseTimedAction", "ISCollapsableWindow",
-    "ISButton", "ISScrollingListBox", "UIFont" }
+    "ISButton", "ISScrollingListBox", "UIFont", "getTextOrNull" }
 local SHRINE_PRELOAD = { "ISUI/ISCollapsableWindow", "ISUI/ISButton", "ISUI/ISScrollingListBox",
     "TimedActions/ISBaseTimedAction" }
 local SHRINE_EVENTS = { "OnServerCommand", "OnFillWorldObjectContextMenu", "OnKeyPressed" }
@@ -511,6 +511,7 @@ local function testShrineUI()
     for _, name in ipairs(SHRINE_PRELOAD) do package.preload[name] = function() end end
     local ok, err = pcall(function()
         shrineStubs()
+        getTextOrNull = nil -- no translations: the window shows its English fallbacks (tests/test_shrine_text.lua)
         runClient("StyleFramework/SF_ShrineUI.lua", SHRINE_EVENTS)
         testRefreshItems()
         testRefreshOthers()

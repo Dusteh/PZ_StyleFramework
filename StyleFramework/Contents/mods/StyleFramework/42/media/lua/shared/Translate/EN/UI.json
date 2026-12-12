@@ -333,5 +333,22 @@
     "UI_SF_Progress_Unequip": "Take out",
     "UI_SF_Progress_Equipped": "Equipped",
     "UI_SF_Progress_Slots": "Enhancement slots open: %1 of %2",
-    "UI_SF_Progress_SlotOpened": "%1: an enhancement slot opens"
+    "UI_SF_Progress_SlotOpened": "%1: an enhancement slot opens",
+    "UI_SF_Shrine_Perform": "Perform",
+    "UI_SF_Shrine_Refresh": "Refresh",
+    "UI_SF_Shrine_Channel": "Channel (%1s)",
+    "UI_SF_Shrine_Summon": "Summon",
+    "UI_SF_Shrine_Activate": "Activate",
+    "UI_SF_Shrine_Selected": "Selected: %1",
+    "UI_SF_Shrine_CannotAccept": "This shrine cannot accept that item for %1.",
+    "UI_SF_Shrine_PickItem": "Select or drag an eligible item first.",
+    "UI_SF_Shrine_PickSurvivor": "Select a survivor from the list first.",
+    "UI_SF_Shrine_Channeling": "Channeling (%1s)...",
+    "UI_SF_Shrine_DragHint": "(drag item here or pick below)",
+    "UI_SF_Shrine_Item": "Item: %1",
+    "UI_SF_Shrine_PickSummon": "Select survivor to summon:",
+    "UI_SF_Shrine_Shrine": "Shrine",
+    "UI_SF_Shrine_Use": "Use %1",
+    "UI_SF_Shrine_SummonOffer": "%1 is summoning you to a shrine. Accept?",
+    "UI_SF_Shrine_ASurvivor": "A survivor"
 }
