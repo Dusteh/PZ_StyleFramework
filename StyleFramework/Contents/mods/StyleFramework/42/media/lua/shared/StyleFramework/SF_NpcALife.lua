@@ -152,7 +152,7 @@ SF.registerNpcKind("alife", {
                 name = (type(name) == "string" and name ~= "") and name or tostring(id),
             }
         end
-        -- Primary: Project A-Life 42.20+ Catalog (ProjectALife.Catalog.current or Catalog.load()).
+        -- A-Life's Catalog (ProjectALife.Catalog.current or Catalog.load()); FactionCatalog/Factions are gone.
         local catalog = type(A) == "table" and A.Catalog or nil
         if type(catalog) == "table" then
             local loaded = catalog.current
@@ -182,27 +182,12 @@ SF.registerNpcKind("alife", {
                 end
             end
         end
-        -- Fallback: legacy/test faction catalog shapes.
-        local cat = type(A) == "table" and (A.FactionCatalog or A.Factions) or nil
-        if type(cat) == "table" then
-            if type(cat.all) == "function" then
-                local ok, list = pcall(cat.all)
-                if ok and type(list) == "table" then
-                    for k, v in pairs(list) do
-                        if type(v) == "table" then add(v.id or k, v.name or v.displayName or v.id or k) end
-                    end
-                end
-            elseif type(cat.factions) == "table" then
-                for k, v in pairs(cat.factions) do
-                    if type(v) == "table" then add(v.id or k, v.name or v.displayName or v.id or k) end
-                end
-            end
-        end
         return out
     end,
     -- Healing and damage (SF_NpcALifeHealth.lua): A-Life's wounds and health, its way.
     heal = ALifeHealth.heal,
     damage = ALifeHealth.damage,
+    healthShare = ALifeHealth.share,
     status = function(npc, name, on)
         if name == "fleeing" then
             local Animations = animations()
