@@ -370,10 +370,7 @@ local function textStubs()
             end,
         }
     end
-    getText = function(key, a, b)
-        return key .. (a and (" " .. tostring(a)) or "") .. (b and (" " .. tostring(b)) or "")
-    end
-    getTextOrNull = function(key) return key:find("^UI_") and ("T:" .. key) or nil end
+    -- getText and getTextOrNull are the suite-wide stubs (tests/stubs.lua); this file leaves them as it found them.
 end
 
 local function Element(x, y, w, h)
@@ -589,6 +586,7 @@ end
 
 return function(T)
     take(T)
+    local textWas, textOrNullWas = getText, getTextOrNull
     otherWeaponAndGuard()
     defaultChains()
     restGrip()
@@ -599,4 +597,6 @@ return function(T)
     buttonStubs()
     -- What test_04_chains.lua needs: the page's objects and closures, made here.
     T.page = pageOpen(pagePlayer())
+    check(getText == textWas and getTextOrNull == textOrNullWas,
+        "test_03: the translation stubs are the suite-wide ones from tests/stubs.lua, left as found")
 end

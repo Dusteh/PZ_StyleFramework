@@ -13,7 +13,8 @@
 -- zombie or NPC within 10 tiles (from its screen position, ISCoordConversion.ToScreen at the zoom) finds it.
 --
 -- SFTest.powers(), minds(), channel(), spawns() and bodies() are in SF_DevKitTestWorld.lua; SFTest.guard() and
--- enhancements() in SF_DevKitTestCombat.lua. Both load after this file and log through SFTest._writeTestLog.
+-- enhancements() in SF_DevKitTestCombat.lua; SFTest.summonGuard() and fastTravel() in SF_DevKitTestShrines.lua.
+-- They load after this file and log through SFTest._writeTestLog.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 local Match = require "StyleFramework/SF_Match"
@@ -438,27 +439,6 @@ function SFTest.run()
     for _, line in ipairs(lines) do print("[SFTest] " .. line) end
     writeTestLog(lines, false)
     return fails == 0
-end
-
--- Fast travel API & UI smoke test (run from debug console: SFTest.fastTravel()).
-function SFTest.fastTravel()
-    local FT = require "StyleFramework/SF_FastTravel"
-    local p = getSpecificPlayer(0)
-    if not p then print("[SFTest] no player 0") return false end
-    if not FT.getFastTravel("sf_devkit_ft") then
-        FT.registerFastTravel("sf_devkit_ft", { name = "DevKit Travel", maxAnchors = 3, castSeconds = 1.0 })
-    end
-    local a = FT.saveTravelAnchor(p, "sf_devkit_ft", "DevKit Spot")
-    local ok = a ~= nil and FT.getTravelAnchor(p, "sf_devkit_ft", a.id) ~= nil
-    if a then
-        FT.updateTravelAnchor(p, "sf_devkit_ft", a.id, { name = "Renamed Spot" })
-        ok = ok and FT.getTravelAnchor(p, "sf_devkit_ft", a.id).name == "Renamed Spot"
-        FT.removeTravelAnchor(p, "sf_devkit_ft", a.id)
-    end
-    local win = FT.openFastTravelUI and FT.openFastTravelUI(p, "sf_devkit_ft")
-    if win then win:close() end
-    print("[SFTest] fastTravel " .. (ok and "PASS" or "FAIL"))
-    return ok
 end
 
 -- Generic NPC Abilities smoke test (run from debug console: SFTest.npcAbilities()).

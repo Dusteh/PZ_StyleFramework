@@ -195,9 +195,16 @@ offline with the network stubbed.
   `SF.RelayClient.sendUnequipEnhancement`). The server runs the same call for the sending player and, when it
   succeeds, passes `relayEnhancement` / `relayUnequipEnhancement` to every client, which applies it with
   `SF.applyEnhancement`; when it refuses, it sends that player how the track stands. Points are the server's: it
-  awards casts itself, and a client asks for each swing that hits (`progressHit`, at most one each 250 ms, judged by
-  what the server sees in their hand). After each award, and for every track on `hello`, it sends the player alone
+  awards casts itself, and swings from the hits it applies itself (`OnWeaponHitCharacter` on the server, at most one
+  each 250 ms, judged by what the server sees in their hand); a client never asks, and an old `progressHit` is
+  ignored. After each award, and for every track on `hello`, it sends the player alone
   `progress` (points and slots), which their client takes over its own. Prepared for multiplayer but untested.
+- Shrine summons (`SF_Summon.lua`): a client asks with `shrineSummonRequest`, naming only the online player to
+  summon. The server ignores any place or `allowDecline` in the message: it refuses unless the sender stands at a
+  shrine (`SF.findNearbyShrine`, 2.2 tiles) and the target is another online player, hears one request per sender
+  every 10 s, and offers the target (`shrineSummonOffer`) the sender's own position, always with the choice to
+  decline. The offered client moves only for numeric coordinates. Forced summons happen only in single player.
+  Prepared for multiplayer but untested.
 
 ## Known risks
 

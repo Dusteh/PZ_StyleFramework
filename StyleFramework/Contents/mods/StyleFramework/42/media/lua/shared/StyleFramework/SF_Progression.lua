@@ -14,9 +14,10 @@
 -- Points are awarded where the world is kept, and saved there with the character: in single player here, in
 -- multiplayer on the server, which tells the player's own client (the relay's "progress" message). Points are for doing
 -- something: an ability's come once its effect has run and found something to work on (SF_Abilities.lua), so a refused
--- use and one at nothing give none, and a swing's once it strikes a body. That's known on the player's client, which
--- asks the server; the server looks at what they hold itself, and takes at most one hit each HIT_GAP_MS. Prepared for
--- multiplayer but untested.
+-- use and one at nothing give none, and a swing's once it strikes a body. In multiplayer the server counts a swing from
+-- its own OnWeaponHitCharacter (the game applies every hit there too), by what the player holds there, at most one hit
+-- each HIT_GAP_MS; a client never asks for one, so no client can claim hits it didn't make. Prepared for multiplayer
+-- but untested.
 local SF = require "StyleFramework/SF_Enhancements"
 require "StyleFramework/SF_Mastery"
 
@@ -166,14 +167,14 @@ function SF.awardAbilityProgression(caster, abilityId)
     SF.awardAbilityMastery(caster, abilityId)
 end
 
--- A swing that struck a body (SF_Attacks.lua): awarded here, or asked of the server on a multiplayer client.
+-- A swing that struck a body (SF_Attacks.lua): awarded here. A multiplayer client leaves it to the server, which
+-- sees the same hit (SF_RelayServer.lua's OnWeaponHitCharacter calls Progression.serverHit).
 function Progression.hit(character, weapon)
-    local tracks = SF.findTracksForItem(weapon)
-    if #tracks == 0 then
+    if isClient() then
         return
     end
-    if isClient() then
-        sendClientCommand(character, "StyleFramework", "progressHit", {})
+    local tracks = SF.findTracksForItem(weapon)
+    if #tracks == 0 then
         return
     end
     for _, trackId in ipairs(tracks) do
@@ -181,7 +182,7 @@ function Progression.hit(character, weapon)
     end
 end
 
--- The server's side of a client's hit: judged by what the player holds here.
+-- A hit the server saw itself (SF_RelayServer.lua): judged by what the player holds here.
 function Progression.serverHit(player)
     local id, now = player:getOnlineID(), getTimestampMs()
     local weapon = player:getPrimaryHandItem()

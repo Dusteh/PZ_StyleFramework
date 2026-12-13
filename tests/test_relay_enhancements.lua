@@ -147,6 +147,21 @@ local function rejectedRequests(T, net, s)
 end
 
 -- A relayed change for the local player itself is ignored (it applied it already).
+-- A malformed enhancement command (no args, or not a table) is ignored, never a Lua error on the server.
+local function malformedIgnored(T, net, s)
+    net.mode = "server"
+    local sent = #net.toClients
+    for _, command in ipairs({ "equipEnhancement", "unequipEnhancement" }) do
+        for _, args in ipairs({ false, "x", 7 }) do
+            local ok, err = pcall(net.fire, "OnClientCommand", net.Relay.MODULE, command, s.onServer,
+                args or nil)
+            T.check(ok, "relay enh: " .. command .. " with " .. tostring(args or "no") .. " args is ignored: "
+                .. tostring(err))
+        end
+    end
+    T.check(#net.toClients == sent, "relay enh: and nothing is relayed for them")
+end
+
 local function ownRelayIgnored(T, net, s)
     net.mode = "client"
     net.byOnlineID[55] = s.mine
@@ -188,19 +203,33 @@ local function growth(T, net, s)
     net.fire("OnServerCommand", told.module, told.command, told.args)
     check(points(s.mine) == 2, "relay growth: the caster's client takes the server's points")
 
-    -- A hit: asked of the server, which looks at what's held there, at most one each gap.
+    -- A hit: the server counts the hit it applies itself, by what's held there, at most one each gap. A client
+    -- asks for nothing, and one that does ("progressHit", from an older version or a cheat) gets nothing.
+    local asked = #net.toServer
     SF._Progression.hit(s.mine, T.katana)
-    sent = net.toServer[#net.toServer]
-    check(sent.command == "progressHit" and points(s.mine) == 2, "relay growth: a client asks for its hit")
+    check(#net.toServer == asked and points(s.mine) == 2, "relay growth: a client sends nothing for its hit")
     net.mode = "server"
-    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
+    local target = T.Player(9)
+    local function serverSees(weapon)
+        net.fire("OnWeaponHitCharacter", s.onServer, target, weapon, 1)
+    end
+    s.onServer:hold(T.katana, T.katana)
+    for _ = 1, 20 do
+        net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, {})
+        T.advanceClock(300)
+    end
+    check(points(s.onServer) == 2, "relay growth: spamming progressHit with no hit gives nothing")
+    s.onServer:hold(nil, nil)
+    serverSees(T.katana)
     check(points(s.onServer) == 2, "relay growth: no points for a hit with empty hands there")
     s.onServer:hold(T.katana, T.katana)
-    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
-    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
-    check(points(s.onServer) == 3, "relay growth: one hit each gap (got " .. points(s.onServer) .. ")")
+    serverSees(T.katana)
+    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, {})
+    serverSees(T.katana)
+    check(points(s.onServer) == 3,
+        "relay growth: a real hit counts once, one each gap (got " .. points(s.onServer) .. ")")
     T.advanceClock(300)
-    net.fire("OnClientCommand", MODULE, "progressHit", s.onServer, sent.args)
+    serverSees(T.katana)
     check(points(s.onServer) == 4, "relay growth: the next hit counts")
 
     -- Joining: every track with points, with what's in its slots, said quietly.
@@ -240,6 +269,7 @@ return function(T)
         unequipRelay(T, net, s)
         rejectedRequests(T, net, s)
         ownRelayIgnored(T, net, s)
+        malformedIgnored(T, net, s)
         growth(T, net, s)
     end)
 

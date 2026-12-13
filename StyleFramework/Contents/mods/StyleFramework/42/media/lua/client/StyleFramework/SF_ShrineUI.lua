@@ -14,6 +14,18 @@ require "StyleFramework/SF_Glow"
 local UI = {}
 SF._ShrineUI = UI
 
+-- Player-facing text: the key from Translate/EN/UI.json (UI_SF_Shrine_*), %1.. filled from the arguments, or the
+-- English fallback when the game has no such key.
+local function tr(key, fallback, ...)
+    local text = getTextOrNull and getTextOrNull(key) or fallback or key
+    local args = { ... }
+    return (text:gsub("%%(%d)", function(n)
+        local v = args[tonumber(n)]
+        return v ~= nil and tostring(v) or ("%" .. n)
+    end))
+end
+UI.tr = tr
+
 -- Timed Cast Action for Shrine Rituals (e.g. 10-second cast bar) -------------------------------------------------
 
 SFShrineTimedAction = ISBaseTimedAction:derive("SFShrineTimedAction")
@@ -117,14 +129,15 @@ function SFShrineWindow:createChildren()
     self:addChild(self.pickerList)
 
     -- Execute button
-    self.execBtn = ISButton:new(rightX, self.height - 36, 170, 26, "Perform", self, SFShrineWindow.onExecute)
+    self.execBtn = ISButton:new(rightX, self.height - 36, 170, 26, tr("UI_SF_Shrine_Perform", "Perform"), self,
+        SFShrineWindow.onExecute)
     self.execBtn:initialise()
     self.execBtn:instantiate()
     self.execBtn.backgroundColor = { r = 0.2, g = 0.35, b = 0.5, a = 0.95 }
     self:addChild(self.execBtn)
 
     -- Refresh button (for item / target lists)
-    self.refreshBtn = ISButton:new(rightX + 180, self.height - 36, 90, 26, "Refresh", self,
+    self.refreshBtn = ISButton:new(rightX + 180, self.height - 36, 90, 26, tr("UI_SF_Shrine_Refresh", "Refresh"), self,
         SFShrineWindow.refreshPicker)
     self.refreshBtn:initialise()
     self.refreshBtn:instantiate()
@@ -200,15 +213,15 @@ function SFShrineWindow:refreshPicker()
         self.pickerList:setVisible(true)
         addItemRows(self, act)
         pickFirst(self)
-        self.execBtn:setTitle(act.buttonLabel or ("Channel (" .. tostring(act.castSeconds or 10) .. "s)"))
+        self.execBtn:setTitle(act.buttonLabel or tr("UI_SF_Shrine_Channel", "Channel (%1s)", act.castSeconds or 10))
     elseif act.kind == "character" then
         self.pickerList:setVisible(true)
         addCharacterRows(self, act)
         pickFirst(self)
-        self.execBtn:setTitle(act.buttonLabel or "Summon")
+        self.execBtn:setTitle(act.buttonLabel or tr("UI_SF_Shrine_Summon", "Summon"))
     else
         self.pickerList:setVisible(false)
-        self.execBtn:setTitle(act.buttonLabel or "Activate")
+        self.execBtn:setTitle(act.buttonLabel or tr("UI_SF_Shrine_Activate", "Activate"))
     end
 end
 
@@ -224,10 +237,11 @@ function SFShrineWindow:onMouseUp(x, y)
                 self.selectedPayload = item
                 local label = (item.getDisplayName and item:getDisplayName()) or item:getFullType()
                 self.statusOk = true
-                self.statusMsg = "Selected: " .. label
+                self.statusMsg = tr("UI_SF_Shrine_Selected", "Selected: %1", label)
             else
                 self.statusOk = false
-                self.statusMsg = "This shrine cannot accept that item for " .. (act.name or act.id) .. "."
+                self.statusMsg = tr("UI_SF_Shrine_CannotAccept", "This shrine cannot accept that item for %1.",
+                    act.name or act.id)
             end
         end
     end
@@ -239,8 +253,8 @@ function SFShrineWindow:onExecute()
     if (act.kind == "item" or act.kind == "character") and not self.selectedPayload then
         self.statusOk = false
         self.statusMsg = act.kind == "item"
-            and "Select or drag an eligible item first."
-            or "Select a survivor from the list first."
+            and tr("UI_SF_Shrine_PickItem", "Select or drag an eligible item first.")
+            or tr("UI_SF_Shrine_PickSurvivor", "Select a survivor from the list first.")
         return
     end
 
@@ -256,7 +270,7 @@ function SFShrineWindow:onExecute()
     local secs = tonumber(act.castSeconds) or 0
     if secs > 0 and ISTimedActionQueue and ISTimedActionQueue.add then
         self.statusOk = true
-        self.statusMsg = "Channeling (" .. secs .. "s)..."
+        self.statusMsg = tr("UI_SF_Shrine_Channeling", "Channeling (%1s)...", secs)
         ISTimedActionQueue.add(SFShrineTimedAction:new(
             self.player, self.shrineDef.id, act.id, self.shrineObj, act, self.selectedPayload, onDone
         ))
@@ -290,10 +304,12 @@ local function drawAction(win, act, rightX, top)
         win:drawText(line2, rightX, top + 40, 0.85, 0.85, 0.88, 1, FONT_SMALL)
     end
     if act.kind == "item" then
-        local selName = win.selectedPayload and itemLabel(win.selectedPayload) or "(drag item here or pick below)"
-        win:drawText("Item: " .. selName, rightX, top + 64, 0.95, 0.9, 0.65, 1, FONT_SMALL)
+        local selName = win.selectedPayload and itemLabel(win.selectedPayload) or tr("UI_SF_Shrine_DragHint",
+            "(drag item here or pick below)")
+        win:drawText(tr("UI_SF_Shrine_Item", "Item: %1", selName), rightX, top + 64, 0.95, 0.9, 0.65, 1, FONT_SMALL)
     elseif act.kind == "character" then
-        win:drawText("Select survivor to summon:", rightX, top + 64, 0.9, 0.9, 0.95, 1, FONT_SMALL)
+        win:drawText(tr("UI_SF_Shrine_PickSummon", "Select survivor to summon:"), rightX, top + 64, 0.9, 0.9,
+            0.95, 1, FONT_SMALL)
     end
 end
 
@@ -331,7 +347,7 @@ function SFShrineWindow:new(x, y, w, h, player, shrineDef, shrineObj)
     o.player = player
     o.shrineDef = shrineDef
     o.shrineObj = shrineObj
-    o.title = shrineDef.name or "Shrine"
+    o.title = shrineDef.name or tr("UI_SF_Shrine_Shrine", "Shrine")
     o.resizable = false
     o:setWantKeyEvents(true)
     return o
@@ -363,7 +379,8 @@ local function onFillWorldObjectContextMenu(playerNum, context, worldobjects)
     for _, obj in ipairs(worldobjects) do
         local def = SF.getShrineForObject(obj)
         if def then
-            context:addOption("Use " .. (def.name or "Shrine"), player, function(p)
+            context:addOption(tr("UI_SF_Shrine_Use", "Use %1", def.name or tr("UI_SF_Shrine_Shrine", "Shrine")),
+                player, function(p)
                 SF.openShrineUI(p, obj, def)
             end)
             return
@@ -386,18 +403,26 @@ end
 
 -- Multiplayer Summon Accept/Decline Prompt (prepared for multiplayer, untested in live MP) -----------------------
 
+-- A summon offer's place: x and y numbers, z a number or left out. Anything else moves no one.
+local function validPlace(x, y, z)
+    return type(x) == "number" and type(y) == "number" and (z == nil or type(z) == "number")
+end
+
+-- Moves p beside the summoner at x, y, z.
+local function teleportBeside(p, x, y, z)
+    local tx, ty, tz = math.floor(x) + 1.5, math.floor(y) + 0.5, math.floor(z or 0)
+    if p.teleportTo then
+        p:teleportTo(tx, ty, tz)
+    else
+        p:setX(tx); p:setY(ty); p:setZ(tz)
+        if p.setLx then p:setLx(tx); p:setLy(ty); p:setLz(tz) end
+    end
+end
+
 function UI.promptSummon(fromName, targetPlayer, x, y, z, allowDecline)
     local p = targetPlayer or (getSpecificPlayer and getSpecificPlayer(0))
-    if not p then return end
-    local function doTp()
-        local tx, ty, tz = math.floor(x) + 1.5, math.floor(y) + 0.5, math.floor(z or 0)
-        if p.teleportTo then
-            p:teleportTo(tx, ty, tz)
-        else
-            p:setX(tx); p:setY(ty); p:setZ(tz)
-            if p.setLx then p:setLx(tx); p:setLy(ty); p:setLz(tz) end
-        end
-    end
+    if not p or not validPlace(x, y, z) then return end
+    local function doTp() teleportBeside(p, x, y, z) end
     if allowDecline == false then
         doTp()
         return
@@ -406,7 +431,8 @@ function UI.promptSummon(fromName, targetPlayer, x, y, z, allowDecline)
         local sw = getCore and getCore():getScreenWidth() or 1280
         local sh = getCore and getCore():getScreenHeight() or 720
         local modal = ISModalDialog:new((sw - 340) / 2, (sh - 130) / 2, 340, 130,
-            tostring(fromName or "A survivor") .. " is summoning you to a shrine. Accept?",
+            tr("UI_SF_Shrine_SummonOffer", "%1 is summoning you to a shrine. Accept?",
+                fromName or tr("UI_SF_Shrine_ASurvivor", "A survivor")),
             true, nil, function(_, button)
                 if button and button.internal == "YES" then doTp() end
             end)

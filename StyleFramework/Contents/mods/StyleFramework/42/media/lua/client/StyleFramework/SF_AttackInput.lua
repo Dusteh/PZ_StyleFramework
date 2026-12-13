@@ -33,7 +33,9 @@ local lastGuardLog = nil -- what the last guard log line said, so each change is
 local function logGuard(state)
     if state ~= lastGuardLog then
         lastGuardLog = state
-        print("[StyleFramework] guard state=" .. state)
+        if SF.trace then
+            print("[StyleFramework] guard state=" .. state)
+        end
     end
 end
 

@@ -13,6 +13,7 @@ dev/SF_DevKitRuns.lua           extends SFDevKit: NPC spawners (spawnNpc, spawnK
                                 report
 dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
 dev/SF_DevKitTestWorld.lua      extends SFTest: SFTest.powers(), minds(), channel(), bodies(), spawns()
+dev/SF_DevKitTestShrines.lua    extends SFTest: SFTest.summonGuard(), fastTravel()
 dev/SF_DevKitTestCombat.lua     extends SFTest: SFTest.guard() (block abilities), SFTest.poses(), SFTest.enhancements() and SFTest.mastery()
 dev/SF_NpcProbe.lua             the NPC probe: logs and test-blocks each way an NPC mod hurts a player (shared Lua)
 dev/SF_NpcProbeRunner.lua       the probe's test runner and console commands (NPCProbe.run, list, spawn, cleanup)
@@ -128,6 +129,8 @@ release. `poster.png` is also 512x512, where our mods use 256x256.
   `lua5.1 tests/devkit_testall.lua` runs separately.
 - `python3 -I tools/common/check_mods.py`.
 - In game: `./deploy.sh`, then start with `-debug` and open the Lua console.
+  - `SFTest.summonGuard()` (single player) checks that a shrine summon offer without a place moves no one and that
+    the server's summon check refuses a request with no args or naming the sender.
   - `SFTest.run()` checks the game's registries and body location ids, the grips of real items, the dev kit's
     acceptance lists and the item scripts they name, the catalogue on the real inventory, a real player's loadout,
     the variables, and that the preview's 3D scene is there (and, with Style Framework - Preview loaded, that its

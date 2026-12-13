@@ -362,8 +362,14 @@ local function damage()
     local ch = fresh()
     local shelf = onSquare(0, 0, Obj("IsoThumpable", { sprite = "shelf", health = 10, max = 100 }))
     local printed = W.printed
+    local quiet = onSquare(1, 0, Obj("IsoThumpable", { sprite = "crate", health = 50, max = 100 }))
+    local before = #printed
+    SF.damageObject(ch, quiet, 5)
+    check(#printed == before, "environment: damage: no log line unless SF.trace is on")
+    local trace = SF.trace; SF.trace = true
     damaged("a built object at none left breaks as the sledgehammer does", { true,
         { before = 10, after = 0, broke = true } }, ch, shelf, 14.6)
+    SF.trace = trace
     check(logged() == "destroy shelf|sound IsoThumpableBreak 0,0" and printed[#printed]
         == "[StyleFramework] object_damaged object=shelf before=10 after=0 broke=true",
         "environment: damage: the sledgehammer and the log line [" .. logged() .. "] " .. tostring(printed[#printed]))
