@@ -227,9 +227,11 @@ local function equipStump(zombie, cauterize)
     if type(instanceItem) == "function" then
         local ok, item = pcall(instanceItem, stumpType)
         if ok and item and zombie.setWornItem then
-            local loc = item.getBodyLocation and item:getBodyLocation() or "UnderwearBottom"
-            pcall(zombie.setWornItem, zombie, loc, item)
-            added = true
+            local loc = item.getBodyLocation and item:getBodyLocation() or nil
+            if loc then
+                pcall(zombie.setWornItem, zombie, loc, item)
+                added = true
+            end
         end
     end
     if added then
@@ -398,11 +400,40 @@ local function onWeaponHitCharacter(attacker, target, weapon, damage)
     })
 end
 
+local function onZombieDead(zombie)
+    if not SF.isBisected(zombie) then return end
+    local md = zombie:getModData()
+    local cauterize = md and md.SFBisectedCauterized == true
+    stripLowerClothing(zombie)
+    -- Ensure the waist mask visual is present when IsoDeadBody copies ItemVisuals on death.
+    local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
+    local hasMask = false
+    if zombie.getItemVisuals then
+        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+        if ok and visuals and visuals.size then
+            for i = 0, visuals:size() - 1 do
+                local iv = visuals:get(i)
+                if iv and iv.getItemType and iv:getItemType() == stumpType then
+                    hasMask = true
+                    break
+                end
+            end
+        end
+    end
+    if not hasMask then
+        equipStump(zombie, cauterize)
+    end
+end
+
 Bisection._onWeaponHitCharacter = onWeaponHitCharacter
+Bisection._onZombieDead = onZombieDead
 
 if type(Events) == "table" then
     if Events.OnWeaponHitCharacter then
         Events.OnWeaponHitCharacter.Add(onWeaponHitCharacter)
+    end
+    if Events.OnZombieDead then
+        Events.OnZombieDead.Add(onZombieDead)
     end
     if Events.OnTick then
         Events.OnTick.Add(function()

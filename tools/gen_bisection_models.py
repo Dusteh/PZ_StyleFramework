@@ -72,10 +72,46 @@ def add_elliptical_frustum(verts, uvs, faces, cx, cz, y0, y1, rx0, rz0, rx1, rz1
         add_cap(y1, rx1, rz1, flip=False)
 
 
+def compute_vertex_normals(verts, faces):
+    """Area-weighted outward vertex normals for smooth PZ lighting."""
+    nx = [0.0] * len(verts)
+    ny = [0.0] * len(verts)
+    nz = [0.0] * len(verts)
+    for a, b, c in faces:
+        ax, ay, az = verts[a]
+        bx, by, bz = verts[b]
+        cx, cy, cz = verts[c]
+        ux, uy, uz = bx - ax, by - ay, bz - az
+        vx, vy, vz = cx - ax, cy - ay, cz - az
+        fx = uy * vz - uz * vy
+        fy = uz * vx - ux * vz
+        fz = ux * vy - uy * vx
+        for idx in (a, b, c):
+            nx[idx] += fx
+            ny[idx] += fy
+            nz[idx] += fz
+    norms = []
+    for i in range(len(verts)):
+        length = math.sqrt(nx[i] * nx[i] + ny[i] * ny[i] + nz[i] * nz[i])
+        if length < 1e-8:
+            norms.append((0.0, 1.0, 0.0))
+        else:
+            norms.append((nx[i] / length, ny[i] / length, nz[i] / length))
+    return norms
+
+
 def write_x(path, mesh_name, verts, uvs, faces):
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    norms = compute_vertex_normals(verts, faces)
     lines = [
         "xof 0303txt 0032",
+        "",
+        f"Material {mesh_name}_Material {{",
+        " 1.000000;1.000000;1.000000;1.000000;;",
+        " 1.000000;",
+        " 0.000000;0.000000;0.000000;;",
+        " 0.000000;0.000000;0.000000;;",
+        "}",
         "",
         f"Mesh {mesh_name} {{",
         f" {len(verts)};",
@@ -87,6 +123,22 @@ def write_x(path, mesh_name, verts, uvs, faces):
     for i, (a, b, c) in enumerate(faces):
         sep = ";" if i == len(faces) - 1 else ","
         lines.append(f" 3;{a},{b},{c};{sep}")
+    lines.append(" MeshNormals {")
+    lines.append(f"  {len(norms)};")
+    for i, (x, y, z) in enumerate(norms):
+        sep = ";" if i == len(norms) - 1 else ","
+        lines.append(f"  {x:.6f};{y:.6f};{z:.6f};{sep}")
+    lines.append(f"  {len(faces)};")
+    for i, (a, b, c) in enumerate(faces):
+        sep = ";" if i == len(faces) - 1 else ","
+        lines.append(f"  3;{a},{b},{c};{sep}")
+    lines.append(" }")
+    lines.append(" MeshMaterialList {")
+    lines.append("  1;")
+    lines.append(f"  {len(faces)};")
+    lines.append(",\n".join("  0" for _ in faces) + ";")
+    lines.append(f"  {{ {mesh_name}_Material }}")
+    lines.append(" }")
     lines.append(" MeshTextureCoords {")
     lines.append(f"  {len(uvs)};")
     for i, (u, v) in enumerate(uvs):
@@ -195,21 +247,22 @@ def write_clothing_and_scripts():
     # CharacterMask.Part indices for lower body:
     # 2=Pelvis, 7=LeftLeg, 8=LeftFoot, 9=RightLeg, 10=RightFoot, 11=Dress, 13=Waist, 14=Belt, 15=Crotch
     masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (2, 7, 8, 9, 10, 11, 13, 14, 15))
-    for name, guid, tex in [
+    for name, guid, _tex in [
         ("SF_Bisected_Waist", GUID_BLOODY, r"StyleFramework\SF_WaistStump_Bloody"),
         ("SF_Bisected_Waist_Cauterized", GUID_CAUTERIZED, r"StyleFramework\SF_WaistStump_Cauterized"),
     ]:
+        # Non-static mask-only ClothingItem so PZ's CharacterMask hides pelvis/legs/feet on both
+        # live crawlers and IsoDeadBody corpses without static-attachment bone-axis issues.
         xml = f"""<?xml version="1.0" encoding="utf-8"?>
 <clothingItem>
-    <m_MaleModel>StyleFramework\\SF_WaistStump</m_MaleModel>
-    <m_FemaleModel>StyleFramework\\SF_WaistStump</m_FemaleModel>
+    <m_MaleModel></m_MaleModel>
+    <m_FemaleModel></m_FemaleModel>
     <m_GUID>{guid}</m_GUID>
-    <m_Static>true</m_Static>
+    <m_Static>false</m_Static>
     <m_AllowRandomHue>false</m_AllowRandomHue>
     <m_AllowRandomTint>false</m_AllowRandomTint>
-    <m_AttachBone>Bip01_Pelvis</m_AttachBone>
+    <m_AttachBone></m_AttachBone>
     <m_MasksFolder>none</m_MasksFolder>
-    <textureChoices>{tex}</textureChoices>
 {masks}
 </clothingItem>
 """
@@ -243,7 +296,7 @@ def write_clothing_and_scripts():
         DisplayName = Bisected Waist Stump,
         hidden = true,
         ClothingItem = SF_Bisected_Waist,
-        BodyLocation = UnderwearBottom,
+        BodyLocation = TorsoExtra,
         Weight = 0,
         CanHaveHoles = false,
     }
@@ -254,7 +307,7 @@ def write_clothing_and_scripts():
         DisplayName = Cauterized Waist Stump,
         hidden = true,
         ClothingItem = SF_Bisected_Waist_Cauterized,
-        BodyLocation = UnderwearBottom,
+        BodyLocation = TorsoExtra,
         Weight = 0,
         CanHaveHoles = false,
     }
@@ -263,14 +316,14 @@ def write_clothing_and_scripts():
     {
         mesh = StyleFramework/SF_SeveredLegs,
         texture = StyleFramework/SF_SeveredLegs_Bloody,
-        scale = 1.0,
+        scale = 0.55,
     }
 
     model SF_SeveredLegs_Cauterized
     {
         mesh = StyleFramework/SF_SeveredLegs,
         texture = StyleFramework/SF_SeveredLegs_Cauterized,
-        scale = 1.0,
+        scale = 0.55,
     }
 
     item SF_SeveredLegs
