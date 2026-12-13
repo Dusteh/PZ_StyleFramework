@@ -23,11 +23,16 @@ local SF = require "StyleFramework/SF_Combat"
 require "StyleFramework/SF_Effects"
 
 -- Register a dedicated BodyLocation so the waist mask never collides with vanilla clothing or ZD slots.
+-- Requires StyleFramework:BisectMask to be declared in media/registries.lua; guard against nil so a missing
+-- registry entry can never insert a null BodyLocation into the Human group.
 if BodyLocations and BodyLocations.getGroup and ItemBodyLocation and ResourceLocation then
     pcall(function()
-        local group = BodyLocations.getGroup("Human")
-        if group and group.getOrCreateLocation then
-            group:getOrCreateLocation(ItemBodyLocation.get(ResourceLocation.of("StyleFramework:BisectMask")))
+        local loc = ItemBodyLocation.get(ResourceLocation.of("StyleFramework:BisectMask"))
+        if loc ~= nil then
+            local group = BodyLocations.getGroup("Human")
+            if group and group.getOrCreateLocation then
+                group:getOrCreateLocation(loc)
+            end
         end
     end)
 end
