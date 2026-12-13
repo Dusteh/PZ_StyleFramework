@@ -84,6 +84,9 @@
 -- Combat (SF_Combat.lua): hit guards that stop or soften any hit, whichever mod lands it (SF.addHitGuard), and NPC
 -- kinds for the NPC mods (SF.registerNpcKind, SF.npcKind, SF.isNpc, SF.hitNpc; SF_NpcMods.lua has the built-in
 -- ones). Guard (SF_Guard.lua): SF.isGuarding, SF.setGuarding, SF.onGuardChanged.
+-- Bisection (SF_Bisection.lua): open registry for weapons/styles that bisect zombies at the waist (with crawling
+-- upper-half survival and toppling lower-half debris): SF.registerBisection, SF.unregisterBisection, SF.bisectionFor,
+-- SF.bisect, SF.isBisected.
 --
 -- Abilities (SF_Abilities.lua): things a player uses on a key, from any mod (spells, techniques): SF.registerAbility,
 -- SF.registerResource (what they cost; endurance is built in), and the shared slots every mod's abilities go in

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<fileGuidTable>
+    <files>
+        <path>media/clothing/clothingItems/SF_Bisected_Waist.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f01</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Bisected_Waist_Cauterized.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f02</guid>
+    </files>
+</fileGuidTable>

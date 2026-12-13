@@ -460,3 +460,30 @@ function SFTest.mastery()
     writeTestLog(lines, true)
     return fails == 0
 end
+
+function SFTest.bisect()
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    require "StyleFramework/SF_Bisection"
+    local B = SF._Bisection
+    check(type(SF.registerBisection) == "function" and type(SF.bisect) == "function",
+        "bisection API functions exposed")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_CAUTERIZED) ~= nil,
+        "cauterized waist stump script loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.LEGS_CAUTERIZED) ~= nil,
+        "cauterized severed legs script loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_BLOODY) ~= nil,
+        "bloody waist stump script loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.LEGS_BLOODY) ~= nil,
+        "bloody severed legs script loaded")
+    local summary = string.format("Style Framework bisection: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    writeTestLog(lines, true)
+    return fails == 0
+end

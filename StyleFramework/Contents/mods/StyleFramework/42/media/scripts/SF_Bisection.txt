@@ -1,0 +1,60 @@
+module StyleFramework
+{
+    imports { Base }
+
+    item SF_Bisected_Waist
+    {
+        ItemType = base:Clothing,
+        DisplayName = Bisected Waist Stump,
+        hidden = true,
+        ClothingItem = SF_Bisected_Waist,
+        BodyLocation = UnderwearBottom,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Bisected_Waist_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Waist Stump,
+        hidden = true,
+        ClothingItem = SF_Bisected_Waist_Cauterized,
+        BodyLocation = UnderwearBottom,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    model SF_SeveredLegs_Bloody
+    {
+        mesh = StyleFramework/SF_SeveredLegs,
+        texture = StyleFramework/SF_SeveredLegs_Bloody,
+        scale = 1.0,
+    }
+
+    model SF_SeveredLegs_Cauterized
+    {
+        mesh = StyleFramework/SF_SeveredLegs,
+        texture = StyleFramework/SF_SeveredLegs_Cauterized,
+        scale = 1.0,
+    }
+
+    item SF_SeveredLegs
+    {
+        ItemType = base:Normal,
+        DisplayName = Severed Lower Body,
+        hidden = true,
+        Weight = 20.0,
+        Icon = MeatPatty,
+        WorldStaticModel = StyleFramework.SF_SeveredLegs_Bloody,
+    }
+
+    item SF_SeveredLegs_Cauterized
+    {
+        ItemType = base:Normal,
+        DisplayName = Cauterized Lower Body,
+        hidden = true,
+        Weight = 20.0,
+        Icon = MeatPatty,
+        WorldStaticModel = StyleFramework.SF_SeveredLegs_Cauterized,
+    }
+}

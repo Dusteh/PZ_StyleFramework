@@ -7,6 +7,7 @@ require "StyleFramework/SF_Effects"
 require "StyleFramework/SF_Grip" -- the grip effect (sf:grip) the server runs
 require "StyleFramework/SF_Block" -- the guard's block abilities, judged on the server
 require "StyleFramework/SF_Progression"
+require "StyleFramework/SF_Bisection"
 local Effects = SF._Effects
 
 local states = {} -- online id -> state

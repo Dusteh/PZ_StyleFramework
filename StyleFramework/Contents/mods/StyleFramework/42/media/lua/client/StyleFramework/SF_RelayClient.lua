@@ -7,6 +7,7 @@ require "StyleFramework/SF_Grip"    -- and the guard pose, and the grip effect
 local SF = require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Progression"
 require "StyleFramework/SF_Effects"
+require "StyleFramework/SF_Bisection"
 local Effects = SF._Effects
 local Relay = require "StyleFramework/SF_Relay"
 local RelayClient = {}
