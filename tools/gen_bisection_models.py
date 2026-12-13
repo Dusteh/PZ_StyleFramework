@@ -100,7 +100,16 @@ def compute_vertex_normals(verts, faces):
     return norms
 
 
-def write_x(path, mesh_name, verts, uvs, faces):
+# Inverse bind-pose matrix of Bip01_Pelvis in PZ's character skeleton (pelvis sits at y = 0.505).
+PELVIS_OFFSET_MATRIX = (
+    "-0.000001,1.000000,0.000003,0.000000,"
+    "1.000000,0.000001,0.000000,0.000000,"
+    "-0.000000,0.000003,-1.000000,0.000000,"
+    "-0.505041,-0.003001,0.012353,1.000000"
+)
+
+
+def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     norms = compute_vertex_normals(verts, faces)
     lines = [
@@ -145,22 +154,36 @@ def write_x(path, mesh_name, verts, uvs, faces):
         sep = ";" if i == len(uvs) - 1 else ","
         lines.append(f"  {u:.6f};{v:.6f};{sep}")
     lines.append(" }")
+    if skin_bone and skin_matrix:
+        lines.append(" XSkinMeshHeader {")
+        lines.append("  1;")
+        lines.append("  3;")
+        lines.append("  1;")
+        lines.append(" }")
+        lines.append(" SkinWeights {")
+        lines.append(f'  "{skin_bone}";')
+        lines.append(f"  {len(verts)};")
+        lines.append(",\n".join(f"  {i}" for i in range(len(verts))) + ";")
+        lines.append(",\n".join("  1.000000" for _ in range(len(verts))) + ";")
+        lines.append(f"  {skin_matrix};;")
+        lines.append(" }")
     lines.append("}")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
 
 def build_waist_stump(path):
-    """Short oval waist cap attached to Bip01_Pelvis; hides the open bottom of the masked torso."""
+    """Skinned oval waist cap weighted 100% to Bip01_Pelvis (y = 0.505 in PZ character rest pose)."""
     verts, uvs, faces = [], [], []
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.0, cz=0.0, y0=-0.04, y1=0.05,
-        rx0=0.135, rz0=0.095, rx1=0.145, rz1=0.105,
+        cx=0.0, cz=0.0, y0=0.47, y1=0.54,
+        rx0=0.11, rz0=0.08, rx1=0.12, rz1=0.09,
         segs=16, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
     )
-    write_x(path, "SF_WaistStump", verts, uvs, faces)
+    write_x(path, "SF_WaistStump", verts, uvs, faces,
+            skin_bone="Bip01_Pelvis", skin_matrix=PELVIS_OFFSET_MATRIX)
 
 
 def build_severed_legs(path):
@@ -247,22 +270,23 @@ def write_clothing_and_scripts():
     # CharacterMask.Part indices for lower body:
     # 2=Pelvis, 7=LeftLeg, 8=LeftFoot, 9=RightLeg, 10=RightFoot, 11=Dress, 13=Waist, 14=Belt, 15=Crotch
     masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (2, 7, 8, 9, 10, 11, 13, 14, 15))
-    for name, guid, _tex in [
+    for name, guid, tex in [
         ("SF_Bisected_Waist", GUID_BLOODY, r"StyleFramework\SF_WaistStump_Bloody"),
         ("SF_Bisected_Waist_Cauterized", GUID_CAUTERIZED, r"StyleFramework\SF_WaistStump_Cauterized"),
     ]:
-        # Non-static mask-only ClothingItem so PZ's CharacterMask hides pelvis/legs/feet on both
-        # live crawlers and IsoDeadBody corpses without static-attachment bone-axis issues.
+        # Skinned ClothingItem (m_Static=false, weighted to Bip01_Pelvis) so PZ applies <m_Masks>
+        # to hide pelvis/legs/feet on both live crawlers and IsoDeadBody corpses without base-texture fallback.
         xml = f"""<?xml version="1.0" encoding="utf-8"?>
 <clothingItem>
-    <m_MaleModel></m_MaleModel>
-    <m_FemaleModel></m_FemaleModel>
+    <m_MaleModel>StyleFramework\\SF_WaistStump</m_MaleModel>
+    <m_FemaleModel>StyleFramework\\SF_WaistStump</m_FemaleModel>
     <m_GUID>{guid}</m_GUID>
     <m_Static>false</m_Static>
     <m_AllowRandomHue>false</m_AllowRandomHue>
     <m_AllowRandomTint>false</m_AllowRandomTint>
     <m_AttachBone></m_AttachBone>
     <m_MasksFolder>none</m_MasksFolder>
+    <textureChoices>{tex}</textureChoices>
 {masks}
 </clothingItem>
 """
