@@ -487,3 +487,30 @@ function SFTest.bisect()
     writeTestLog(lines, true)
     return fails == 0
 end
+
+-- Spawns a zombie 2 tiles ahead of the player and immediately bisects it so you can inspect the stump,
+-- lower-body masking, toppling legs prop, and crawling upper half on demand.
+-- Usage in debug console: SFTest.spawnBisect()  (or SFTest.spawnBisect(false, true) for bloody)
+function SFTest.spawnBisect(cauterize, crawl)
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return nil end
+    require "StyleFramework/SF_Bisection"
+    local dir = p:getForwardDirection()
+    local dx = dir and dir:getX() or 1
+    local dy = dir and dir:getY() or 0
+    local tx = math.floor(p:getX() + dx * 2.2)
+    local ty = math.floor(p:getY() + dy * 2.2)
+    local tz = math.floor(p:getZ())
+    local list = addZombiesInOutfit(tx, ty, tz, 1, nil, 50)
+    if not list or list:size() == 0 then
+        print("[SFTest] failed to spawn zombie at " .. tx .. "," .. ty .. "," .. tz)
+        return nil
+    end
+    local z = list:get(0)
+    local caut = cauterize ~= false
+    local doCrawl = crawl ~= false
+    local res = SF.bisect(z, { cauterize = caut, crawl = doCrawl })
+    print(string.format("[SFTest] spawnBisect ok=%s cauterize=%s crawl=%s at=%d,%d,%d",
+        tostring(res.ok), tostring(caut), tostring(doCrawl), tx, ty, tz))
+    return z, res
+end

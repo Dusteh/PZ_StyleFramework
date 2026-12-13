@@ -112,32 +112,32 @@ def build_waist_stump(path):
 
 
 def build_severed_legs(path):
-    """Static world-debris lower body (pelvis + two legs + boots) with cut waist plane at top."""
+    """Static world-debris lower body (pelvis + two legs + boots) at human scale, cut waist plane at top."""
     verts, uvs, faces = [], [], []
-    # Pelvis block (top cut at y = 0.56)
+    # Pelvis block (top cut at y = 0.88)
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.0, cz=0.0, y0=0.40, y1=0.56,
-        rx0=0.145, rz0=0.10, rx1=0.14, rz1=0.095,
+        cx=0.0, cz=0.0, y0=0.64, y1=0.88,
+        rx0=0.20, rz0=0.135, rx1=0.19, rz1=0.13,
         segs=14, u_range=(0.0, 0.48), v_range=(0.0, 0.55),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
     )
     # Left & right legs + boots
     for side in (-1.0, 1.0):
-        lx = side * 0.085
+        lx = side * 0.115
         # Thigh + shin
         add_elliptical_frustum(
             verts, uvs, faces,
-            cx=lx, cz=0.0, y0=0.08, y1=0.42,
-            rx0=0.052, rz0=0.055, rx1=0.072, rz1=0.075,
+            cx=lx, cz=0.0, y0=0.11, y1=0.66,
+            rx0=0.068, rz0=0.072, rx1=0.095, rz1=0.10,
             segs=10, u_range=(0.0, 0.48), v_range=(0.0, 0.55),
             cap_bottom=True, cap_top=False, cap_u=(0.0, 0.48), cap_v=(0.55, 1.0),
         )
         # Boot
         add_elliptical_frustum(
             verts, uvs, faces,
-            cx=lx, cz=0.025, y0=0.0, y1=0.09,
-            rx0=0.055, rz0=0.095, rx1=0.052, rz1=0.060,
+            cx=lx, cz=0.035, y0=0.0, y1=0.12,
+            rx0=0.072, rz0=0.125, rx1=0.068, rz1=0.078,
             segs=10, u_range=(0.0, 0.48), v_range=(0.60, 1.0),
             cap_bottom=True, cap_top=True, cap_u=(0.0, 0.48), cap_v=(0.60, 1.0),
         )
@@ -150,40 +150,41 @@ def paint_textures():
     size = 128
 
     for cauterized in (False, True):
-        # 1. Waist stump texture: left half = side rim, right half = cut cross-section
-        img = Image.new("RGBA", (size, size), (40, 32, 30, 255))
+        # 1. Waist stump texture: left half = charred side rim, right half = seared cross-section
+        img = Image.new("RGBA", (size, size), (28, 24, 22, 255))
         draw = ImageDraw.Draw(img)
         if cauterized:
-            draw.rectangle([0, 0, size // 2, size], fill=(28, 22, 20, 255))
-            draw.rectangle([size // 2, 0, size, size], fill=(22, 16, 14, 255))
+            draw.rectangle([0, 0, size // 2, size], fill=(22, 18, 17, 255))
+            draw.rectangle([size // 2, 0, size, size], fill=(18, 14, 13, 255))
             cx, cy = int(size * 0.75), size // 2
-            for r, col in [(28, (255, 110, 24, 255)), (23, (255, 185, 65, 255)),
-                           (17, (120, 42, 18, 255)), (11, (30, 20, 18, 255))]:
+            # Subtle dark-charred center with a thin glowing ember ring
+            for r, col in [(26, (62, 26, 14, 255)), (22, (190, 74, 20, 255)),
+                           (18, (235, 128, 36, 255)), (14, (45, 22, 16, 255)), (9, (18, 14, 13, 255))]:
                 draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
         else:
             draw.rectangle([0, 0, size // 2, size], fill=(85, 78, 68, 255))
-            draw.rectangle([size // 2, 0, size, size], fill=(115, 20, 18, 255))
+            draw.rectangle([size // 2, 0, size, size], fill=(105, 18, 16, 255))
             cx, cy = int(size * 0.75), size // 2
-            for r, col in [(26, (140, 22, 20, 255)), (16, (90, 12, 12, 255)), (6, (215, 200, 185, 255))]:
+            for r, col in [(26, (125, 20, 18, 255)), (16, (80, 12, 12, 255)), (5, (205, 190, 175, 255))]:
                 draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
         suffix = "Cauterized" if cauterized else "Bloody"
         img.save(os.path.join(tex_dir, f"SF_WaistStump_{suffix}.png"))
 
-        # 2. Severed legs texture: left-top = trousers, left-bottom = boots, right half = cut top
-        legs = Image.new("RGBA", (size, size), (45, 52, 68, 255))
+        # 2. Severed legs texture: left-top = dark jeans, left-bottom = boots, right half = cut top
+        legs = Image.new("RGBA", (size, size), (38, 44, 56, 255))
         ldraw = ImageDraw.Draw(legs)
-        ldraw.rectangle([0, 0, size // 2, int(size * 0.58)], fill=(48, 56, 72, 255))
-        ldraw.rectangle([0, int(size * 0.58), size // 2, size], fill=(32, 26, 22, 255))
+        ldraw.rectangle([0, 0, size // 2, int(size * 0.58)], fill=(40, 48, 62, 255))
+        ldraw.rectangle([0, int(size * 0.58), size // 2, size], fill=(28, 22, 18, 255))
         if cauterized:
-            ldraw.rectangle([size // 2, 0, size, size], fill=(24, 18, 16, 255))
+            ldraw.rectangle([size // 2, 0, size, size], fill=(18, 14, 13, 255))
             cx, cy = int(size * 0.75), size // 2
-            for r, col in [(28, (255, 110, 24, 255)), (22, (255, 185, 65, 255)),
-                           (16, (110, 38, 16, 255)), (10, (28, 18, 16, 255))]:
+            for r, col in [(26, (62, 26, 14, 255)), (22, (190, 74, 20, 255)),
+                           (18, (235, 128, 36, 255)), (14, (45, 22, 16, 255)), (9, (18, 14, 13, 255))]:
                 ldraw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
         else:
-            ldraw.rectangle([size // 2, 0, size, size], fill=(115, 20, 18, 255))
+            ldraw.rectangle([size // 2, 0, size, size], fill=(105, 18, 16, 255))
             cx, cy = int(size * 0.75), size // 2
-            for r, col in [(26, (140, 22, 20, 255)), (16, (90, 12, 12, 255)), (6, (215, 200, 185, 255))]:
+            for r, col in [(26, (125, 20, 18, 255)), (16, (80, 12, 12, 255)), (5, (205, 190, 175, 255))]:
                 ldraw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
         legs.save(os.path.join(tex_dir, f"SF_SeveredLegs_{suffix}.png"))
 

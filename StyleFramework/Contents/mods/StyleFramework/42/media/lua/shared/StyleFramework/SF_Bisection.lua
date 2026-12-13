@@ -149,15 +149,53 @@ function SF.isBisected(zombie)
     return md ~= nil and md.SFBisected == true
 end
 
+local function isLowerLocation(loc)
+    if not loc then return false end
+    local s = tostring(loc)
+    if LOWER_LOCATIONS[s] then return true end
+    local short = s:match(":(.+)$")
+    return short ~= nil and LOWER_LOCATIONS[short] == true
+end
+
+local function stripLowerVisualList(visuals)
+    if not visuals or not visuals.size then return end
+    for i = visuals:size() - 1, 0, -1 do
+        local iv = visuals:get(i)
+        if iv then
+            local loc = nil
+            if iv.getScriptItem then
+                local si = iv:getScriptItem()
+                if si and si.getBodyLocation then loc = si:getBodyLocation() end
+            end
+            if not loc and ScriptManager and ScriptManager.instance and iv.getItemType then
+                local si = ScriptManager.instance:FindItem(iv:getItemType())
+                if si and si.getBodyLocation then loc = si:getBodyLocation() end
+            end
+            if isLowerLocation(loc) then
+                visuals:remove(i)
+            end
+        end
+    end
+end
+
 local function stripLowerClothing(zombie)
+    if zombie.getItemVisuals then
+        pcall(stripLowerVisualList, zombie:getItemVisuals())
+    end
+    if zombie.getHumanVisual then
+        local ok, hv = pcall(zombie.getHumanVisual, zombie)
+        if ok and hv and hv.getBodyVisuals then
+            pcall(stripLowerVisualList, hv:getBodyVisuals())
+        end
+    end
     if not zombie.getWornItems then return end
     local worn = zombie:getWornItems()
     if not worn or not worn.size then return end
     local toRemove = {}
     for i = 0, worn:size() - 1 do
         local wi = worn:get(i)
-        local loc = wi and wi.getLocation and tostring(wi:getLocation()) or ""
-        if LOWER_LOCATIONS[loc] then
+        local loc = wi and wi.getLocation and wi:getLocation() or nil
+        if isLowerLocation(loc) then
             local it = wi.getItem and wi:getItem() or nil
             if it then toRemove[#toRemove + 1] = it end
         end
@@ -170,20 +208,38 @@ local function stripLowerClothing(zombie)
 end
 
 local function equipStump(zombie, cauterize)
-    if type(instanceItem) ~= "function" then return false end
     local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
-    local ok, item = pcall(instanceItem, stumpType)
-    if not ok or not item then return false end
-    if zombie.setWornItem then
-        local loc = item.getBodyLocation and item:getBodyLocation() or "UnderwearBottom"
-        pcall(zombie.setWornItem, zombie, loc, item)
+    local added = false
+    if ItemVisual and ItemVisual.new and zombie.getItemVisuals then
+        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+        if ok and visuals then
+            local okIv, iv = pcall(function()
+                local v = ItemVisual:new()
+                v:setItemType(stumpType)
+                return v
+            end)
+            if okIv and iv then
+                visuals:add(iv)
+                added = true
+            end
+        end
     end
-    if zombie.resetModelNextFrame then
-        pcall(zombie.resetModelNextFrame, zombie)
-    elseif zombie.resetModel then
-        pcall(zombie.resetModel, zombie)
+    if type(instanceItem) == "function" then
+        local ok, item = pcall(instanceItem, stumpType)
+        if ok and item and zombie.setWornItem then
+            local loc = item.getBodyLocation and item:getBodyLocation() or "UnderwearBottom"
+            pcall(zombie.setWornItem, zombie, loc, item)
+            added = true
+        end
     end
-    return true
+    if added then
+        if zombie.resetModelNextFrame then
+            pcall(zombie.resetModelNextFrame, zombie)
+        elseif zombie.resetModel then
+            pcall(zombie.resetModel, zombie)
+        end
+    end
+    return added
 end
 
 local function spawnTopplingLegs(zombie, cauterize)
