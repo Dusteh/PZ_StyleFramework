@@ -320,7 +320,7 @@ def write_clothing_and_scripts():
         DisplayName = Bisected Waist Stump,
         hidden = true,
         ClothingItem = SF_Bisected_Waist,
-        BodyLocation = TorsoExtra,
+        BodyLocation = StyleFramework:BisectMask,
         Weight = 0,
         CanHaveHoles = false,
     }
@@ -331,7 +331,7 @@ def write_clothing_and_scripts():
         DisplayName = Cauterized Waist Stump,
         hidden = true,
         ClothingItem = SF_Bisected_Waist_Cauterized,
-        BodyLocation = TorsoExtra,
+        BodyLocation = StyleFramework:BisectMask,
         Weight = 0,
         CanHaveHoles = false,
     }
