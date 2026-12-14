@@ -42,11 +42,8 @@ SF._Bisection = Bisection
 
 Bisection.STUMP_BLOODY = "StyleFramework.SF_Bisected_Waist"
 Bisection.STUMP_CAUTERIZED = "StyleFramework.SF_Bisected_Waist_Cauterized"
-Bisection.LEGS_BLOODY = "StyleFramework.SF_SeveredLegs"
-Bisection.LEGS_CAUTERIZED = "StyleFramework.SF_SeveredLegs_Cauterized"
-Bisection.TOPPLE_DELAY = 0.12
-Bisection.TOPPLE_DURATION = 0.36
-Bisection.TOPPLE_ANGLES = { 0.0, 30.0, 60.0, 90.0 }
+Bisection.STUMP_LOWER_BLOODY = "StyleFramework.SF_Bisected_Lower"
+Bisection.STUMP_LOWER_CAUTERIZED = "StyleFramework.SF_Bisected_Lower_Cauterized"
 
 local LOWER_LOCATIONS = {
     pants = true,
@@ -72,7 +69,6 @@ local LOWER_LOCATIONS = {
 local registry = {}
 local order = {}
 local reported = {}
-local toppling = {} -- { item, elapsed, delay, duration, dir }
 
 local function checkId(fnName, id)
     if type(id) ~= "string" or not id:find("^[%w_%.:%-]+$") or #id > 64 then
@@ -261,67 +257,154 @@ local function equipStump(zombie, cauterize)
     return added
 end
 
-local function sampleLowerTint(zombie)
-    local r, g, b = 0.25, 0.30, 0.38 -- default dark denim fallback
-    if not zombie or not zombie.getItemVisuals then return r, g, b end
-    local ok, visuals = pcall(zombie.getItemVisuals, zombie)
-    if not ok or not visuals or not visuals.size then return r, g, b end
-    for i = 0, visuals:size() - 1 do
-        local iv = visuals:get(i)
-        if iv then
-            local loc = nil
-            if iv.getScriptItem then
-                local si = iv:getScriptItem()
-                if si and si.getBodyLocation then loc = si:getBodyLocation() end
-            end
-            local s = loc and tostring(loc):lower() or ""
-            if s:find("pants", 1, true) or s:find("skirt", 1, true) or s:find("dress", 1, true) then
-                local okTint, col = pcall(function()
-                    local ci = iv.getClothingItem and iv:getClothingItem() or nil
-                    return iv.getTint and iv:getTint(ci) or nil
-                end)
-                if okTint and col and col.getRedFloat then
-                    return col:getRedFloat(), col:getGreenFloat(), col:getBlueFloat()
+local function resolveVisualLocation(iv)
+    if not iv then return nil end
+    if iv.getScriptItem then
+        local si = iv:getScriptItem()
+        if si and si.getBodyLocation then return si:getBodyLocation() end
+    end
+    if ScriptManager and ScriptManager.instance and iv.getItemType then
+        local si = ScriptManager.instance:FindItem(iv:getItemType())
+        if si and si.getBodyLocation then return si:getBodyLocation() end
+    end
+    return nil
+end
+
+local function snapshotLowerClothing(zombie)
+    local out = {}
+    local seen = {}
+    if zombie.getItemVisuals then
+        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+        if ok and visuals and visuals.size then
+            for i = 0, visuals:size() - 1 do
+                local iv = visuals:get(i)
+                local loc = resolveVisualLocation(iv)
+                local itemType = iv and iv.getItemType and iv:getItemType() or nil
+                if itemType and isLowerLocation(loc) then
+                    local key = tostring(loc):lower()
+                    seen[key] = true
+                    out[#out + 1] = { itemType = itemType, loc = loc, visual = iv }
                 end
             end
         end
     end
-    return r, g, b
-end
-
-local function spawnTopplingLegs(zombie, cauterize, tint)
-    local sq = zombie.getCurrentSquare and zombie:getCurrentSquare() or nil
-    if not sq or not sq.AddWorldInventoryItem then return nil end
-    local legsType = cauterize and Bisection.LEGS_CAUTERIZED or Bisection.LEGS_BLOODY
-    local ox = math.max(0.1, math.min(0.9, (zombie:getX() or 0) - sq:getX()))
-    local oy = math.max(0.1, math.min(0.9, (zombie:getY() or 0) - sq:getY()))
-    local ok, item = pcall(sq.AddWorldInventoryItem, sq, legsType, ox, oy, 0.0)
-    if not ok or not item then return nil end
-    if tint and Color and Color.new and item.setColor then
-        pcall(function()
-            item:setColor(Color.new(tint[1], tint[2], tint[3], 1.0))
-            if item.setCustomColor then item:setCustomColor(true) end
-        end)
-    end
-    local yaw = 0.0
-    if zombie.getForwardDirection then
-        local dir = zombie:getForwardDirection()
-        if dir and dir.getX and dir.getY then
-            local raw = math.deg(math.atan2(dir:getY(), dir:getX())) % 360.0
-            yaw = (math.floor((raw + 7.5) / 15.0) * 15.0) % 360.0
+    if zombie.getWornItems then
+        local ok, worn = pcall(zombie.getWornItems, zombie)
+        if ok and worn and worn.size then
+            for i = 0, worn:size() - 1 do
+                local wi = worn:get(i)
+                local loc = wi and wi.getLocation and wi:getLocation() or nil
+                if isLowerLocation(loc) then
+                    local key = tostring(loc):lower()
+                    if not seen[key] then
+                        local it = wi.getItem and wi:getItem() or nil
+                        local itemType = it and it.getFullType and it:getFullType() or nil
+                        if itemType then
+                            seen[key] = true
+                            local vis = it.getVisual and it:getVisual() or nil
+                            out[#out + 1] = { itemType = itemType, loc = loc, visual = vis }
+                        end
+                    end
+                end
+            end
         end
     end
-    if item.setWorldXRotation then item:setWorldXRotation(0.0) end
-    if item.setWorldYRotation then item:setWorldYRotation(0.0) end
-    if item.setWorldZRotation then item:setWorldZRotation(yaw) end
-    toppling[#toppling + 1] = {
-        item = item,
-        elapsed = 0.0,
-        delay = Bisection.TOPPLE_DELAY,
-        duration = Bisection.TOPPLE_DURATION,
-        stepIdx = 1,
-    }
-    return item
+    return out
+end
+
+-- Spawns a dead lower-half IsoDeadBody wearing the zombie's exact pre-bisection lower-body clothing,
+-- skin tone, and gender, with SF_Bisected_Lower* hiding the upper body and capping the waist cut.
+local function spawnLowerCorpse(zombie, cauterize, lowerClothing)
+    if not IsoZombie or not IsoZombie.new or not IsoDeadBody or not IsoDeadBody.new then return nil end
+    if type(getCell) ~= "function" then return nil end
+    local cell = getCell()
+    local sq = zombie.getCurrentSquare and zombie:getCurrentSquare() or nil
+    if not cell or not sq then return nil end
+
+    local okDummy, dummy = pcall(IsoZombie.new, cell)
+    if not okDummy or not dummy then return nil end
+
+    if dummy.setCurrent then pcall(dummy.setCurrent, dummy, sq) end
+    if dummy.setCurrentSquare then pcall(dummy.setCurrentSquare, dummy, sq) end
+    if dummy.setX and zombie.getX then pcall(dummy.setX, dummy, zombie:getX()) end
+    if dummy.setY and zombie.getY then pcall(dummy.setY, dummy, zombie:getY()) end
+    if dummy.setZ and zombie.getZ then pcall(dummy.setZ, dummy, zombie:getZ()) end
+
+    local isFemale = zombie.isFemale and zombie:isFemale() == true or false
+    if dummy.setFemale then pcall(dummy.setFemale, dummy, isFemale) end
+    if dummy.setFallOnFront then pcall(dummy.setFallOnFront, dummy, false) end
+    if zombie.getForwardDirection and dummy.setForwardDirection then
+        local okDir, dir = pcall(zombie.getForwardDirection, zombie)
+        if okDir and dir and dir.getX and dir.getY then
+            pcall(dummy.setForwardDirection, dummy, dir:getX(), dir:getY())
+        end
+    end
+
+    -- Copy skin tone, rot stage, and blood/dirt, then clear hair/beard/upper overlays so nothing floats.
+    if zombie.getHumanVisual and dummy.getHumanVisual then
+        local okSrc, srcHv = pcall(zombie.getHumanVisual, zombie)
+        local okDst, dstHv = pcall(dummy.getHumanVisual, dummy)
+        if okSrc and srcHv and okDst and dstHv then
+            if dstHv.copyFrom then pcall(dstHv.copyFrom, dstHv, srcHv) end
+            if dstHv.setHairModel then pcall(dstHv.setHairModel, dstHv, "") end
+            if dstHv.setBeardModel then pcall(dstHv.setBeardModel, dstHv, "") end
+            if dstHv.getBodyVisuals then
+                local okBv, bv = pcall(dstHv.getBodyVisuals, dstHv)
+                if okBv and bv and bv.clear then pcall(bv.clear, bv) end
+            end
+        end
+    end
+
+    -- IsoDeadBody renders clothing from WornItems; equip cloned lower-body clothing + upper-body mask
+    -- without adding anything to the container (zero loot duplication).
+    if type(instanceItem) == "function" and dummy.setWornItem then
+        for i = 1, #(lowerClothing or {}) do
+            local entry = lowerClothing[i]
+            local okIt, item = pcall(instanceItem, entry.itemType)
+            if okIt and item then
+                if entry.visual and item.getVisual then
+                    local okVis, vis = pcall(item.getVisual, item)
+                    if okVis and vis and vis.copyFrom then
+                        pcall(vis.copyFrom, vis, entry.visual)
+                    end
+                end
+                local loc = entry.loc or (item.getBodyLocation and item:getBodyLocation()) or nil
+                if loc then
+                    pcall(dummy.setWornItem, dummy, loc, item)
+                end
+            end
+        end
+        local lowerStumpType = cauterize and Bisection.STUMP_LOWER_CAUTERIZED or Bisection.STUMP_LOWER_BLOODY
+        local okStump, stumpItem = pcall(instanceItem, lowerStumpType)
+        if okStump and stumpItem then
+            local stumpLoc = stumpItem.getBodyLocation and stumpItem:getBodyLocation() or nil
+            if stumpLoc then
+                pcall(dummy.setWornItem, dummy, stumpLoc, stumpItem)
+            end
+        end
+    end
+
+    if dummy.getModData then
+        local okMd, dmd = pcall(dummy.getModData, dummy)
+        if okMd and dmd then
+            dmd.SFBisectedLower = true
+            dmd.SFBisectedCauterized = cauterize
+        end
+    end
+
+    -- bWasAlreadyDead = true skips OnDeadBodySpawn / kill-count side effects and removes dummy cleanly.
+    local okBody, body = pcall(IsoDeadBody.new, dummy, true)
+    if not okBody or not body then return nil end
+
+    -- Clear container and mark explored so PZ never rolls random zombie loot on the severed legs.
+    if body.getContainer then
+        local okC, cont = pcall(body.getContainer, body)
+        if okC and cont then
+            if cont.clear then pcall(cont.clear, cont) end
+            if cont.setExplored then pcall(cont.setExplored, cont, true) end
+        end
+    end
+    return body
 end
 
 local function flashCauterizeLight(zombie, glowColor)
@@ -359,13 +442,13 @@ function SF.bisect(zombie, opts)
     md.SFBisected = true
     md.SFBisectedCauterized = cauterize
 
-    local tr, tg, tb = sampleLowerTint(zombie)
+    local lowerClothing = opts.spawnLegs ~= false and snapshotLowerClothing(zombie) or nil
     stripLowerClothing(zombie)
     equipStump(zombie, cauterize)
 
     local legs = nil
     if opts.spawnLegs ~= false then
-        legs = spawnTopplingLegs(zombie, cauterize, { tr, tg, tb })
+        legs = spawnLowerCorpse(zombie, cauterize, lowerClothing)
     end
 
     if cauterize then
@@ -396,35 +479,6 @@ function SF.bisect(zombie, opts)
     end
 
     return { ok = true, crawled = crawl, cauterized = cauterize, legs = legs }
-end
-
-function Bisection.stepTopple(dt)
-    if #toppling == 0 then return end
-    dt = dt or 0.016
-    local angles = Bisection.TOPPLE_ANGLES
-    local n = #angles
-    for i = #toppling, 1, -1 do
-        local entry = toppling[i]
-        entry.elapsed = entry.elapsed + dt
-        if entry.elapsed >= entry.delay then
-            local t = math.min(1.0, (entry.elapsed - entry.delay) / entry.duration)
-            -- Quantized keyframes avoid WorldItemAtlas rebake strobing on every tick.
-            local idx = math.min(n, 1 + math.floor(t * (n - 1) + 0.0001))
-            if idx ~= entry.stepIdx then
-                entry.stepIdx = idx
-                if entry.item and entry.item.setWorldXRotation then
-                    pcall(entry.item.setWorldXRotation, entry.item, angles[idx])
-                end
-            end
-            if t >= 1.0 then
-                table.remove(toppling, i)
-            end
-        end
-    end
-end
-
-function Bisection.topplingCount()
-    return #toppling
 end
 
 local function onWeaponHitCharacter(attacker, target, weapon, damage)
@@ -511,12 +565,6 @@ if type(Events) == "table" then
     end
     if Events.OnZombieDead then
         Events.OnZombieDead.Add(onZombieDead)
-    end
-    if Events.OnTick then
-        Events.OnTick.Add(function()
-            local dt = (getGameTime and getGameTime() and getGameTime():getRealworldSecondsSinceLastUpdate()) or 0.016
-            Bisection.stepTopple(math.min(0.1, math.max(0.001, dt)))
-        end)
     end
 end
 

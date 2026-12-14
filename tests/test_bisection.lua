@@ -1,5 +1,5 @@
--- Bisection (SF_Bisection.lua): open registry, matching, waist masking, crawler survival, toppling legs debris,
--- NPC guard, and OnWeaponHitCharacter trigger. Loaded by tests/offline.lua.
+-- Bisection (SF_Bisection.lua): open registry, matching, waist masking, crawler survival, masked lower-half corpse
+-- with cloned lower-body clothing, NPC guard, and OnWeaponHitCharacter trigger. Loaded by tests/offline.lua.
 return function(T)
     local check, SF, Item = T.check, T.SF, T.Item
     require "StyleFramework/SF_Bisection"
@@ -7,30 +7,115 @@ return function(T)
 
     local oldInstanceItem = instanceItem
     local oldZombRandFloat = ZombRandFloat
+    local oldIsoZombie = IsoZombie
+    local oldIsoDeadBody = IsoDeadBody
+    local oldGetCell = getCell
+
     local created = {}
     instanceItem = function(fullType) -- luacheck: ignore 111
+        local copiedVisual = nil
+        local loc = (fullType == Bisection.STUMP_CAUTERIZED or fullType == Bisection.STUMP_BLOODY
+            or fullType == Bisection.STUMP_LOWER_CAUTERIZED or fullType == Bisection.STUMP_LOWER_BLOODY)
+            and "StyleFramework:BisectMask" or "base:pants"
         local it = {
             fullType = fullType,
-            rx = 0, ry = 0, rz = 0,
+            copiedVisual = nil,
             getFullType = function(self) return self.fullType end,
-            getBodyLocation = function() return "UnderwearBottom" end,
-            setWorldXRotation = function(self, v) self.rx = v end,
-            setWorldYRotation = function(self, v) self.ry = v end,
-            setWorldZRotation = function(self, v) self.rz = v end,
+            getBodyLocation = function() return loc end,
+            getVisual = function(self)
+                return {
+                    copyFrom = function(_, src)
+                        copiedVisual = src
+                        self.copiedVisual = src
+                    end,
+                }
+            end,
         }
         created[#created + 1] = it
         return it
     end
     ZombRandFloat = function() return 0.1 end -- luacheck: ignore 111
 
+    local spawnedBodies = {}
+    getCell = function() return { name = "mock_cell" } end -- luacheck: ignore 111
+    IsoZombie = { -- luacheck: ignore 111
+        new = function(cell)
+            local md = {}
+            local bvCleared = false
+            local hv = {
+                copiedFrom = nil,
+                hair = "Long",
+                beard = "Full",
+                copyFrom = function(self, src) self.copiedFrom = src end,
+                setHairModel = function(self, m) self.hair = m end,
+                setBeardModel = function(self, m) self.beard = m end,
+                getBodyVisuals = function() return { clear = function() bvCleared = true end } end,
+            }
+            local d = {
+                cell = cell,
+                worn = {},
+                female = false,
+                fallOnFront = true,
+                hv = hv,
+                getModData = function() return md end,
+                setCurrent = function(self, sq) self.sq = sq end,
+                setCurrentSquare = function(self, sq) self.sq = sq end,
+                setX = function(self, v) self.x = v end,
+                setY = function(self, v) self.y = v end,
+                setZ = function(self, v) self.z = v end,
+                setFemale = function(self, v) self.female = v end,
+                setFallOnFront = function(self, v) self.fallOnFront = v end,
+                setForwardDirection = function(self, x, y) self.fx, self.fy = x, y end,
+                getHumanVisual = function() return hv end,
+                setWornItem = function(self, loc, it) self.worn[tostring(loc):lower()] = it end,
+                isBodyVisualsCleared = function() return bvCleared end,
+            }
+            return d
+        end,
+    }
+    IsoDeadBody = { -- luacheck: ignore 111
+        new = function(dummy, wasAlreadyDead)
+            local container = {
+                cleared = false,
+                explored = false,
+                clear = function(self) self.cleared = true end,
+                setExplored = function(self, v) self.explored = v end,
+            }
+            local body = {
+                dummy = dummy,
+                wasAlreadyDead = wasAlreadyDead,
+                container = container,
+                getContainer = function() return container end,
+            }
+            spawnedBodies[#spawnedBodies + 1] = body
+            return body
+        end,
+    }
+
+    local function makeVisual(itemType, bodyLoc, tag)
+        return {
+            tag = tag,
+            getItemType = function() return itemType end,
+            getScriptItem = function()
+                return { getBodyLocation = function() return bodyLoc end }
+            end,
+        }
+    end
+
     local function makeZombie(opts)
         opts = opts or {}
         local md = {}
         local worn = {}
-        local legsSpawned = {}
+        local visuals = {
+            makeVisual("Base.Shirt_FormalWhite", "base:shirt", "shirt_vis"),
+            makeVisual("Base.Trousers_Denim", "base:pants", "pants_vis"),
+            makeVisual("Base.Shoes_BlackBoots", "base:shoes", "shoes_vis"),
+        }
+        local hv = { skin = "ZedSkin_02" }
         local z = {
             hp = opts.hp or 1.0,
             crawling = opts.crawling == true,
+            female = opts.female == true,
             canWalk = true,
             becomeCrawler = false,
             knockedDown = false,
@@ -38,13 +123,14 @@ return function(T)
             resetCalled = false,
             worn = worn,
             removedWorn = {},
-            legsSpawned = legsSpawned,
+            hv = hv,
         }
         function z:getModData() return md end
         function z:getHealth() return self.hp end
         function z:setHealth(v) self.hp = v end
         function z:isCrawling() return self.crawling end
         function z:toggleCrawling() self.crawling = not self.crawling end
+        function z:isFemale() return self.female end
         function z:setCanWalk(v) self.canWalk = v end
         function z:setBecomeCrawler(v) self.becomeCrawler = v end
         function z:knockDown() self.knockedDown = true end
@@ -52,7 +138,17 @@ return function(T)
         function z:resetModelNextFrame() self.resetCalled = true end
         function z:getX() return 10.4 end
         function z:getY() return 20.6 end
+        function z:getZ() return 0.0 end
         function z:getForwardDirection() return { getX = function() return 1 end, getY = function() return 0 end } end
+        function z:getHumanVisual() return hv end
+        function z:getItemVisuals()
+            return {
+                size = function() return #visuals end,
+                get = function(_, idx) return visuals[idx + 1] end,
+                remove = function(_, idx) table.remove(visuals, idx + 1) end,
+                add = function(_, iv) visuals[#visuals + 1] = iv end,
+            }
+        end
         function z:getWornItems()
             return {
                 size = function() return 2 end,
@@ -73,16 +169,7 @@ return function(T)
         function z:removeWornItem(it) self.removedWorn[#self.removedWorn + 1] = it end
         function z:setWornItem(loc, it) worn[loc] = it end
         function z:getCurrentSquare()
-            return {
-                getX = function() return 10 end,
-                getY = function() return 20 end,
-                getZ = function() return 0 end,
-                AddWorldInventoryItem = function(_, itemType)
-                    local leg = instanceItem(itemType)
-                    legsSpawned[#legsSpawned + 1] = leg
-                    return leg
-                end,
-            }
+            return { getX = function() return 10 end, getY = function() return 20 end, getZ = function() return 0 end }
         end
         return z
     end
@@ -103,25 +190,43 @@ return function(T)
     check(SF.bisectionFor(nil, nil, T.crowbar, 0.8) == nil,
         "bisection: unregistered item does not match")
 
-    -- Direct bisection with crawling upper half + toppling legs
-    local z = makeZombie({ hp = 0.9 })
+    -- Direct bisection with crawling upper half + masked lower-half IsoDeadBody
+    local z = makeZombie({ hp = 0.9, female = true })
     local res = SF.bisect(z, { cauterize = true, crawl = true })
     check(res.ok and res.crawled and res.cauterized, "bisection: bisect succeeds with crawl+cauterize")
     check(SF.isBisected(z), "bisection: marks zombie as bisected")
     check(#z.removedWorn == 2 and z.removedWorn[1] == "pants_item" and z.removedWorn[2] == "shoes_item",
         "bisection: strips lower clothing including lowercase B42 resource locations (pants + shoes)")
-    check(z.worn.UnderwearBottom and z.worn.UnderwearBottom.fullType == Bisection.STUMP_CAUTERIZED,
-        "bisection: equips cauterized waist stump")
+    check(z.worn["StyleFramework:BisectMask"]
+        and z.worn["StyleFramework:BisectMask"].fullType == Bisection.STUMP_CAUTERIZED,
+        "bisection: equips cauterized waist stump on upper half")
     check(z.crawling and not z.canWalk and z.becomeCrawler and z.knockedDown and z.hp >= 0.22,
         "bisection: turns upper half into live crawler")
-    check(#z.legsSpawned == 1 and z.legsSpawned[1].fullType == Bisection.LEGS_CAUTERIZED,
-        "bisection: spawns cauterized severed legs")
-    check(z.legsSpawned[1].rx == 0, "bisection: legs start upright")
 
-    -- Topple animation tips legs from 0 -> 90 degrees over delay + duration
-    for _ = 1, 20 do Bisection.stepTopple(0.05) end
-    check(z.legsSpawned[1].rx >= 89.9 and Bisection.topplingCount() == 0,
-        "bisection: topple tips severed legs flat and finishes")
+    -- Lower-half IsoDeadBody verification
+    check(#spawnedBodies == 1 and res.legs == spawnedBodies[1],
+        "bisection: spawns masked lower-half IsoDeadBody")
+    local body = spawnedBodies[1]
+    local d = body.dummy
+    check(body.wasAlreadyDead == true and body.container.cleared and body.container.explored,
+        "bisection: lower corpse skips death side-effects and marks empty container explored")
+    check(d.female == true and d.x == 10.4 and d.y == 20.6 and d.z == 0.0,
+        "bisection: lower corpse preserves gender and world position")
+    check(d.hv.copiedFrom == z.hv and d.hv.hair == "" and d.hv.beard == "" and d:isBodyVisualsCleared(),
+        "bisection: lower corpse copies skin HumanVisual and clears hair/beard/bodyVisuals")
+    check(d.worn["base:pants"] and d.worn["base:pants"].fullType == "Base.Trousers_Denim"
+        and d.worn["base:pants"].copiedVisual and d.worn["base:pants"].copiedVisual.tag == "pants_vis",
+        "bisection: lower corpse clones zombie pants and ItemVisual")
+    check(d.worn["base:shoes"] and d.worn["base:shoes"].fullType == "Base.Shoes_BlackBoots"
+        and d.worn["base:shoes"].copiedVisual and d.worn["base:shoes"].copiedVisual.tag == "shoes_vis",
+        "bisection: lower corpse clones zombie shoes and ItemVisual")
+    check(d.worn["base:shirt"] == nil,
+        "bisection: lower corpse excludes upper-body clothing (shirt)")
+    check(d.worn["styleframework:bisectmask"]
+        and d.worn["styleframework:bisectmask"].fullType == Bisection.STUMP_LOWER_CAUTERIZED,
+        "bisection: lower corpse equips cauterized upper-body mask + waist cap")
+    check(d:getModData().SFBisectedLower == true,
+        "bisection: lower corpse tagged SFBisectedLower")
 
     -- Already-bisected zombie cannot be bisected twice
     local again = SF.bisect(z, { cauterize = true, crawl = false })
@@ -143,4 +248,7 @@ return function(T)
 
     instanceItem = oldInstanceItem -- luacheck: ignore 111
     ZombRandFloat = oldZombRandFloat -- luacheck: ignore 111
+    IsoZombie = oldIsoZombie -- luacheck: ignore 111
+    IsoDeadBody = oldIsoDeadBody -- luacheck: ignore 111
+    getCell = oldGetCell -- luacheck: ignore 111
 end

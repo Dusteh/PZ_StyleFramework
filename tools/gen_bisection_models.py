@@ -5,13 +5,13 @@
 
 Writes (under StyleFramework/Contents/mods/StyleFramework/42/media):
   models_X/StyleFramework/SF_WaistStump.x
-  models_X/StyleFramework/SF_SeveredLegs.x
+  models_X/StyleFramework/SF_LowerStump.x
   textures/StyleFramework/SF_WaistStump_Bloody.png
   textures/StyleFramework/SF_WaistStump_Cauterized.png
-  textures/StyleFramework/SF_SeveredLegs_Bloody.png
-  textures/StyleFramework/SF_SeveredLegs_Cauterized.png
   clothing/clothingItems/SF_Bisected_Waist.xml
   clothing/clothingItems/SF_Bisected_Waist_Cauterized.xml
+  clothing/clothingItems/SF_Bisected_Lower.xml
+  clothing/clothingItems/SF_Bisected_Lower_Cauterized.xml
   fileGuidTable.xml
   scripts/SF_Bisection.txt
 """
@@ -24,6 +24,8 @@ MEDIA = os.path.join(ROOT, "..", "StyleFramework", "Contents", "mods", "StyleFra
 
 GUID_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f01"
 GUID_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f02"
+GUID_LOWER_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f03"
+GUID_LOWER_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f04"
 
 
 def add_elliptical_frustum(verts, uvs, faces, cx, cz, y0, y1, rx0, rz0, rx1, rz1, segs, u_range, v_range,
@@ -71,6 +73,7 @@ def add_elliptical_frustum(verts, uvs, faces, cx, cz, y0, y1, rx0, rz0, rx1, rz1
         add_cap(y0, rx0, rz0, flip=False)
     if cap_top:
         add_cap(y1, rx1, rz1, flip=False)
+        add_cap(y1, rx1, rz1, flip=True)
 
 
 def compute_vertex_normals(verts, faces):
@@ -107,6 +110,14 @@ SPINE_OFFSET_MATRIX = (
     "0.998192,0.000000,0.060114,0.000000,"
     "0.060114,-0.000001,-0.998192,0.000000,"
     "-0.556411,-0.003000,-0.021048,1.000000"
+)
+
+# Inverse bind-pose matrix of Bip01_Pelvis in PZ's character skeleton (pelvis bounds y = 0.443..0.619).
+PELVIS_OFFSET_MATRIX = (
+    "-0.000001,1.000000,0.000003,0.000000,"
+    "1.000000,0.000001,0.000000,0.000000,"
+    "-0.000000,0.000003,-1.000000,0.000000,"
+    "-0.505041,-0.003001,0.012353,1.000000"
 )
 
 
@@ -188,37 +199,19 @@ def build_waist_stump(path):
             skin_bone="Bip01_Spine", skin_matrix=SPINE_OFFSET_MATRIX)
 
 
-def build_severed_legs(path):
-    """Static world-debris lower body (pelvis + two legs + boots) at human scale, cut waist plane at top."""
+def build_lower_stump(path):
+    """Skinned lower-half waist cap weighted 100% to Bip01_Pelvis, capping the top of the severed pelvis
+    (y=0.495..0.560) on the lower-half IsoDeadBody so the cut waist shows the seared/bloody cross-section."""
     verts, uvs, faces = [], [], []
-    # Pelvis block (top cut at y = 0.88)
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.0, cz=0.0, y0=0.64, y1=0.88,
-        rx0=0.20, rz0=0.135, rx1=0.19, rz1=0.13,
-        segs=14, u_range=(0.0, 0.48), v_range=(0.0, 0.55),
+        cx=0.003, cz=0.025, y0=0.495, y1=0.560,
+        rx0=0.098, rz0=0.073, rx1=0.092, rz1=0.068,
+        segs=16, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
     )
-    # Left & right legs + boots
-    for side in (-1.0, 1.0):
-        lx = side * 0.115
-        # Thigh + shin
-        add_elliptical_frustum(
-            verts, uvs, faces,
-            cx=lx, cz=0.0, y0=0.11, y1=0.66,
-            rx0=0.068, rz0=0.072, rx1=0.095, rz1=0.10,
-            segs=10, u_range=(0.0, 0.48), v_range=(0.0, 0.55),
-            cap_bottom=True, cap_top=False, cap_u=(0.0, 0.48), cap_v=(0.55, 1.0),
-        )
-        # Boot
-        add_elliptical_frustum(
-            verts, uvs, faces,
-            cx=lx, cz=0.035, y0=0.0, y1=0.12,
-            rx0=0.072, rz0=0.125, rx1=0.068, rz1=0.078,
-            segs=10, u_range=(0.0, 0.48), v_range=(0.60, 1.0),
-            cap_bottom=True, cap_top=True, cap_u=(0.0, 0.48), cap_v=(0.60, 1.0),
-        )
-    write_x(path, "SF_SeveredLegs", verts, uvs, faces)
+    write_x(path, "SF_LowerStump", verts, uvs, faces,
+            skin_bone="Bip01_Pelvis", skin_matrix=PELVIS_OFFSET_MATRIX)
 
 
 def paint_textures():
@@ -227,7 +220,8 @@ def paint_textures():
     size = 128
 
     for cauterized in (False, True):
-        # 1. Waist stump texture: left half = charred side rim, right half = seared cross-section
+        # Waist stump texture (shared by SF_WaistStump and SF_LowerStump):
+        # left half = charred/flesh side rim, right half = seared/bloody cross-section
         img = Image.new("RGBA", (size, size), (28, 24, 22, 255))
         draw = ImageDraw.Draw(img)
         if cauterized:
@@ -247,42 +241,34 @@ def paint_textures():
         suffix = "Cauterized" if cauterized else "Bloody"
         img.save(os.path.join(tex_dir, f"SF_WaistStump_{suffix}.png"))
 
-        # 2. Severed legs texture: neutral light-grey trousers (tinted at runtime to match zombie pants),
-        # dark boots, and cut top cross-section
-        legs = Image.new("RGBA", (size, size), (195, 195, 198, 255))
-        ldraw = ImageDraw.Draw(legs)
-        ldraw.rectangle([0, 0, size // 2, int(size * 0.58)], fill=(205, 205, 210, 255))
-        ldraw.rectangle([0, int(size * 0.58), size // 2, size], fill=(58, 52, 48, 255))
-        if cauterized:
-            ldraw.rectangle([size // 2, 0, size, size], fill=(18, 14, 13, 255))
-            cx, cy = int(size * 0.75), size // 2
-            for r, col in [(26, (62, 26, 14, 255)), (22, (190, 74, 20, 255)),
-                           (18, (235, 128, 36, 255)), (14, (45, 22, 16, 255)), (9, (18, 14, 13, 255))]:
-                ldraw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
-        else:
-            ldraw.rectangle([size // 2, 0, size, size], fill=(105, 18, 16, 255))
-            cx, cy = int(size * 0.75), size // 2
-            for r, col in [(26, (125, 20, 18, 255)), (16, (80, 12, 12, 255)), (5, (205, 190, 175, 255))]:
-                ldraw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
-        legs.save(os.path.join(tex_dir, f"SF_SeveredLegs_{suffix}.png"))
-
 
 def write_clothing_and_scripts():
     ci_dir = os.path.join(MEDIA, "clothing", "clothingItems")
     os.makedirs(ci_dir, exist_ok=True)
-    # CharacterMask.Part indices for lower body:
-    # 2=Pelvis, 7=LeftLeg, 8=LeftFoot, 9=RightLeg, 10=RightFoot, 11=Dress, 13=Waist, 14=Belt, 15=Crotch
-    masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (2, 7, 8, 9, 10, 11, 13, 14, 15))
-    for name, guid, tex in [
-        ("SF_Bisected_Waist", GUID_BLOODY, r"StyleFramework\SF_WaistStump_Bloody"),
-        ("SF_Bisected_Waist_Cauterized", GUID_CAUTERIZED, r"StyleFramework\SF_WaistStump_Cauterized"),
-    ]:
-        # Skinned ClothingItem (m_Static=false, weighted to Bip01_Pelvis) so PZ applies <m_Masks>
-        # to hide pelvis/legs/feet on both live crawlers and IsoDeadBody corpses without base-texture fallback.
+    # CharacterMask.Part indices:
+    # Lower body (hidden on crawling upper half):
+    #   2=Pelvis, 7=LeftLeg, 8=LeftFoot, 9=RightLeg, 10=RightFoot, 11=Dress, 13=Waist, 14=Belt, 15=Crotch
+    lower_masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (2, 7, 8, 9, 10, 11, 13, 14, 15))
+    # Upper body (hidden on severed lower-half IsoDeadBody):
+    #   0=Head, 1=Torso, 3=LeftArm, 4=LeftHand, 5=RightArm, 6=RightHand, 12=Chest
+    upper_masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (0, 1, 3, 4, 5, 6, 12))
+
+    items = [
+        ("SF_Bisected_Waist", GUID_BLOODY, r"StyleFramework\SF_WaistStump",
+         r"StyleFramework\SF_WaistStump_Bloody", lower_masks),
+        ("SF_Bisected_Waist_Cauterized", GUID_CAUTERIZED, r"StyleFramework\SF_WaistStump",
+         r"StyleFramework\SF_WaistStump_Cauterized", lower_masks),
+        ("SF_Bisected_Lower", GUID_LOWER_BLOODY, r"StyleFramework\SF_LowerStump",
+         r"StyleFramework\SF_WaistStump_Bloody", upper_masks),
+        ("SF_Bisected_Lower_Cauterized", GUID_LOWER_CAUTERIZED, r"StyleFramework\SF_LowerStump",
+         r"StyleFramework\SF_WaistStump_Cauterized", upper_masks),
+    ]
+    for name, guid, model, tex, masks in items:
+        # Skinned ClothingItem (m_Static=false) so PZ applies <m_Masks> on both live crawlers and IsoDeadBody corpses.
         xml = f"""<?xml version="1.0" encoding="utf-8"?>
 <clothingItem>
-    <m_MaleModel>StyleFramework\\SF_WaistStump</m_MaleModel>
-    <m_FemaleModel>StyleFramework\\SF_WaistStump</m_FemaleModel>
+    <m_MaleModel>{model}</m_MaleModel>
+    <m_FemaleModel>{model}</m_FemaleModel>
     <m_GUID>{guid}</m_GUID>
     <m_Static>false</m_Static>
     <m_AllowRandomHue>false</m_AllowRandomHue>
@@ -296,16 +282,16 @@ def write_clothing_and_scripts():
         with open(os.path.join(ci_dir, f"{name}.xml"), "w", encoding="utf-8") as f:
             f.write(xml)
 
+    guid_entries = "\n".join(
+        f"""    <files>
+        <path>media/clothing/clothingItems/{name}.xml</path>
+        <guid>{guid}</guid>
+    </files>"""
+        for name, guid, _, _, _ in items
+    )
     guid_xml = f"""<?xml version="1.0" encoding="utf-8"?>
 <fileGuidTable>
-    <files>
-        <path>media/clothing/clothingItems/SF_Bisected_Waist.xml</path>
-        <guid>{GUID_BLOODY}</guid>
-    </files>
-    <files>
-        <path>media/clothing/clothingItems/SF_Bisected_Waist_Cauterized.xml</path>
-        <guid>{GUID_CAUTERIZED}</guid>
-    </files>
+{guid_entries}
 </fileGuidTable>
 """
     with open(os.path.join(MEDIA, "fileGuidTable.xml"), "w", encoding="utf-8") as f:
@@ -339,38 +325,26 @@ def write_clothing_and_scripts():
         CanHaveHoles = false,
     }
 
-    model SF_SeveredLegs_Bloody
+    item SF_Bisected_Lower
     {
-        mesh = StyleFramework/SF_SeveredLegs,
-        texture = StyleFramework/SF_SeveredLegs_Bloody,
-        scale = 0.55,
-    }
-
-    model SF_SeveredLegs_Cauterized
-    {
-        mesh = StyleFramework/SF_SeveredLegs,
-        texture = StyleFramework/SF_SeveredLegs_Cauterized,
-        scale = 0.55,
-    }
-
-    item SF_SeveredLegs
-    {
-        ItemType = base:Normal,
-        DisplayName = Severed Lower Body,
+        ItemType = base:Clothing,
+        DisplayName = Bisected Lower Stump,
         hidden = true,
-        Weight = 20.0,
-        Icon = MeatPatty,
-        WorldStaticModel = StyleFramework.SF_SeveredLegs_Bloody,
+        ClothingItem = SF_Bisected_Lower,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
     }
 
-    item SF_SeveredLegs_Cauterized
+    item SF_Bisected_Lower_Cauterized
     {
-        ItemType = base:Normal,
-        DisplayName = Cauterized Lower Body,
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Lower Stump,
         hidden = true,
-        Weight = 20.0,
-        Icon = MeatPatty,
-        WorldStaticModel = StyleFramework.SF_SeveredLegs_Cauterized,
+        ClothingItem = SF_Bisected_Lower_Cauterized,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
     }
 }
 """
@@ -381,7 +355,7 @@ def write_clothing_and_scripts():
 def main():
     models_dir = os.path.join(MEDIA, "models_X", "StyleFramework")
     build_waist_stump(os.path.join(models_dir, "SF_WaistStump.x"))
-    build_severed_legs(os.path.join(models_dir, "SF_SeveredLegs.x"))
+    build_lower_stump(os.path.join(models_dir, "SF_LowerStump.x"))
     paint_textures()
     write_clothing_and_scripts()
     print("Generated StyleFramework bisection assets.")

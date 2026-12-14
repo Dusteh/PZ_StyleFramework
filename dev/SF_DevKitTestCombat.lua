@@ -475,12 +475,12 @@ function SFTest.bisect()
         "bisection API functions exposed")
     check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_CAUTERIZED) ~= nil,
         "cauterized waist stump script loaded")
-    check(ScriptManager and ScriptManager.instance:FindItem(B.LEGS_CAUTERIZED) ~= nil,
-        "cauterized severed legs script loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_LOWER_CAUTERIZED) ~= nil,
+        "cauterized lower-half stump script loaded")
     check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_BLOODY) ~= nil,
         "bloody waist stump script loaded")
-    check(ScriptManager and ScriptManager.instance:FindItem(B.LEGS_BLOODY) ~= nil,
-        "bloody severed legs script loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_LOWER_BLOODY) ~= nil,
+        "bloody lower-half stump script loaded")
     local summary = string.format("Style Framework bisection: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
@@ -489,7 +489,7 @@ function SFTest.bisect()
 end
 
 -- Spawns a zombie 2 tiles ahead of the player and immediately bisects it so you can inspect the stump,
--- lower-body masking, toppling legs prop, and crawling upper half on demand.
+-- lower-body masking, masked lower-half corpse (with matching clothing), and crawling upper half on demand.
 -- Usage in debug console: SFTest.spawnBisect()  (or SFTest.spawnBisect(false, true) for bloody)
 function SFTest.spawnBisect(cauterize, crawl)
     local p = getSpecificPlayer(0)

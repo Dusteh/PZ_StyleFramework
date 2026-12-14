@@ -24,37 +24,25 @@ module StyleFramework
         CanHaveHoles = false,
     }
 
-    model SF_SeveredLegs_Bloody
+    item SF_Bisected_Lower
     {
-        mesh = StyleFramework/SF_SeveredLegs,
-        texture = StyleFramework/SF_SeveredLegs_Bloody,
-        scale = 0.55,
-    }
-
-    model SF_SeveredLegs_Cauterized
-    {
-        mesh = StyleFramework/SF_SeveredLegs,
-        texture = StyleFramework/SF_SeveredLegs_Cauterized,
-        scale = 0.55,
-    }
-
-    item SF_SeveredLegs
-    {
-        ItemType = base:Normal,
-        DisplayName = Severed Lower Body,
+        ItemType = base:Clothing,
+        DisplayName = Bisected Lower Stump,
         hidden = true,
-        Weight = 20.0,
-        Icon = MeatPatty,
-        WorldStaticModel = StyleFramework.SF_SeveredLegs_Bloody,
+        ClothingItem = SF_Bisected_Lower,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
     }
 
-    item SF_SeveredLegs_Cauterized
+    item SF_Bisected_Lower_Cauterized
     {
-        ItemType = base:Normal,
-        DisplayName = Cauterized Lower Body,
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Lower Stump,
         hidden = true,
-        Weight = 20.0,
-        Icon = MeatPatty,
-        WorldStaticModel = StyleFramework.SF_SeveredLegs_Cauterized,
+        ClothingItem = SF_Bisected_Lower_Cauterized,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
     }
 }
