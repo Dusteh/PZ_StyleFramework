@@ -414,9 +414,19 @@ return function(T)
         "bisection: decapitation spawns pinned low-HP living zombie head")
     local h = spawnedHeads[1]
     h.x, h.y = 99, 99
+    -- Simulate a wrist watch appearing on the living head + ZD checking isNPC on it
+    h:getItemVisuals():add(makeVisual("Base.WristWatch_Left_DigitalBlack", "base:left_wrist", "watch_vis"))
+    ZombieDismemberment.isNPC = function() return false end
     Bisection._onZombieUpdate(h)
     check(math.abs(h.x - h:getModData().SFHeadX) < 0.001 and math.abs(h.y - h:getModData().SFHeadY) < 0.001,
         "bisection: onZombieUpdate keeps living head pinned in place")
+    check(ZombieDismemberment.isNPC(h) == true,
+        "bisection: ZD head guard prevents ZombieDismemberment from severing extra limbs off living head")
+    local hasWatch = false
+    for idx = 0, h:getItemVisuals():size() - 1 do
+        if h:getItemVisuals():get(idx):getItemType() == "Base.WristWatch_Left_DigitalBlack" then hasWatch = true end
+    end
+    check(not hasWatch, "bisection: living head strips wrist/hand clothing on update")
     addZombiesInOutfit = oldAddZombies -- luacheck: ignore 111
 
     -- Phase 3 NPC support: lethal-only bisection (no crawling), respects BisectionOnNpcs

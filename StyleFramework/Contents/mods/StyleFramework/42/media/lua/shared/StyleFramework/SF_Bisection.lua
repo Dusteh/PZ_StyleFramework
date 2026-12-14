@@ -915,6 +915,71 @@ local function equipMaskVisual(zombie, itemType)
     return added
 end
 
+local function isHeadBodyVisual(itemType)
+    local s = tostring(itemType or ""):lower()
+    return s:find("head", 1, true) ~= nil
+        or s:find("face", 1, true) ~= nil
+        or s:find("skull", 1, true) ~= nil
+        or s:find("eye", 1, true) ~= nil
+        or s:find("mouth", 1, true) ~= nil
+        or s:find("neck", 1, true) ~= nil
+end
+
+local function stripNonHeadClothing(zombie, headMask)
+    local removedAny = false
+    if zombie.getItemVisuals then
+        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+        if ok and visuals and visuals.size then
+            for i = visuals:size() - 1, 0, -1 do
+                local iv = visuals:get(i)
+                local ft = iv and iv.getItemType and iv:getItemType() or nil
+                if iv and ft ~= headMask and not isHeadLocation(resolveVisualLocation(iv)) then
+                    visuals:remove(iv)
+                    removedAny = true
+                end
+            end
+        end
+    end
+    if zombie.getHumanVisual then
+        local ok, hv = pcall(zombie.getHumanVisual, zombie)
+        if ok and hv and hv.getBodyVisuals then
+            local okBv, bv = pcall(hv.getBodyVisuals, hv)
+            if okBv and bv and bv.size then
+                for i = bv:size() - 1, 0, -1 do
+                    local iv = bv:get(i)
+                    local ft = iv and iv.getItemType and iv:getItemType() or nil
+                    if iv and not isHeadLocation(resolveVisualLocation(iv)) and not isHeadBodyVisual(ft) then
+                        bv:remove(iv)
+                        removedAny = true
+                    end
+                end
+            end
+        end
+    end
+    if zombie.getWornItems then
+        local ok, worn = pcall(zombie.getWornItems, zombie)
+        if ok and worn and worn.size then
+            local inv = zombie.getInventory and zombie:getInventory() or nil
+            local toRemove = {}
+            for i = 0, worn:size() - 1 do
+                local wi = worn:get(i)
+                local loc = wi and wi.getLocation and wi:getLocation() or nil
+                local it = wi and wi.getItem and wi:getItem() or nil
+                local ft = it and it.getFullType and it:getFullType() or nil
+                if it and ft ~= headMask and not isHeadLocation(loc) then
+                    toRemove[#toRemove + 1] = it
+                end
+            end
+            for i = 1, #toRemove do
+                if zombie.removeWornItem then pcall(zombie.removeWornItem, zombie, toRemove[i]) end
+                if inv and inv.Remove then pcall(inv.Remove, inv, toRemove[i]) end
+                removedAny = true
+            end
+        end
+    end
+    return removedAny
+end
+
 local function applyLivingHeadVisuals(headZed, srcHv, headClothing, cauterize)
     if srcHv and headZed.getHumanVisual then
         local okDst, dstHv = pcall(headZed.getHumanVisual, headZed)
@@ -922,6 +987,7 @@ local function applyLivingHeadVisuals(headZed, srcHv, headClothing, cauterize)
             pcall(dstHv.copyFrom, dstHv, srcHv)
         end
     end
+    local headMask = cauterize and Bisection.STUMP_HEAD_CAUTERIZED or Bisection.STUMP_HEAD_BLOODY
     if headZed.getItemVisuals then
         local okV, visuals = pcall(headZed.getItemVisuals, headZed)
         if okV and visuals and visuals.clear then
@@ -940,7 +1006,7 @@ local function applyLivingHeadVisuals(headZed, srcHv, headClothing, cauterize)
         end
     end
     if headZed.clearWornItems then pcall(headZed.clearWornItems, headZed) end
-    local headMask = cauterize and Bisection.STUMP_HEAD_CAUTERIZED or Bisection.STUMP_HEAD_BLOODY
+    stripNonHeadClothing(headZed, headMask)
     equipMaskVisual(headZed, headMask)
 end
 
@@ -1144,25 +1210,33 @@ local function ensureBisectedVisual(zombie)
     end
 end
 
+local function ensureZdHeadGuard()
+    if type(ZombieDismemberment) == "table"
+        and type(ZombieDismemberment.isNPC) == "function"
+        and not ZombieDismemberment._sfHeadGuard then
+        local origIsNpc = ZombieDismemberment.isNPC
+        ZombieDismemberment._sfHeadGuard = true
+        ZombieDismemberment.isNPC = function(character, md)
+            local m = md or (character and character.getModData and character:getModData()) or nil
+            if m and (m.SFLivingHead == true or m.SFBisectedLower == true) then
+                return true
+            end
+            return origIsNpc(character, md)
+        end
+    end
+end
+
 local function updateLivingHead(zombie, md)
+    ensureZdHeadGuard()
     if md.SFHeadX and zombie.setX then pcall(zombie.setX, zombie, md.SFHeadX) end
     if md.SFHeadY and zombie.setY then pcall(zombie.setY, zombie, md.SFHeadY) end
     local cauterize = md.SFBisectedCauterized == true
     local headMask = cauterize and Bisection.STUMP_HEAD_CAUTERIZED or Bisection.STUMP_HEAD_BLOODY
+    local stripped = stripNonHeadClothing(zombie, headMask)
     if not hasStumpVisual(zombie, headMask) then
-        -- Strip any body clothing if addZombiesInOutfit dressed it on frame 1, keeping only head items + mask.
-        if zombie.getItemVisuals then
-            local okV, visuals = pcall(zombie.getItemVisuals, zombie)
-            if okV and visuals and visuals.size then
-                for i = visuals:size() - 1, 0, -1 do
-                    local iv = visuals:get(i)
-                    if iv and not isHeadLocation(resolveVisualLocation(iv)) then
-                        visuals:remove(iv)
-                    end
-                end
-            end
-        end
         equipMaskVisual(zombie, headMask)
+    elseif stripped and zombie.resetModelNextFrame then
+        pcall(zombie.resetModelNextFrame, zombie)
     end
     -- Face nearest player within 3 tiles and snap/groan if they step right on top of the head.
     if type(getSpecificPlayer) == "function" then
@@ -1206,6 +1280,7 @@ local function onZombieDead(zombie)
     local cauterize = md.SFBisectedCauterized == true
     if md.SFLivingHead == true then
         local headMask = cauterize and Bisection.STUMP_HEAD_CAUTERIZED or Bisection.STUMP_HEAD_BLOODY
+        stripNonHeadClothing(zombie, headMask)
         if not hasStumpVisual(zombie, headMask) then
             equipMaskVisual(zombie, headMask)
         else
@@ -1244,12 +1319,12 @@ local function onZombieDead(zombie)
     end
 end
 
-local function ensureCorpseStump(corpse, stumpType)
+local function ensureCorpseStump(corpse, stumpType, stripPred)
     if not corpse or not corpse.getWornItems then return false end
     local okW, worn = pcall(corpse.getWornItems, corpse)
     if not okW or not worn or not worn.size then return false end
 
-    -- Strip any lower-body worn items that slipped onto the upper-half corpse.
+    stripPred = stripPred or isLowerLocation
     local inv = corpse.getContainer and corpse:getContainer() or nil
     local hasStump = false
     for i = worn:size() - 1, 0, -1 do
@@ -1259,7 +1334,7 @@ local function ensureCorpseStump(corpse, stumpType)
         local ft = it and it.getFullType and it:getFullType() or nil
         if ft == stumpType then
             hasStump = true
-        elseif isLowerLocation(loc) and it then
+        elseif stripPred(loc) and it then
             if worn.remove then pcall(worn.remove, worn, it) end
             if inv and inv.Remove then pcall(inv.Remove, inv, it) end
         end
@@ -1289,6 +1364,10 @@ local function ensureCorpseStump(corpse, stumpType)
     return hasStump
 end
 
+local function isNonHeadLocation(loc)
+    return not isHeadLocation(loc)
+end
+
 local function onDeadBodySpawn(corpse)
     if not corpse or not corpse.getModData then return end
     local md = corpse:getModData()
@@ -1303,7 +1382,7 @@ local function onDeadBodySpawn(corpse)
                 if cont.setExplored then pcall(cont.setExplored, cont, true) end
             end
         end
-        ensureCorpseStump(corpse, headMask)
+        ensureCorpseStump(corpse, headMask, isNonHeadLocation)
         return
     end
     if md.SFDecapitated == true then
@@ -1315,14 +1394,16 @@ local function onDeadBodySpawn(corpse)
                 if hv.setBeardModel then pcall(hv.setBeardModel, hv, "") end
             end
         end
-        ensureCorpseStump(corpse, neckMask)
+        ensureCorpseStump(corpse, neckMask, isHeadLocation)
         return
     end
     if md.SFBisected == true then
         local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
-        ensureCorpseStump(corpse, stumpType)
+        ensureCorpseStump(corpse, stumpType, isLowerLocation)
     end
 end
+
+ensureZdHeadGuard()
 
 Bisection._onWeaponHitCharacter = onWeaponHitCharacter
 Bisection._onZombieUpdate = onZombieUpdate
