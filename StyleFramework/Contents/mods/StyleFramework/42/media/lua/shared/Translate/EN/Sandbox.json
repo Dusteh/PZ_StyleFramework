@@ -19,5 +19,9 @@
     "Sandbox_StyleFramework_NpcAbilitiesHurtPlayers": "Hostile NPC Abilities Can Target Players",
     "Sandbox_StyleFramework_NpcAbilitiesHurtPlayers_tooltip": "When enabled, hostile NPCs may cast offensive and control abilities at players as well as zombies and rival NPCs.",
     "Sandbox_StyleFramework_ProgressionRate": "Progression Rate",
-    "Sandbox_StyleFramework_ProgressionRate_tooltip": "How fast players grow in what they use (2 is twice as fast). At 0 nobody earns points; what's already earned is kept."
+    "Sandbox_StyleFramework_ProgressionRate_tooltip": "How fast players grow in what they use (2 is twice as fast). At 0 nobody earns points; what's already earned is kept.",
+    "Sandbox_StyleFramework_BisectionChanceMultiplier": "Bisection Chance Multiplier",
+    "Sandbox_StyleFramework_BisectionChanceMultiplier_tooltip": "Scales the chance that qualifying weapons (such as the Photon Sword) bisect zombies or trigger swing-matched limb cuts (1.0 is default, 0 disables bisection).",
+    "Sandbox_StyleFramework_BisectionCrawlChance": "Bisected Crawler Survival Chance (%%)",
+    "Sandbox_StyleFramework_BisectionCrawlChance_tooltip": "Percentage chance (0-100) that a bisected zombie's upper half survives and crawls after the player instead of dying immediately."
 }

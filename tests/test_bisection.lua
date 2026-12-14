@@ -317,6 +317,82 @@ return function(T)
         and #corpseWorn == 1 and corpseInvalidated,
         "bisection: OnDeadBodySpawn ensures waist stump is worn on upper-half IsoDeadBody")
 
+    -- Phase 2: sandbox multipliers, moveCuts swing mapping, and optional ZD limb-sever bridge
+    local oldSandbox = SandboxVars
+    SandboxVars = { StyleFramework = { BisectionChanceMultiplier = 0, BisectionCrawlChance = 100 } } -- luacheck: ignore 111
+    check(Bisection.chanceMultiplier() == 0 and Bisection.crawlChance(0.5) == 1.0,
+        "bisection: sandbox options override chance multiplier and crawl chance")
+    local zBlocked = makeZombie({ hp = 0.5 })
+    local oldInst2 = instanceof
+    instanceof = function(obj, cls) return obj == zBlocked and cls == "IsoZombie" end -- luacheck: ignore 111
+    Bisection._onWeaponHitCharacter(attacker, zBlocked, blade, 1.2)
+    check(not SF.isBisected(zBlocked), "bisection: BisectionChanceMultiplier=0 disables bisection")
+    SandboxVars.StyleFramework.BisectionChanceMultiplier = 1.0
+
+    -- moveCuts: thrust (cut=none) blocks bisection; cleave/slam resolve prefixed and short move names
+    SF.registerBisection{
+        id = "test_plasma_bisect",
+        items = { "TestMod.PlasmaBlade" },
+        chance = 0.5,
+        crawlChance = 0.8,
+        cauterize = true,
+        minDamage = 0.3,
+        moveCuts = {
+            cleave = { cut = "waist", chanceMult = 2.0 },
+            slam = { cut = "head", chanceMult = 1.6 },
+            cut1 = { cut = "arm", chanceMult = 1.2 },
+            thrust = { cut = "none", chanceMult = 0.0 },
+        },
+    }
+    local curMove = "photonsword:thrust"
+    local swingAttacker = {
+        getVariableString = function(_, k) return k == "SFMove" and curMove or "" end,
+        getVariableBoolean = function() return false end,
+    }
+    local thrustCut = Bisection.resolveMoveCut(swingAttacker, SF.bisectionFor(swingAttacker, zBlocked, blade, 1.0))
+    check(thrustCut.cut == "none" and thrustCut.chanceMult == 0.0,
+        "bisection: resolveMoveCut resolves prefixed SFMove (thrust -> none)")
+    Bisection._onWeaponHitCharacter(swingAttacker, zBlocked, blade, 1.2)
+    check(not SF.isBisected(zBlocked), "bisection: cut=none move (thrust) does not bisect")
+
+    -- Optional ZombieDismembermentB42 bridge: absent -> returns no_zd; present -> severs head/arm
+    local oldZD = ZombieDismemberment
+    ZombieDismemberment = nil -- luacheck: ignore 111
+    local noZdRes = SF.severLimb(zBlocked, "head", { cauterize = true })
+    check(not noZdRes.ok and noZdRes.reason == "no_zd", "bisection: severLimb reports no_zd when ZD is absent")
+
+    local zdStore = { zombies = {} }
+    ZombieDismemberment = { -- luacheck: ignore 111
+        VISUALS = {
+            Head = { L = "ZombieDismemberment.ZD_Head" },
+            ForeArm = { L = "ZombieDismemberment.ZD_ForeArm_L", R = "ZombieDismemberment.ZD_ForeArm_R" },
+            UpperArm = { L = "ZombieDismemberment.ZD_UpperArm_L", R = "ZombieDismemberment.ZD_UpperArm_R" },
+            WholeLeg = { L = "ZombieDismemberment.ZD_Leg_L", R = "ZombieDismemberment.ZD_Leg_R" },
+        },
+        getData = function() return zdStore end,
+        trueZombieID = function() return "zd_99" end,
+    }
+    local zArm = makeZombie({ hp = 1.0 })
+    curMove = "photonsword:cut1"
+    instanceof = function(obj, cls) return obj == zArm and cls == "IsoZombie" end -- luacheck: ignore 111
+    Bisection._onWeaponHitCharacter(swingAttacker, zArm, blade, 1.0)
+    check(not SF.isBisected(zArm) and (zArm:getModData().ZD_L == "ForeArm" or zArm:getModData().ZD_R == "ForeArm")
+        and zdStore.zombies["zd_99"] ~= nil,
+        "bisection: diagonal swing triggers ZD arm sever when ZombieDismembermentB42 is present")
+
+    local zHead = makeZombie({ hp = 1.0 })
+    local killedBy = nil
+    zHead.Kill = function(_, who) killedBy = who end
+    curMove = "slam"
+    instanceof = function(obj, cls) return obj == zHead and cls == "IsoZombie" end -- luacheck: ignore 111
+    Bisection._onWeaponHitCharacter(swingAttacker, zHead, blade, 1.0)
+    check(zHead:getModData().ZD_Head == "Head" and killedBy == swingAttacker,
+        "bisection: overhead slam triggers ZD decapitation and kills zombie")
+
+    ZombieDismemberment = oldZD -- luacheck: ignore 111
+    SandboxVars = oldSandbox -- luacheck: ignore 111
+    instanceof = oldInst2
+
     -- Unregister cleanly
     check(SF.unregisterBisection("test_plasma_bisect"), "bisection: unregister returns true")
     check(SF.bisectionFor(nil, nil, blade, 0.8) == nil, "bisection: unregistered entry no longer matches")

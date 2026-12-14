@@ -471,8 +471,12 @@ function SFTest.bisect()
     end
     require "StyleFramework/SF_Bisection"
     local B = SF._Bisection
-    check(type(SF.registerBisection) == "function" and type(SF.bisect) == "function",
-        "bisection API functions exposed")
+    check(type(SF.registerBisection) == "function" and type(SF.bisect) == "function"
+        and type(SF.severLimb) == "function",
+        "bisection API functions exposed (ZD bridge=" .. tostring(B.hasZD()) .. ")")
+    check(type(B.chanceMultiplier()) == "number" and type(B.crawlChance(0.65)) == "number",
+        string.format("bisection sandbox multipliers readable (mult=%.2f crawl=%.2f)",
+            B.chanceMultiplier(), B.crawlChance(0.65)))
     check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_CAUTERIZED) ~= nil,
         "cauterized waist stump script loaded")
     check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_LOWER_CAUTERIZED) ~= nil,

@@ -140,11 +140,12 @@ function SF.registerBisection(spec)
         itemSet = itemSet,
         matches = spec.matches,
         chance = tonumber(spec.chance) or 0.25,
-        crawlChance = tonumber(spec.crawlChance) or 0.6,
+        crawlChance = tonumber(spec.crawlChance) or 0.65,
         cauterize = spec.cauterize == true,
         minDamage = tonumber(spec.minDamage) or 0.3,
         sound = spec.sound,
         glowColor = spec.glowColor,
+        moveCuts = type(spec.moveCuts) == "table" and spec.moveCuts or nil,
     }
     if not registry[spec.id] then
         order[#order + 1] = spec.id
@@ -548,6 +549,9 @@ function SF.bisect(zombie, opts)
 
     md.SFBisected = true
     md.SFBisectedCauterized = cauterize
+    -- Clear any ZombieDismemberment leg flags on the upper half so ZD never attaches leg stumps.
+    md.ZD_LegL = nil
+    md.ZD_LegR = nil
 
     local lowerClothing = opts.spawnLegs ~= false and snapshotLowerClothing(zombie) or nil
     stripLowerClothing(zombie)
@@ -588,6 +592,174 @@ function SF.bisect(zombie, opts)
     return { ok = true, crawled = crawl, cauterized = cauterize, legs = legs }
 end
 
+function Bisection.chanceMultiplier()
+    local vars = SandboxVars and SandboxVars.StyleFramework
+    if vars and vars.BisectionChanceMultiplier ~= nil then
+        local v = tonumber(vars.BisectionChanceMultiplier)
+        if v then return math.max(0.0, v) end
+    end
+    return 1.0
+end
+
+function Bisection.crawlChance(fallback)
+    local vars = SandboxVars and SandboxVars.StyleFramework
+    if vars and vars.BisectionCrawlChance ~= nil then
+        local v = tonumber(vars.BisectionCrawlChance)
+        if v then return math.max(0.0, math.min(1.0, v / 100.0)) end
+    end
+    return tonumber(fallback) or 0.65
+end
+
+function Bisection.resolveMoveCut(attacker, entry)
+    if not entry or not entry.moveCuts or not attacker or not attacker.getVariableString then
+        return { cut = "waist", chanceMult = 1.0 }
+    end
+    local ok, move = pcall(attacker.getVariableString, attacker, "SFMove")
+    if not ok or type(move) ~= "string" or move == "" then
+        return { cut = "waist", chanceMult = 1.0 }
+    end
+    local spec = entry.moveCuts[move]
+    if not spec then
+        local short = move:match(":(.+)$")
+        if short then spec = entry.moveCuts[short] end
+    end
+    if type(spec) ~= "table" then
+        return { cut = "waist", chanceMult = 1.0 }
+    end
+    return {
+        cut = spec.cut or "waist",
+        chanceMult = tonumber(spec.chanceMult) or 1.0,
+    }
+end
+
+function Bisection.hasZD()
+    return type(ZombieDismemberment) == "table"
+        and type(ZombieDismemberment.VISUALS) == "table"
+        and type(ZombieDismemberment.getData) == "function"
+        and type(ZombieDismemberment.trueZombieID) == "function"
+end
+
+local function zdSkinIndex(zombie)
+    local idx = 0
+    if not zombie or not zombie.getHumanVisual then return idx end
+    pcall(function()
+        local hv = zombie:getHumanVisual()
+        local skin = hv and hv:getSkinTexture() or ""
+        local family = tonumber(skin:match("ZedBody0(%d)"))
+        local level = tonumber(skin:match("(%d)$"))
+        if family and level then
+            idx = (family - 1) * 3 + (level - 1)
+            if idx < 0 or idx > 11 then idx = 0 end
+        end
+    end)
+    return idx
+end
+
+-- Optional ZombieDismembermentB42 bridge: applies a swing-matched head, arm, or leg sever via ZD's
+-- modData/visual state and layers Style Framework's cauterize glow/sound on top. Returns { ok, cut, side }.
+function SF.severLimb(zombie, cut, opts)
+    opts = opts or {}
+    if not zombie or not Bisection.hasZD() then
+        return { ok = false, reason = "no_zd" }
+    end
+    if SF.isNpc and SF.isNpc(zombie) then
+        return { ok = false, reason = "is_npc" }
+    end
+    local md = zombie.getModData and zombie:getModData() or nil
+    if not md then return { ok = false, reason = "no_moddata" } end
+
+    local ZD = ZombieDismemberment
+    local okId, rawId = pcall(ZD.trueZombieID, zombie)
+    local id = md.ZD_trueID or (okId and rawId and tostring(rawId) ~= "0" and tostring(rawId)) or nil
+    if not id then return { ok = false, reason = "no_zd_id" } end
+    md.ZD_trueID = tostring(id)
+
+    local visualType, side = nil, nil
+    if cut == "head" then
+        if md.ZD_Head == "Head" then return { ok = false, reason = "already_severed" } end
+        md.ZD_Head = "Head"
+        visualType = ZD.VISUALS.Head and ZD.VISUALS.Head.L or nil
+        side = "L"
+    elseif cut == "arm" then
+        local armCut = opts.heavy and "UpperArm" or "ForeArm"
+        if md.ZD_L ~= "UpperArm" and (md.ZD_R == "UpperArm" or rand01() < 0.5) then
+            side = "L"
+            md.ZD_L = armCut
+        elseif md.ZD_R ~= "UpperArm" then
+            side = "R"
+            md.ZD_R = armCut
+        else
+            return { ok = false, reason = "already_severed" }
+        end
+        visualType = ZD.VISUALS[armCut] and ZD.VISUALS[armCut][side] or nil
+    elseif cut == "leg" then
+        if md.ZD_LegL ~= "WholeLeg" and (md.ZD_LegR == "WholeLeg" or rand01() < 0.5) then
+            side = "L"
+            md.ZD_LegL = "WholeLeg"
+        elseif md.ZD_LegR ~= "WholeLeg" then
+            side = "R"
+            md.ZD_LegR = "WholeLeg"
+        else
+            return { ok = false, reason = "already_severed" }
+        end
+        visualType = ZD.VISUALS.WholeLeg and ZD.VISUALS.WholeLeg[side] or nil
+    else
+        return { ok = false, reason = "unknown_cut" }
+    end
+
+    -- Persist in ZD's global state table so ZD_Runtime keeps the cut synced across updates and death.
+    pcall(function()
+        local data = ZD.getData()
+        if data and data.zombies then
+            local rec = data.zombies[md.ZD_trueID] or {}
+            rec.L, rec.R = md.ZD_L, md.ZD_R
+            rec.LegL, rec.LegR = md.ZD_LegL, md.ZD_LegR
+            rec.Head = md.ZD_Head
+            data.zombies[md.ZD_trueID] = rec
+        end
+    end)
+
+    if visualType and ItemVisual and ItemVisual.new and zombie.getItemVisuals then
+        pcall(function()
+            local visuals = zombie:getItemVisuals()
+            if visuals then
+                local iv = ItemVisual:new()
+                iv:setItemType(visualType)
+                if iv.setTextureChoice then iv:setTextureChoice(zdSkinIndex(zombie)) end
+                visuals:add(iv)
+                if zombie.resetModelNextFrame then zombie:resetModelNextFrame() end
+            end
+        end)
+    end
+
+    if opts.cauterize then
+        flashCauterizeLight(zombie, opts.glowColor)
+    end
+    if opts.sound and zombie.playSound then
+        pcall(zombie.playSound, zombie, opts.sound)
+    end
+
+    if cut == "head" then
+        if zombie.Kill then
+            pcall(zombie.Kill, zombie, opts.attacker)
+        elseif zombie.setHealth then
+            pcall(zombie.setHealth, zombie, 0.0)
+        end
+    elseif cut == "leg" then
+        if zombie.setCanWalk then pcall(zombie.setCanWalk, zombie, false) end
+        if zombie.setBecomeCrawler then pcall(zombie.setBecomeCrawler, zombie, true) end
+        if zombie.isCrawling and not zombie:isCrawling() and zombie.toggleCrawling then
+            pcall(zombie.toggleCrawling, zombie)
+        end
+    end
+
+    if SF.trace then
+        print(string.format("[StyleFramework] event=sever_limb cut=%s side=%s cauterize=%s",
+            tostring(cut), tostring(side), tostring(opts.cauterize == true)))
+    end
+    return { ok = true, cut = cut, side = side, cauterized = opts.cauterize == true }
+end
+
 local function onWeaponHitCharacter(attacker, target, weapon, damage)
     if not attacker or not target or not weapon then return end
     if type(instanceof) == "function" and not instanceof(target, "IsoZombie") then return end
@@ -595,19 +767,37 @@ local function onWeaponHitCharacter(attacker, target, weapon, damage)
     if SF.isBisected(target) then return end
     if target.isCrawling and target:isCrawling() then return end
 
+    local sandboxMult = Bisection.chanceMultiplier()
+    if sandboxMult <= 0.0 then return end
+
     local dmg = tonumber(damage) or 0.0
     local entry = SF.bisectionFor(attacker, target, weapon, dmg)
     if not entry or dmg < entry.minDamage then return end
 
-    local chance = entry.chance
+    local mc = Bisection.resolveMoveCut(attacker, entry)
+    if mc.cut == "none" or mc.chanceMult <= 0.0 then return end
+
+    local chance = entry.chance * mc.chanceMult * sandboxMult
     local hp = target.getHealth and target:getHealth() or 1.0
     local heavy = attacker.getVariableBoolean and attacker:getVariableBoolean("SFHeavy") == true
     if dmg >= hp or heavy then
-        chance = math.min(0.95, chance * 1.5)
+        chance = chance * 1.5
     end
+    chance = math.min(0.95, chance)
     if rand01() >= chance then return end
 
-    local crawl = rand01() < entry.crawlChance
+    if mc.cut == "head" or mc.cut == "arm" or mc.cut == "leg" then
+        local sev = SF.severLimb(target, mc.cut, {
+            cauterize = entry.cauterize,
+            sound = entry.sound,
+            glowColor = entry.glowColor,
+            attacker = attacker,
+            heavy = heavy,
+        })
+        if sev.ok then return end
+    end
+
+    local crawl = rand01() < Bisection.crawlChance(entry.crawlChance)
     if crawl and target.setAvoidDamage and dmg >= hp then
         -- Prevent the lethal blow from insta-killing before the crawling upper half takes over.
         pcall(target.setAvoidDamage, target, true)
