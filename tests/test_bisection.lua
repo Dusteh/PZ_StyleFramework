@@ -65,6 +65,7 @@ return function(T)
                 setZ = function(self, v) self.z = v end,
                 setFemale = function(self, v) self.female = v end,
                 setFallOnFront = function(self, v) self.fallOnFront = v end,
+                setFakeDead = function(self, v) self.fakeDead = v end,
                 setForwardDirection = function(self, x, y) self.fx, self.fy = x, y end,
                 getHumanVisual = function() return hv end,
                 setWornItem = function(self, loc, it) self.worn[tostring(loc):lower()] = it end,
@@ -84,8 +85,12 @@ return function(T)
             local body = {
                 dummy = dummy,
                 wasAlreadyDead = wasAlreadyDead,
+                fakeDead = true,
+                reanimateTime = 10.0,
                 container = container,
                 getContainer = function() return container end,
+                setFakeDead = function(self, v) self.fakeDead = v end,
+                setReanimateTime = function(self, v) self.reanimateTime = v end,
             }
             spawnedBodies[#spawnedBodies + 1] = body
             return body
@@ -220,6 +225,8 @@ return function(T)
     local d = body.dummy
     check(body.wasAlreadyDead == true and body.container.cleared and body.container.explored,
         "bisection: lower corpse skips death side-effects and marks empty container explored")
+    check(body.fakeDead == false and body.reanimateTime == -1.0 and d.fakeDead == false,
+        "bisection: lower corpse disables fakeDead and reanimation so severed legs never stand up")
     check(d.female == true and d.x == 10.4 and d.y == 20.6 and d.z == 0.0,
         "bisection: lower corpse preserves gender and world position")
     check(d.hv.copiedFrom == z.hv and d.hv.hair == "" and d.hv.beard == "" and d:isBodyVisualsCleared(),
@@ -251,6 +258,40 @@ return function(T)
     check(SF.isBisected(z2) and z2.crawling and z2.avoidDamage,
         "bisection: lethal hit with registered blade bisects and preserves crawling upper half")
     instanceof = oldInstanceof
+
+    -- OnDeadBodySpawn re-applies waist stump and invalidates upper-half corpse if WornItems lost it
+    local corpseWorn = {}
+    local corpseAdded = {}
+    local corpseInvalidated = false
+    local deadCorpse = {
+        getModData = function() return { SFBisected = true, SFBisectedCauterized = true } end,
+        getWornItems = function()
+            return {
+                size = function() return #corpseWorn end,
+                get = function(_, idx) return corpseWorn[idx + 1] end,
+                setItem = function(_, loc, it)
+                    corpseWorn[#corpseWorn + 1] = {
+                        getLocation = function() return loc end,
+                        getItem = function() return it end,
+                    }
+                end,
+            }
+        end,
+        getContainer = function()
+            return {
+                AddItem = function(_, ft)
+                    local it = instanceItem(ft)
+                    corpseAdded[#corpseAdded + 1] = it
+                    return it
+                end,
+            }
+        end,
+        invalidateCorpse = function() corpseInvalidated = true end,
+    }
+    Bisection._onDeadBodySpawn(deadCorpse)
+    check(#corpseAdded == 1 and corpseAdded[1].fullType == Bisection.STUMP_CAUTERIZED
+        and #corpseWorn == 1 and corpseInvalidated,
+        "bisection: OnDeadBodySpawn ensures waist stump is worn on upper-half IsoDeadBody")
 
     -- Unregister cleanly
     check(SF.unregisterBisection("test_plasma_bisect"), "bisection: unregister returns true")

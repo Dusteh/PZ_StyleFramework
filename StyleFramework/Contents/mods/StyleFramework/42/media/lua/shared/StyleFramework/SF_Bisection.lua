@@ -247,6 +247,27 @@ local function stripLowerVisualList(visuals)
     end
 end
 
+local function stripLowerBodyVisuals(visuals)
+    if not visuals or not visuals.size then return end
+    for i = visuals:size() - 1, 0, -1 do
+        local iv = visuals:get(i)
+        if iv then
+            local loc = resolveVisualLocation(iv)
+            local itemType = iv.getItemType and tostring(iv:getItemType()):lower() or ""
+            if isLowerLocation(loc)
+                or itemType:find("leg", 1, true)
+                or itemType:find("foot", 1, true)
+                or itemType:find("groin", 1, true)
+                or itemType:find("knee", 1, true)
+                or itemType:find("calf", 1, true)
+                or itemType:find("shin", 1, true)
+                or itemType:find("thigh", 1, true) then
+                visuals:remove(iv)
+            end
+        end
+    end
+end
+
 local function stripLowerClothing(zombie)
     if zombie.getItemVisuals then
         pcall(stripLowerVisualList, zombie:getItemVisuals())
@@ -254,7 +275,7 @@ local function stripLowerClothing(zombie)
     if zombie.getHumanVisual then
         local ok, hv = pcall(zombie.getHumanVisual, zombie)
         if ok and hv and hv.getBodyVisuals then
-            pcall(stripLowerVisualList, hv:getBodyVisuals())
+            pcall(stripLowerBodyVisuals, hv:getBodyVisuals())
         end
     end
     if not zombie.getWornItems then return end
@@ -415,6 +436,7 @@ local function spawnLowerCorpse(zombie, cauterize, lowerClothing)
     local isFemale = zombie.isFemale and zombie:isFemale() == true or false
     if dummy.setFemale then pcall(dummy.setFemale, dummy, isFemale) end
     if dummy.setFallOnFront then pcall(dummy.setFallOnFront, dummy, false) end
+    if dummy.setFakeDead then pcall(dummy.setFakeDead, dummy, false) end
     if zombie.getForwardDirection and dummy.setForwardDirection then
         local okDir, dir = pcall(zombie.getForwardDirection, zombie)
         if okDir and dir and dir.getX and dir.getY then
@@ -477,6 +499,10 @@ local function spawnLowerCorpse(zombie, cauterize, lowerClothing)
     -- bWasAlreadyDead = true skips OnDeadBodySpawn / kill-count side effects and removes dummy cleanly.
     local okBody, body = pcall(IsoDeadBody.new, dummy, true)
     if not okBody or not body then return nil end
+
+    -- Never let severed legs wake up as a fake-dead or reanimating zombie.
+    if body.setFakeDead then pcall(body.setFakeDead, body, false) end
+    if body.setReanimateTime then pcall(body.setReanimateTime, body, -1.0) end
 
     -- Register with the square so B42 adds the corpse to the world and invalidates the render chunk.
     if sq.addCorpse then
@@ -655,9 +681,64 @@ local function onZombieDead(zombie)
     end
 end
 
+local function ensureCorpseStump(corpse, stumpType)
+    if not corpse or not corpse.getWornItems then return false end
+    local okW, worn = pcall(corpse.getWornItems, corpse)
+    if not okW or not worn or not worn.size then return false end
+
+    -- Strip any lower-body worn items that slipped onto the upper-half corpse.
+    local inv = corpse.getContainer and corpse:getContainer() or nil
+    local hasStump = false
+    for i = worn:size() - 1, 0, -1 do
+        local wi = worn:get(i)
+        local loc = wi and wi.getLocation and wi:getLocation() or nil
+        local it = wi and wi.getItem and wi:getItem() or nil
+        local ft = it and it.getFullType and it:getFullType() or nil
+        if ft == stumpType then
+            hasStump = true
+        elseif isLowerLocation(loc) and it then
+            if worn.remove then pcall(worn.remove, worn, it) end
+            if inv and inv.Remove then pcall(inv.Remove, inv, it) end
+        end
+    end
+
+    if not hasStump then
+        local item = nil
+        if inv and inv.AddItem then
+            local okAdd, added = pcall(inv.AddItem, inv, stumpType)
+            if okAdd then item = added end
+        elseif type(instanceItem) == "function" then
+            local okInst, inst = pcall(instanceItem, stumpType)
+            if okInst then item = inst end
+        end
+        if item then
+            local loc = item.getBodyLocation and item:getBodyLocation() or nil
+            if loc and worn.setItem then
+                pcall(worn.setItem, worn, loc, item)
+                hasStump = true
+            end
+        end
+    end
+
+    if corpse.invalidateCorpse then pcall(corpse.invalidateCorpse, corpse) end
+    if corpse.invalidateRenderChunkLevel then pcall(corpse.invalidateRenderChunkLevel, corpse, 2) end
+    if corpse.setInvalidateNextRender then pcall(corpse.setInvalidateNextRender, corpse, true) end
+    return hasStump
+end
+
+local function onDeadBodySpawn(corpse)
+    if not corpse or not corpse.getModData then return end
+    local md = corpse:getModData()
+    if not md or md.SFBisected ~= true or md.SFBisectedLower == true then return end
+    local cauterize = md.SFBisectedCauterized == true
+    local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
+    ensureCorpseStump(corpse, stumpType)
+end
+
 Bisection._onWeaponHitCharacter = onWeaponHitCharacter
 Bisection._onZombieUpdate = onZombieUpdate
 Bisection._onZombieDead = onZombieDead
+Bisection._onDeadBodySpawn = onDeadBodySpawn
 
 if type(Events) == "table" then
     if Events.OnWeaponHitCharacter then
@@ -668,6 +749,9 @@ if type(Events) == "table" then
     end
     if Events.OnZombieDead then
         Events.OnZombieDead.Add(onZombieDead)
+    end
+    if Events.OnDeadBodySpawn then
+        Events.OnDeadBodySpawn.Add(onDeadBodySpawn)
     end
 end
 
