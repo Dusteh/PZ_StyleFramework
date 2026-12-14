@@ -248,12 +248,12 @@ def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None
 
 def build_waist_stump(path):
     """Skinned waist cap weighted 100% to Bip01_Spine, sized to Bob_Idle.x's exact waist cross-section
-    (x=[-0.089, 0.095], z=[-0.043, 0.094], lower torso hem y=0.555..0.625) so the torso is never hollow."""
+    (x=[-0.089, 0.095], z=[-0.043, 0.094], waist/pelvis cut plane y=0.515..0.575) so the torso is never hollow."""
     verts, uvs, faces = [], [], []
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.003, cz=0.025, y0=0.555, y1=0.625,
-        rx0=0.092, rz0=0.068, rx1=0.100, rz1=0.074,
+        cx=0.003, cz=0.025, y0=0.515, y1=0.575,
+        rx0=0.092, rz0=0.068, rx1=0.098, rz1=0.073,
         segs=16, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
     )
@@ -308,9 +308,9 @@ def write_clothing_and_scripts():
     ci_dir = os.path.join(MEDIA, "clothing", "clothingItems")
     os.makedirs(ci_dir, exist_ok=True)
     # CharacterMask.Part indices:
-    # Lower body (hidden on crawling upper half):
-    #   2=Pelvis, 7=LeftLeg, 8=LeftFoot, 9=RightLeg, 10=RightFoot, 11=Dress, 13=Waist, 14=Belt, 15=Crotch
-    lower_masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (2, 7, 8, 9, 10, 11, 13, 14, 15))
+    # Lower body (hidden on crawling upper half; keep 13=Waist visible so the torso never looks hollow):
+    #   2=Pelvis, 7=LeftLeg, 8=LeftFoot, 9=RightLeg, 10=RightFoot, 11=Dress, 14=Belt, 15=Crotch
+    lower_masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (2, 7, 8, 9, 10, 11, 14, 15))
     # Upper body (hidden on severed lower-half IsoDeadBody):
     #   0=Head, 1=Torso, 3=LeftArm, 4=LeftHand, 5=RightArm, 6=RightHand, 12=Chest
     upper_masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (0, 1, 3, 4, 5, 6, 12))

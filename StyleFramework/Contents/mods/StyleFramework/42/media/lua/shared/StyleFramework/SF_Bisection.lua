@@ -422,6 +422,13 @@ local function spawnLowerCorpse(zombie, cauterize, lowerClothing)
     local okBody, body = pcall(IsoDeadBody.new, dummy, true)
     if not okBody or not body then return nil end
 
+    -- Register with the square so B42 adds the corpse to the world and invalidates the render chunk.
+    if sq.addCorpse then
+        pcall(sq.addCorpse, sq, body, false)
+    elseif body.addToWorld then
+        pcall(body.addToWorld, body)
+    end
+
     -- Clear container and mark explored so PZ never rolls random zombie loot on the severed legs.
     if body.getContainer then
         local okC, cont = pcall(body.getContainer, body)
