@@ -47,20 +47,37 @@ Bisection.STUMP_LOWER_CAUTERIZED = "StyleFramework.SF_Bisected_Lower_Cauterized"
 
 local LOWER_LOCATIONS = {
     pants = true,
+    pants_skinny = true,
     pants_extra = true,
     pantsextra = true,
+    short_pants = true,
+    shortpants = true,
+    shorts_short = true,
+    shortsshort = true,
     skirt = true,
+    long_skirt = true,
+    longskirt = true,
     dress = true,
+    long_dress = true,
+    longdress = true,
     shoes = true,
     socks = true,
+    underwear_bottom = true,
     underwearbottom = true,
+    underwear_extra1 = true,
+    underwear_extra2 = true,
     belt = true,
+    belt_extra = true,
     beltextra = true,
+    fanny_pack_front = true,
     fannypackfront = true,
+    fanny_pack_back = true,
     fannypackback = true,
     holster = true,
     holsterright = true,
     holsterleft = true,
+    ankle_holster = true,
+    ankleholster = true,
     legs1 = true,
     legs5 = true,
     thigh_left = true,
@@ -70,11 +87,12 @@ local LOWER_LOCATIONS = {
     kneepads = true,
     calf_left = true,
     calf_right = true,
+    calf_left_texture = true,
+    calf_right_texture = true,
     shin_left = true,
     shin_right = true,
     gaiter_left = true,
     gaiter_right = true,
-    ankleholster = true,
     codpiece = true,
     tail = true,
 }
@@ -183,6 +201,26 @@ local function isLowerLocation(loc)
     return short ~= nil and LOWER_LOCATIONS[short] == true
 end
 
+local LOWER_HOLE_PARTS = {
+    "Groin",
+    "UpperLeg_L",
+    "UpperLeg_R",
+    "LowerLeg_L",
+    "LowerLeg_R",
+    "Foot_L",
+    "Foot_R",
+}
+
+local function trimUpperGarmentTail(iv)
+    if not iv or not iv.setHole or not BloodBodyPartType then return end
+    for i = 1, #LOWER_HOLE_PARTS do
+        local part = BloodBodyPartType[LOWER_HOLE_PARTS[i]]
+        if part ~= nil then
+            pcall(iv.setHole, iv, part)
+        end
+    end
+end
+
 local function stripLowerVisualList(visuals)
     if not visuals or not visuals.size then return end
     for i = visuals:size() - 1, 0, -1 do
@@ -201,6 +239,9 @@ local function stripLowerVisualList(visuals)
                 -- Pass the ItemVisual object (not numeric index): Kahlua boxes Lua numbers as Double and
                 -- routes remove(Double) to ArrayList.remove(Object), which silently fails on indices.
                 visuals:remove(iv)
+            else
+                -- Trim lower tails of long coats, jackets, and boilersuits below the waist cut.
+                trimUpperGarmentTail(iv)
             end
         end
     end

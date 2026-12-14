@@ -108,7 +108,7 @@ return function(T)
         local worn = {}
         local visuals = {
             makeVisual("Base.Shirt_FormalWhite", "base:shirt", "shirt_vis"),
-            makeVisual("Base.Trousers_Denim", "base:pants", "pants_vis"),
+            makeVisual("Base.Trousers_Denim", "base:pants_skinny", "pants_vis"),
             makeVisual("Base.Shoes_BlackBoots", "base:shoes", "shoes_vis"),
         }
         local hv = { skin = "ZedSkin_02" }
@@ -224,9 +224,9 @@ return function(T)
         "bisection: lower corpse preserves gender and world position")
     check(d.hv.copiedFrom == z.hv and d.hv.hair == "" and d.hv.beard == "" and d:isBodyVisualsCleared(),
         "bisection: lower corpse copies skin HumanVisual and clears hair/beard/bodyVisuals")
-    check(d.worn["base:pants"] and d.worn["base:pants"].fullType == "Base.Trousers_Denim"
-        and d.worn["base:pants"].copiedVisual and d.worn["base:pants"].copiedVisual.tag == "pants_vis",
-        "bisection: lower corpse clones zombie pants and ItemVisual")
+    check(d.worn["base:pants_skinny"] and d.worn["base:pants_skinny"].fullType == "Base.Trousers_Denim"
+        and d.worn["base:pants_skinny"].copiedVisual and d.worn["base:pants_skinny"].copiedVisual.tag == "pants_vis",
+        "bisection: lower corpse clones zombie pants (including B42 pants_skinny) and ItemVisual")
     check(d.worn["base:shoes"] and d.worn["base:shoes"].fullType == "Base.Shoes_BlackBoots"
         and d.worn["base:shoes"].copiedVisual and d.worn["base:shoes"].copiedVisual.tag == "shoes_vis",
         "bisection: lower corpse clones zombie shoes and ItemVisual")
