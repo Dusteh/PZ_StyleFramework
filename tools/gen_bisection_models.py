@@ -68,6 +68,7 @@ def add_elliptical_frustum(verts, uvs, faces, cx, cz, y0, y1, rx0, rz0, rx1, rz1
 
     if cap_bottom:
         add_cap(y0, rx0, rz0, flip=True)
+        add_cap(y0, rx0, rz0, flip=False)
     if cap_top:
         add_cap(y1, rx1, rz1, flip=False)
 
@@ -100,12 +101,12 @@ def compute_vertex_normals(verts, faces):
     return norms
 
 
-# Inverse bind-pose matrix of Bip01_Pelvis in PZ's character skeleton (pelvis sits at y = 0.505).
-PELVIS_OFFSET_MATRIX = (
-    "-0.000001,1.000000,0.000003,0.000000,"
-    "1.000000,0.000001,0.000000,0.000000,"
-    "-0.000000,0.000003,-1.000000,0.000000,"
-    "-0.505041,-0.003001,0.012353,1.000000"
+# Inverse bind-pose matrix of Bip01_Spine in PZ's character skeleton (lower torso hem at y = 0.556).
+SPINE_OFFSET_MATRIX = (
+    "-0.000000,1.000000,-0.000001,0.000000,"
+    "0.998192,0.000000,0.060114,0.000000,"
+    "0.060114,-0.000001,-0.998192,0.000000,"
+    "-0.556411,-0.003000,-0.021048,1.000000"
 )
 
 
@@ -173,17 +174,18 @@ def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None
 
 
 def build_waist_stump(path):
-    """Tight flush waist cap weighted 100% to Bip01_Pelvis so it stays tucked inside the waist while crawling."""
+    """Skinned waist cap weighted 100% to Bip01_Spine, sized to Bob_Idle.x's exact waist cross-section
+    (x=[-0.089, 0.095], z=[-0.043, 0.094], lower torso hem y=0.555..0.625) so the torso is never hollow."""
     verts, uvs, faces = [], [], []
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.0, cz=0.0, y0=0.498, y1=0.512,
-        rx0=0.055, rz0=0.042, rx1=0.060, rz1=0.046,
-        segs=12, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
+        cx=0.003, cz=0.025, y0=0.555, y1=0.625,
+        rx0=0.092, rz0=0.068, rx1=0.100, rz1=0.074,
+        segs=16, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
     )
     write_x(path, "SF_WaistStump", verts, uvs, faces,
-            skin_bone="Bip01_Pelvis", skin_matrix=PELVIS_OFFSET_MATRIX)
+            skin_bone="Bip01_Spine", skin_matrix=SPINE_OFFSET_MATRIX)
 
 
 def build_severed_legs(path):
