@@ -1,1 +1,5 @@
 ItemBodyLocation.register("StyleFramework:BisectMask")
+ItemBodyLocation.register("StyleFramework:BisectArmL")
+ItemBodyLocation.register("StyleFramework:BisectArmR")
+ItemBodyLocation.register("StyleFramework:BisectLegL")
+ItemBodyLocation.register("StyleFramework:BisectLegR")

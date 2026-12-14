@@ -89,4 +89,92 @@ module StyleFramework
         Weight = 0,
         CanHaveHoles = false,
     }
+
+    item SF_Severed_Arm_L
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Left Arm Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Arm_L,
+        BodyLocation = StyleFramework:BisectArmL,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Arm_L_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Left Arm Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Arm_L_Cauterized,
+        BodyLocation = StyleFramework:BisectArmL,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Arm_R
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Right Arm Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Arm_R,
+        BodyLocation = StyleFramework:BisectArmR,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Arm_R_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Right Arm Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Arm_R_Cauterized,
+        BodyLocation = StyleFramework:BisectArmR,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Leg_L
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Left Leg Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Leg_L,
+        BodyLocation = StyleFramework:BisectLegL,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Leg_L_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Left Leg Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Leg_L_Cauterized,
+        BodyLocation = StyleFramework:BisectLegL,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Leg_R
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Right Leg Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Leg_R,
+        BodyLocation = StyleFramework:BisectLegR,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Leg_R_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Right Leg Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Leg_R_Cauterized,
+        BodyLocation = StyleFramework:BisectLegR,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
 }

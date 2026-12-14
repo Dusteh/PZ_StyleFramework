@@ -14,11 +14,21 @@ return function(T)
     local created = {}
     instanceItem = function(fullType) -- luacheck: ignore 111
         local copiedVisual = nil
-        local loc = (fullType == Bisection.STUMP_CAUTERIZED or fullType == Bisection.STUMP_BLOODY
+        local loc = "base:pants"
+        if fullType == Bisection.STUMP_CAUTERIZED or fullType == Bisection.STUMP_BLOODY
             or fullType == Bisection.STUMP_LOWER_CAUTERIZED or fullType == Bisection.STUMP_LOWER_BLOODY
             or fullType == Bisection.STUMP_NECK_CAUTERIZED or fullType == Bisection.STUMP_NECK_BLOODY
-            or fullType == Bisection.STUMP_HEAD_CAUTERIZED or fullType == Bisection.STUMP_HEAD_BLOODY)
-            and "StyleFramework:BisectMask" or "base:pants"
+            or fullType == Bisection.STUMP_HEAD_CAUTERIZED or fullType == Bisection.STUMP_HEAD_BLOODY then
+            loc = "StyleFramework:BisectMask"
+        elseif fullType == Bisection.STUMP_ARM_L_CAUTERIZED or fullType == Bisection.STUMP_ARM_L_BLOODY then
+            loc = "StyleFramework:BisectArmL"
+        elseif fullType == Bisection.STUMP_ARM_R_CAUTERIZED or fullType == Bisection.STUMP_ARM_R_BLOODY then
+            loc = "StyleFramework:BisectArmR"
+        elseif fullType == Bisection.STUMP_LEG_L_CAUTERIZED or fullType == Bisection.STUMP_LEG_L_BLOODY then
+            loc = "StyleFramework:BisectLegL"
+        elseif fullType == Bisection.STUMP_LEG_R_CAUTERIZED or fullType == Bisection.STUMP_LEG_R_BLOODY then
+            loc = "StyleFramework:BisectLegR"
+        end
         local it = {
             fullType = fullType,
             copiedVisual = nil,
@@ -357,30 +367,29 @@ return function(T)
     Bisection._onWeaponHitCharacter(swingAttacker, zBlocked, blade, 1.2)
     check(not SF.isBisected(zBlocked), "bisection: cut=none move (thrust) does not bisect")
 
-    -- Optional ZombieDismembermentB42 bridge: absent -> returns no_zd; present -> severs head/arm
+    -- Standalone arm & leg severs (100% independent of ZombieDismembermentB42)
     local oldZD = ZombieDismemberment
     ZombieDismemberment = nil -- luacheck: ignore 111
-    local noZdRes = SF.severLimb(zBlocked, "head", { cauterize = true })
-    check(not noZdRes.ok and noZdRes.reason == "no_zd", "bisection: severLimb reports no_zd when ZD is absent")
 
-    local zdStore = { zombies = {} }
-    ZombieDismemberment = { -- luacheck: ignore 111
-        VISUALS = {
-            Head = { L = "ZombieDismemberment.ZD_Head" },
-            ForeArm = { L = "ZombieDismemberment.ZD_ForeArm_L", R = "ZombieDismemberment.ZD_ForeArm_R" },
-            UpperArm = { L = "ZombieDismemberment.ZD_UpperArm_L", R = "ZombieDismemberment.ZD_UpperArm_R" },
-            WholeLeg = { L = "ZombieDismemberment.ZD_Leg_L", R = "ZombieDismemberment.ZD_Leg_R" },
-        },
-        getData = function() return zdStore end,
-        trueZombieID = function() return "zd_99" end,
-    }
     local zArm = makeZombie({ hp = 0.5 })
     curMove = "photonsword:cut1"
     instanceof = function(obj, cls) return obj == zArm and cls == "IsoZombie" end -- luacheck: ignore 111
     Bisection._onWeaponHitCharacter(swingAttacker, zArm, blade, 1.0)
-    check(not SF.isBisected(zArm) and (zArm:getModData().ZD_L == "ForeArm" or zArm:getModData().ZD_R == "ForeArm")
-        and zArm.avoidDamage and zArm.hp >= 0.22 and zdStore.zombies["zd_99"] ~= nil,
-        "bisection: diagonal swing triggers ZD arm sever with survival roll on lethal hit")
+    check(not SF.isBisected(zArm) and (zArm:getModData().SFArmL == true or zArm:getModData().SFArmR == true)
+        and zArm.avoidDamage and zArm.hp >= 0.22,
+        "bisection: diagonal swing severs arm standalone with survival roll on lethal hit")
+    local secondArm = SF.severLimb(zArm, "arm", { cauterize = true })
+    check(secondArm.ok and zArm:getModData().SFArmL == true and zArm:getModData().SFArmR == true
+        and zArm.worn["StyleFramework:BisectArmL"] ~= nil and zArm.worn["StyleFramework:BisectArmR"] ~= nil,
+        "bisection: second arm sever stacks on dedicated BodyLocation without overwriting first arm")
+
+    local zLeg = makeZombie({ hp = 0.8 })
+    local legRes = SF.severLimb(zLeg, "leg", { cauterize = true, survive = true })
+    check(legRes.ok and (zLeg:getModData().SFLegL == true or zLeg:getModData().SFLegR == true)
+        and zLeg.crawling and not zLeg.canWalk,
+        "bisection: single-leg sever works standalone and drops zombie into crawler")
+
+    ZombieDismemberment = { isNPC = function() return false end } -- luacheck: ignore 111
 
     -- Standalone decapitation via slam + living snapping head spawn & pinning
     local oldAddZombies = addZombiesInOutfit

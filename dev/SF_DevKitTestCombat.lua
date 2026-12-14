@@ -492,6 +492,16 @@ function SFTest.bisect()
     check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_HEAD_CAUTERIZED) ~= nil
         and ScriptManager.instance:FindItem(B.STUMP_HEAD_BLOODY) ~= nil,
         "severed living head mask scripts loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_ARM_L_CAUTERIZED) ~= nil
+        and ScriptManager.instance:FindItem(B.STUMP_ARM_R_CAUTERIZED) ~= nil
+        and ScriptManager.instance:FindItem(B.STUMP_ARM_L_BLOODY) ~= nil
+        and ScriptManager.instance:FindItem(B.STUMP_ARM_R_BLOODY) ~= nil,
+        "standalone left/right arm stump scripts loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_LEG_L_CAUTERIZED) ~= nil
+        and ScriptManager.instance:FindItem(B.STUMP_LEG_R_CAUTERIZED) ~= nil
+        and ScriptManager.instance:FindItem(B.STUMP_LEG_L_BLOODY) ~= nil
+        and ScriptManager.instance:FindItem(B.STUMP_LEG_R_BLOODY) ~= nil,
+        "standalone left/right leg stump scripts loaded")
     local summary = string.format("Style Framework bisection: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)

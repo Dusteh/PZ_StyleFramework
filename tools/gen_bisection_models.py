@@ -30,6 +30,14 @@ GUID_NECK_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f05"
 GUID_NECK_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f06"
 GUID_HEAD_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f07"
 GUID_HEAD_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f08"
+GUID_ARM_L_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f09"
+GUID_ARM_L_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0a"
+GUID_ARM_R_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0b"
+GUID_ARM_R_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0c"
+GUID_LEG_L_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0d"
+GUID_LEG_L_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0e"
+GUID_LEG_R_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0f"
+GUID_LEG_R_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f10"
 
 
 def add_elliptical_frustum(verts, uvs, faces, cx, cz, y0, y1, rx0, rz0, rx1, rz1, segs, u_range, v_range,
@@ -78,6 +86,48 @@ def add_elliptical_frustum(verts, uvs, faces, cx, cz, y0, y1, rx0, rz0, rx1, rz1
     if cap_top:
         add_cap(y1, rx1, rz1, flip=False)
         add_cap(y1, rx1, rz1, flip=True)
+
+
+def add_elliptical_frustum_x(verts, uvs, faces, x0, x1, cy, cz, ry0, rz0, ry1, rz1, segs, u_range, v_range,
+                             cap_u=(0.52, 1.0), cap_v=(0.0, 1.0)):
+    """Appends an elliptical frustum along X (arm axis in PZ bind pose) with double-sided end caps."""
+    base = len(verts)
+    u0, u1 = u_range
+    v0, v1 = v_range
+    for x, ry, rz, v in [(x0, ry0, rz0, v0), (x1, ry1, rz1, v1)]:
+        for s in range(segs + 1):
+            a = 2.0 * math.pi * s / segs
+            verts.append((x, cy + math.cos(a) * ry, cz + math.sin(a) * rz))
+            uvs.append((u0 + (u1 - u0) * (s / segs), v))
+    stride = segs + 1
+    for s in range(segs):
+        a = base + s
+        b = base + s + 1
+        c = base + stride + s + 1
+        d = base + stride + s
+        faces.append((a, c, b))
+        faces.append((a, d, c))
+
+    def add_cap_x(x, ry, rz, flip):
+        cu0, cu1 = cap_u
+        cv0, cv1 = cap_v
+        center = len(verts)
+        verts.append((x, cy, cz))
+        uvs.append(((cu0 + cu1) * 0.5, (cv0 + cv1) * 0.5))
+        ring_start = len(verts)
+        for s in range(segs + 1):
+            a = 2.0 * math.pi * s / segs
+            ca, sa = math.cos(a), math.sin(a)
+            verts.append((x, cy + ca * ry, cz + sa * rz))
+            uvs.append((cu0 + (cu1 - cu0) * (0.5 + 0.48 * ca), cv0 + (cv1 - cv0) * (0.5 + 0.48 * sa)))
+        for s in range(segs):
+            i0 = ring_start + s
+            i1 = ring_start + s + 1
+            faces.append((center, i1, i0) if flip else (center, i0, i1))
+
+    for x, ry, rz in ((x0, ry0, rz0), (x1, ry1, rz1)):
+        add_cap_x(x, ry, rz, flip=True)
+        add_cap_x(x, ry, rz, flip=False)
 
 
 def compute_vertex_normals(verts, faces):
@@ -140,6 +190,32 @@ HEAD_OFFSET_MATRIX = (
     "-0.824644,0.000000,0.030645,1.000000"
 )
 
+# Inverse bind-pose matrices of upper arms and thighs (copied verbatim from FemaleBody.x).
+ARM_L_OFFSET_MATRIX = (
+    "0.993964,0.068098,-0.086020,0.000000,"
+    "-0.058860,0.992654,0.105705,0.000000,"
+    "0.092586,-0.100004,0.990670,0.000000,"
+    "-0.047079,-0.764089,-0.112115,1.000000"
+)
+ARM_R_OFFSET_MATRIX = (
+    "-0.993964,0.068098,0.086017,0.000000,"
+    "-0.058860,-0.992654,0.105705,0.000000,"
+    "0.092583,0.100004,0.990670,0.000000,"
+    "-0.047078,0.764089,-0.112115,1.000000"
+)
+LEG_L_OFFSET_MATRIX = (
+    "0.115781,-0.993257,0.005905,0.000000,"
+    "-0.991969,-0.115932,-0.050572,0.000000,"
+    "0.050916,-0.000002,-0.998703,0.000000,"
+    "0.494046,0.113412,0.037408,1.000000"
+)
+LEG_R_OFFSET_MATRIX = (
+    "-0.115782,-0.993257,-0.005902,0.000000,"
+    "-0.991969,0.115932,-0.050572,0.000000,"
+    "0.050915,-0.000001,-0.998703,0.000000,"
+    "0.494046,-0.113412,0.037408,1.000000"
+)
+
 
 # Minimal DirectX .x templates + PZ character bone hierarchy (copied verbatim from FemaleBody.x)
 # so Assimp parses SkinWeights and binds Bip01_Pelvis / Bip01_Spine instead of falling back to root bone 0.
@@ -193,7 +269,37 @@ Frame Dummy01 {
         0.989321,-0.051753,-0.136255,0.000000,0.064251,0.993958,0.088989,0.000000,0.130826,-0.096793,0.986669,0.000000,0.033674,-0.000000,0.000000,1.000000;;
        }
       }
+      Frame Bip01_L_Clavicle {
+       FrameTransformMatrix {
+        -0.205975,0.976135,0.068811,0.000000,0.943873,0.216738,-0.249254,0.000000,-0.258220,0.013609,-0.965990,0.000000,-0.024734,0.015166,0.002017,1.000000;;
+       }
+       Frame Bip01_L_UpperArm {
+        FrameTransformMatrix {
+         0.385871,-0.777669,0.496320,0.000000,0.922466,0.332598,-0.196046,0.000000,-0.012616,0.533487,0.845714,0.000000,0.073469,0.000000,-0.000000,1.000000;;
+        }
+       }
+      }
+      Frame Bip01_R_Clavicle {
+       FrameTransformMatrix {
+        -0.028509,-0.999573,-0.006461,0.000000,-0.965665,0.025871,0.258498,0.000000,-0.258220,0.013609,-0.965990,0.000000,-0.024080,-0.016250,0.001399,1.000000;;
+       }
+       Frame Bip01_R_UpperArm {
+        FrameTransformMatrix {
+         0.221390,0.975047,0.016433,0.000000,-0.974986,0.221654,-0.016512,0.000000,-0.019742,-0.012366,0.999728,0.000000,0.073469,0.000000,-0.000000,1.000000;;
+        }
+       }
+      }
      }
+    }
+   }
+   Frame Bip01_L_Thigh {
+    FrameTransformMatrix {
+     -0.888504,0.030427,0.457858,0.000000,-0.032107,-0.999476,0.004114,0.000000,0.457744,-0.011045,0.889016,0.000000,-0.050843,0.055225,-0.008917,1.000000;;
+    }
+   }
+   Frame Bip01_R_Thigh {
+    FrameTransformMatrix {
+     -0.996965,0.030321,-0.071704,0.000000,-0.029454,-0.999480,-0.013113,0.000000,-0.072065,-0.010961,0.997340,0.000000,-0.050843,-0.055225,-0.008917,1.000000;;
     }
    }
   }
@@ -337,6 +443,40 @@ def build_head_stump(path):
             skin_bone="Bip01_Head", skin_matrix=HEAD_OFFSET_MATRIX)
 
 
+def build_arm_stump(path, side):
+    """Thin skinned shoulder seam weighted 100% to Bip01_{L|R}_UpperArm."""
+    verts, uvs, faces = [], [], []
+    if side == "L":
+        x0, x1 = 0.088, 0.098
+        bone, mat = "Bip01_L_UpperArm", ARM_L_OFFSET_MATRIX
+    else:
+        x0, x1 = -0.098, -0.088
+        bone, mat = "Bip01_R_UpperArm", ARM_R_OFFSET_MATRIX
+    add_elliptical_frustum_x(
+        verts, uvs, faces,
+        x0=x0, x1=x1, cy=0.769, cz=0.044,
+        ry0=0.032, rz0=0.032, ry1=0.032, rz1=0.032,
+        segs=12, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
+    )
+    write_x(path, f"SF_ArmStump_{side}", verts, uvs, faces, skin_bone=bone, skin_matrix=mat)
+
+
+def build_leg_stump(path, side):
+    """Thin skinned upper-thigh seam weighted 100% to Bip01_{L|R}_Thigh."""
+    verts, uvs, faces = [], [], []
+    cx = 0.055 if side == "L" else -0.055
+    bone = f"Bip01_{side}_Thigh"
+    mat = LEG_L_OFFSET_MATRIX if side == "L" else LEG_R_OFFSET_MATRIX
+    add_elliptical_frustum(
+        verts, uvs, faces,
+        cx=cx, cz=0.034, y0=0.480, y1=0.490,
+        rx0=0.048, rz0=0.048, rx1=0.048, rz1=0.048,
+        segs=14, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
+        cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
+    )
+    write_x(path, f"SF_LegStump_{side}", verts, uvs, faces, skin_bone=bone, skin_matrix=mat)
+
+
 def paint_textures():
     tex_dir = os.path.join(MEDIA, "textures", "StyleFramework")
     os.makedirs(tex_dir, exist_ok=True)
@@ -379,6 +519,11 @@ def write_clothing_and_scripts():
     head_mask = "    <m_Masks>0</m_Masks>"
     # Everything except head (hidden on living/severed head): 1..15
     body_only_masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in range(1, 16))
+    # Individual limb masks:
+    arm_l_masks = "    <m_Masks>3</m_Masks>\n    <m_Masks>4</m_Masks>"
+    arm_r_masks = "    <m_Masks>5</m_Masks>\n    <m_Masks>6</m_Masks>"
+    leg_l_masks = "    <m_Masks>7</m_Masks>\n    <m_Masks>8</m_Masks>"
+    leg_r_masks = "    <m_Masks>9</m_Masks>\n    <m_Masks>10</m_Masks>"
 
     items = [
         ("SF_Bisected_Waist", GUID_BLOODY, r"StyleFramework\SF_WaistStump",
@@ -397,6 +542,22 @@ def write_clothing_and_scripts():
          r"StyleFramework\SF_WaistStump_Bloody", body_only_masks),
         ("SF_Severed_Head_Cauterized", GUID_HEAD_CAUTERIZED, r"StyleFramework\SF_HeadStump",
          r"StyleFramework\SF_WaistStump_Cauterized", body_only_masks),
+        ("SF_Severed_Arm_L", GUID_ARM_L_BLOODY, r"StyleFramework\SF_ArmStump_L",
+         r"StyleFramework\SF_WaistStump_Bloody", arm_l_masks),
+        ("SF_Severed_Arm_L_Cauterized", GUID_ARM_L_CAUTERIZED, r"StyleFramework\SF_ArmStump_L",
+         r"StyleFramework\SF_WaistStump_Cauterized", arm_l_masks),
+        ("SF_Severed_Arm_R", GUID_ARM_R_BLOODY, r"StyleFramework\SF_ArmStump_R",
+         r"StyleFramework\SF_WaistStump_Bloody", arm_r_masks),
+        ("SF_Severed_Arm_R_Cauterized", GUID_ARM_R_CAUTERIZED, r"StyleFramework\SF_ArmStump_R",
+         r"StyleFramework\SF_WaistStump_Cauterized", arm_r_masks),
+        ("SF_Severed_Leg_L", GUID_LEG_L_BLOODY, r"StyleFramework\SF_LegStump_L",
+         r"StyleFramework\SF_WaistStump_Bloody", leg_l_masks),
+        ("SF_Severed_Leg_L_Cauterized", GUID_LEG_L_CAUTERIZED, r"StyleFramework\SF_LegStump_L",
+         r"StyleFramework\SF_WaistStump_Cauterized", leg_l_masks),
+        ("SF_Severed_Leg_R", GUID_LEG_R_BLOODY, r"StyleFramework\SF_LegStump_R",
+         r"StyleFramework\SF_WaistStump_Bloody", leg_r_masks),
+        ("SF_Severed_Leg_R_Cauterized", GUID_LEG_R_CAUTERIZED, r"StyleFramework\SF_LegStump_R",
+         r"StyleFramework\SF_WaistStump_Cauterized", leg_r_masks),
     ]
     for name, guid, model, tex, masks in items:
         # Skinned ClothingItem (m_Static=false) so PZ applies <m_Masks> on both live crawlers and IsoDeadBody corpses.
@@ -525,6 +686,94 @@ def write_clothing_and_scripts():
         Weight = 0,
         CanHaveHoles = false,
     }
+
+    item SF_Severed_Arm_L
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Left Arm Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Arm_L,
+        BodyLocation = StyleFramework:BisectArmL,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Arm_L_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Left Arm Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Arm_L_Cauterized,
+        BodyLocation = StyleFramework:BisectArmL,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Arm_R
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Right Arm Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Arm_R,
+        BodyLocation = StyleFramework:BisectArmR,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Arm_R_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Right Arm Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Arm_R_Cauterized,
+        BodyLocation = StyleFramework:BisectArmR,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Leg_L
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Left Leg Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Leg_L,
+        BodyLocation = StyleFramework:BisectLegL,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Leg_L_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Left Leg Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Leg_L_Cauterized,
+        BodyLocation = StyleFramework:BisectLegL,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Leg_R
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Right Leg Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Leg_R,
+        BodyLocation = StyleFramework:BisectLegR,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Leg_R_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Right Leg Stump,
+        hidden = true,
+        ClothingItem = SF_Severed_Leg_R_Cauterized,
+        BodyLocation = StyleFramework:BisectLegR,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
 }
 """
     with open(os.path.join(scripts_dir, "SF_Bisection.txt"), "w", encoding="utf-8") as f:
@@ -537,6 +786,10 @@ def main():
     build_lower_stump(os.path.join(models_dir, "SF_LowerStump.x"))
     build_neck_stump(os.path.join(models_dir, "SF_NeckStump.x"))
     build_head_stump(os.path.join(models_dir, "SF_HeadStump.x"))
+    build_arm_stump(os.path.join(models_dir, "SF_ArmStump_L.x"), "L")
+    build_arm_stump(os.path.join(models_dir, "SF_ArmStump_R.x"), "R")
+    build_leg_stump(os.path.join(models_dir, "SF_LegStump_L.x"), "L")
+    build_leg_stump(os.path.join(models_dir, "SF_LegStump_R.x"), "R")
     paint_textures()
     write_clothing_and_scripts()
     print("Generated StyleFramework bisection assets.")

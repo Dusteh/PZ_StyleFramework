@@ -32,4 +32,36 @@
         <path>media/clothing/clothingItems/SF_Severed_Head_Cauterized.xml</path>
         <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f08</guid>
     </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Arm_L.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f09</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Arm_L_Cauterized.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0a</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Arm_R.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0b</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Arm_R_Cauterized.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0c</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Leg_L.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0d</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Leg_L_Cauterized.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0e</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Leg_R.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f0f</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Leg_R_Cauterized.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f10</guid>
+    </files>
 </fileGuidTable>

@@ -22,16 +22,24 @@
 local SF = require "StyleFramework/SF_Combat"
 require "StyleFramework/SF_Effects"
 
--- Register a dedicated BodyLocation so the waist mask never collides with vanilla clothing or ZD slots.
--- Requires StyleFramework:BisectMask to be declared in media/registries.lua; guard against nil so a missing
--- registry entry can never insert a null BodyLocation into the Human group.
+-- Register dedicated BodyLocations so waist/head and individual arm/leg masks stack cleanly without
+-- colliding with vanilla clothing. Requires matching entries in media/registries.lua; guard against nil.
+local BISECT_LOCATIONS = {
+    "StyleFramework:BisectMask",
+    "StyleFramework:BisectArmL",
+    "StyleFramework:BisectArmR",
+    "StyleFramework:BisectLegL",
+    "StyleFramework:BisectLegR",
+}
 if BodyLocations and BodyLocations.getGroup and ItemBodyLocation and ResourceLocation then
     pcall(function()
-        local loc = ItemBodyLocation.get(ResourceLocation.of("StyleFramework:BisectMask"))
-        if loc ~= nil then
-            local group = BodyLocations.getGroup("Human")
-            if group and group.getOrCreateLocation then
-                group:getOrCreateLocation(loc)
+        local group = BodyLocations.getGroup("Human")
+        if group and group.getOrCreateLocation then
+            for i = 1, #BISECT_LOCATIONS do
+                local loc = ItemBodyLocation.get(ResourceLocation.of(BISECT_LOCATIONS[i]))
+                if loc ~= nil then
+                    group:getOrCreateLocation(loc)
+                end
             end
         end
     end)
@@ -48,6 +56,14 @@ Bisection.STUMP_NECK_BLOODY = "StyleFramework.SF_Decapitated_Neck"
 Bisection.STUMP_NECK_CAUTERIZED = "StyleFramework.SF_Decapitated_Neck_Cauterized"
 Bisection.STUMP_HEAD_BLOODY = "StyleFramework.SF_Severed_Head"
 Bisection.STUMP_HEAD_CAUTERIZED = "StyleFramework.SF_Severed_Head_Cauterized"
+Bisection.STUMP_ARM_L_BLOODY = "StyleFramework.SF_Severed_Arm_L"
+Bisection.STUMP_ARM_L_CAUTERIZED = "StyleFramework.SF_Severed_Arm_L_Cauterized"
+Bisection.STUMP_ARM_R_BLOODY = "StyleFramework.SF_Severed_Arm_R"
+Bisection.STUMP_ARM_R_CAUTERIZED = "StyleFramework.SF_Severed_Arm_R_Cauterized"
+Bisection.STUMP_LEG_L_BLOODY = "StyleFramework.SF_Severed_Leg_L"
+Bisection.STUMP_LEG_L_CAUTERIZED = "StyleFramework.SF_Severed_Leg_L_Cauterized"
+Bisection.STUMP_LEG_R_BLOODY = "StyleFramework.SF_Severed_Leg_R"
+Bisection.STUMP_LEG_R_CAUTERIZED = "StyleFramework.SF_Severed_Leg_R_Cauterized"
 
 local HEAD_LOCATIONS = {
     hat = true,
@@ -370,15 +386,14 @@ local function ensureStumpWorn(zombie, stumpType)
     return false
 end
 
-local function equipStump(zombie, cauterize)
-    local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
+local function equipMaskVisual(zombie, itemType)
     local added = false
     if ItemVisual and ItemVisual.new and zombie.getItemVisuals then
         local ok, visuals = pcall(zombie.getItemVisuals, zombie)
         if ok and visuals then
             local okIv, iv = pcall(function()
                 local v = ItemVisual:new()
-                v:setItemType(stumpType)
+                v:setItemType(itemType)
                 return v
             end)
             if okIv and iv then
@@ -387,7 +402,7 @@ local function equipStump(zombie, cauterize)
             end
         end
     end
-    if ensureStumpWorn(zombie, stumpType) then
+    if ensureStumpWorn(zombie, itemType) then
         added = true
     end
     if added then
@@ -398,6 +413,11 @@ local function equipStump(zombie, cauterize)
         end
     end
     return added
+end
+
+local function equipStump(zombie, cauterize)
+    local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
+    return equipMaskVisual(zombie, stumpType)
 end
 
 local function snapshotLowerClothing(zombie)
@@ -607,7 +627,9 @@ function SF.bisect(zombie, opts)
 
     md.SFBisected = true
     md.SFBisectedCauterized = cauterize
-    -- Clear any ZombieDismemberment leg flags on the upper half so ZD never attaches leg stumps.
+    -- Waist bisection supersedes individual leg stumps.
+    md.SFLegL = nil
+    md.SFLegR = nil
     md.ZD_LegL = nil
     md.ZD_LegR = nil
 
@@ -697,132 +719,178 @@ function Bisection.hasZD()
         and type(ZombieDismemberment.trueZombieID) == "function"
 end
 
-local function zdSkinIndex(zombie)
-    local idx = 0
-    if not zombie or not zombie.getHumanVisual then return idx end
-    pcall(function()
-        local hv = zombie:getHumanVisual()
-        local skin = hv and hv:getSkinTexture() or ""
-        local family = tonumber(skin:match("ZedBody0(%d)"))
-        local level = tonumber(skin:match("(%d)$"))
-        if family and level then
-            idx = (family - 1) * 3 + (level - 1)
-            if idx < 0 or idx > 11 then idx = 0 end
-        end
-    end)
-    return idx
+local ARM_SIDE_LOCATIONS = {
+    L = {
+        left_wrist = true, leftwrist = true,
+        left_middle_finger = true, left_ring_finger = true,
+        fore_arm_left = true, elbow_left = true, left_arm = true, hands_left = true,
+    },
+    R = {
+        right_wrist = true, rightwrist = true,
+        right_middle_finger = true, right_ring_finger = true,
+        fore_arm_right = true, elbow_right = true, right_arm = true, hands_right = true,
+    },
+}
+
+local LEG_SIDE_LOCATIONS = {
+    L = {
+        thigh_left = true, knee_left = true, calf_left = true, calf_left_texture = true,
+        shin_left = true, gaiter_left = true,
+    },
+    R = {
+        thigh_right = true, knee_right = true, calf_right = true, calf_right_texture = true,
+        shin_right = true, gaiter_right = true,
+    },
+}
+
+local LIMB_HOLE_PARTS = {
+    arm_L = { "UpperArm_L", "ForeArm_L", "Hand_L" },
+    arm_R = { "UpperArm_R", "ForeArm_R", "Hand_R" },
+    leg_L = { "UpperLeg_L", "LowerLeg_L", "Foot_L" },
+    leg_R = { "UpperLeg_R", "LowerLeg_R", "Foot_R" },
+}
+
+local function matchesLocationSet(loc, set)
+    if not loc or not set then return false end
+    local s = tostring(loc):lower()
+    if set[s] then return true end
+    local short = s:match(":(.+)$")
+    return short ~= nil and set[short] == true
 end
 
--- Optional ZombieDismembermentB42 bridge: applies a swing-matched head, arm, or leg sever via ZD's
--- modData/visual state and layers Style Framework's cauterize glow/sound on top. Returns { ok, cut, side }.
+local function trimLimbClothing(zombie, cut, side)
+    local sideSet = (cut == "arm") and ARM_SIDE_LOCATIONS[side] or LEG_SIDE_LOCATIONS[side]
+    local holes = LIMB_HOLE_PARTS[cut .. "_" .. side]
+    if zombie.getItemVisuals then
+        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+        if ok and visuals and visuals.size then
+            for i = visuals:size() - 1, 0, -1 do
+                local iv = visuals:get(i)
+                if iv then
+                    if matchesLocationSet(resolveVisualLocation(iv), sideSet) then
+                        visuals:remove(iv)
+                    elseif holes and iv.setHole and BloodBodyPartType then
+                        for h = 1, #holes do
+                            local part = BloodBodyPartType[holes[h]]
+                            if part ~= nil then pcall(iv.setHole, iv, part) end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if zombie.getWornItems then
+        local ok, worn = pcall(zombie.getWornItems, zombie)
+        if ok and worn and worn.size then
+            local inv = zombie.getInventory and zombie:getInventory() or nil
+            local toRemove = {}
+            for i = 0, worn:size() - 1 do
+                local wi = worn:get(i)
+                local loc = wi and wi.getLocation and wi:getLocation() or nil
+                if matchesLocationSet(loc, sideSet) then
+                    local it = wi.getItem and wi:getItem() or nil
+                    if it then toRemove[#toRemove + 1] = it end
+                end
+            end
+            for i = 1, #toRemove do
+                if zombie.removeWornItem then pcall(zombie.removeWornItem, zombie, toRemove[i]) end
+                if inv and inv.Remove then pcall(inv.Remove, inv, toRemove[i]) end
+            end
+        end
+    end
+end
+
+local function limbStumpItem(cut, side, cauterize)
+    if cut == "arm" then
+        if side == "L" then
+            return cauterize and Bisection.STUMP_ARM_L_CAUTERIZED or Bisection.STUMP_ARM_L_BLOODY
+        end
+        return cauterize and Bisection.STUMP_ARM_R_CAUTERIZED or Bisection.STUMP_ARM_R_BLOODY
+    elseif cut == "leg" then
+        if side == "L" then
+            return cauterize and Bisection.STUMP_LEG_L_CAUTERIZED or Bisection.STUMP_LEG_L_BLOODY
+        end
+        return cauterize and Bisection.STUMP_LEG_R_CAUTERIZED or Bisection.STUMP_LEG_R_BLOODY
+    end
+    return nil
+end
+
+-- Standalone limb sever (arm, leg, or head): works 100% natively in Style Framework with zero ZD dependency.
+-- Returns { ok, cut, side, cauterized }.
 function SF.severLimb(zombie, cut, opts)
     opts = opts or {}
-    if not zombie or not Bisection.hasZD() then
-        return { ok = false, reason = "no_zd" }
+    if not zombie then return { ok = false, reason = "nil" } end
+    if cut == "head" then
+        return SF.decapitate(zombie, opts)
     end
     if SF.isNpc and SF.isNpc(zombie) then
         return { ok = false, reason = "is_npc" }
     end
     local md = zombie.getModData and zombie:getModData() or nil
     if not md then return { ok = false, reason = "no_moddata" } end
+    if md.SFLivingHead == true or md.SFDecapitated == true then
+        return { ok = false, reason = "already_or_head" }
+    end
 
-    local ZD = ZombieDismemberment
-    local okId, rawId = pcall(ZD.trueZombieID, zombie)
-    local id = md.ZD_trueID or (okId and rawId and tostring(rawId) ~= "0" and tostring(rawId)) or nil
-    if not id then return { ok = false, reason = "no_zd_id" } end
-    md.ZD_trueID = tostring(id)
-
-    local visualType, side = nil, nil
-    if cut == "head" then
-        if md.ZD_Head == "Head" then return { ok = false, reason = "already_severed" } end
-        md.ZD_Head = "Head"
-        visualType = ZD.VISUALS.Head and ZD.VISUALS.Head.L or nil
-        side = "L"
-    elseif cut == "arm" then
-        local armCut = opts.heavy and "UpperArm" or "ForeArm"
-        if md.ZD_L ~= "UpperArm" and (md.ZD_R == "UpperArm" or rand01() < 0.5) then
+    local cauterize = opts.cauterize == true
+    local side = nil
+    if cut == "arm" then
+        if not md.SFArmL and (md.SFArmR or rand01() < 0.5) then
             side = "L"
-            md.ZD_L = armCut
-        elseif md.ZD_R ~= "UpperArm" then
+            md.SFArmL = true
+        elseif not md.SFArmR then
             side = "R"
-            md.ZD_R = armCut
+            md.SFArmR = true
         else
             return { ok = false, reason = "already_severed" }
         end
-        visualType = ZD.VISUALS[armCut] and ZD.VISUALS[armCut][side] or nil
     elseif cut == "leg" then
-        if md.ZD_LegL ~= "WholeLeg" and (md.ZD_LegR == "WholeLeg" or rand01() < 0.5) then
+        if SF.isBisected(zombie) then return { ok = false, reason = "already_bisected" } end
+        if not md.SFLegL and (md.SFLegR or rand01() < 0.5) then
             side = "L"
-            md.ZD_LegL = "WholeLeg"
-        elseif md.ZD_LegR ~= "WholeLeg" then
+            md.SFLegL = true
+        elseif not md.SFLegR then
             side = "R"
-            md.ZD_LegR = "WholeLeg"
+            md.SFLegR = true
         else
             return { ok = false, reason = "already_severed" }
         end
-        visualType = ZD.VISUALS.WholeLeg and ZD.VISUALS.WholeLeg[side] or nil
     else
         return { ok = false, reason = "unknown_cut" }
     end
 
-    -- Persist in ZD's global state table so ZD_Runtime keeps the cut synced across updates and death.
-    pcall(function()
-        local data = ZD.getData()
-        if data and data.zombies then
-            local rec = data.zombies[md.ZD_trueID] or {}
-            rec.L, rec.R = md.ZD_L, md.ZD_R
-            rec.LegL, rec.LegR = md.ZD_LegL, md.ZD_LegR
-            rec.Head = md.ZD_Head
-            data.zombies[md.ZD_trueID] = rec
-        end
-    end)
-
-    if visualType and ItemVisual and ItemVisual.new and zombie.getItemVisuals then
-        pcall(function()
-            local visuals = zombie:getItemVisuals()
-            if visuals then
-                local iv = ItemVisual:new()
-                iv:setItemType(visualType)
-                if iv.setTextureChoice then iv:setTextureChoice(zdSkinIndex(zombie)) end
-                visuals:add(iv)
-                if zombie.resetModelNextFrame then zombie:resetModelNextFrame() end
-            end
-        end)
+    md.SFBisectedCauterized = cauterize
+    trimLimbClothing(zombie, cut, side)
+    local stumpType = limbStumpItem(cut, side, cauterize)
+    if stumpType then
+        equipMaskVisual(zombie, stumpType)
     end
 
-    if opts.cauterize then
+    if cauterize then
         flashCauterizeLight(zombie, opts.glowColor)
     end
     if opts.sound and zombie.playSound then
         pcall(zombie.playSound, zombie, opts.sound)
     end
 
-    if cut == "head" then
-        if zombie.Kill then
-            pcall(zombie.Kill, zombie, opts.attacker)
-        elseif zombie.setHealth then
-            pcall(zombie.setHealth, zombie, 0.0)
-        end
-    else
-        if opts.survive and zombie.setHealth then
-            local hp = zombie.getHealth and zombie:getHealth() or 0.0
-            local keepHp = math.max(0.22, math.min(0.45, hp > 0.22 and hp or 0.30))
-            pcall(zombie.setHealth, zombie, keepHp)
-        end
-        if cut == "leg" then
-            if zombie.setCanWalk then pcall(zombie.setCanWalk, zombie, false) end
-            if zombie.setBecomeCrawler then pcall(zombie.setBecomeCrawler, zombie, true) end
-            if zombie.isCrawling and not zombie:isCrawling() and zombie.toggleCrawling then
-                pcall(zombie.toggleCrawling, zombie)
-            end
+    if opts.survive and zombie.setHealth then
+        local hp = zombie.getHealth and zombie:getHealth() or 0.0
+        local keepHp = math.max(0.22, math.min(0.45, hp > 0.22 and hp or 0.30))
+        pcall(zombie.setHealth, zombie, keepHp)
+    end
+    if cut == "leg" then
+        if zombie.setCanWalk then pcall(zombie.setCanWalk, zombie, false) end
+        if zombie.setBecomeCrawler then pcall(zombie.setBecomeCrawler, zombie, true) end
+        if zombie.isCrawling and not zombie:isCrawling() and zombie.toggleCrawling then
+            pcall(zombie.toggleCrawling, zombie)
         end
     end
 
     if SF.trace then
-        print(string.format("[StyleFramework] event=sever_limb cut=%s side=%s cauterize=%s",
-            tostring(cut), tostring(side), tostring(opts.cauterize == true)))
+        print(string.format("[StyleFramework] event=sever_limb cut=%s side=%s cauterize=%s survive=%s",
+            tostring(cut), tostring(side), tostring(cauterize), tostring(opts.survive == true)))
     end
-    return { ok = true, cut = cut, side = side, cauterized = opts.cauterize == true }
+    return { ok = true, cut = cut, side = side, cauterized = cauterize }
 end
 
 local function snapshotHeadClothing(zombie)
@@ -884,35 +952,6 @@ local function stripHeadClothing(zombie)
             end
         end
     end
-end
-
-local function equipMaskVisual(zombie, itemType)
-    local added = false
-    if ItemVisual and ItemVisual.new and zombie.getItemVisuals then
-        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
-        if ok and visuals then
-            local okIv, iv = pcall(function()
-                local v = ItemVisual:new()
-                v:setItemType(itemType)
-                return v
-            end)
-            if okIv and iv then
-                visuals:add(iv)
-                added = true
-            end
-        end
-    end
-    if ensureStumpWorn(zombie, itemType) then
-        added = true
-    end
-    if added then
-        if zombie.resetModelNextFrame then
-            pcall(zombie.resetModelNextFrame, zombie)
-        elseif zombie.resetModel then
-            pcall(zombie.resetModel, zombie)
-        end
-    end
-    return added
 end
 
 local function isHeadBodyVisual(itemType)
@@ -1260,6 +1299,30 @@ local function updateLivingHead(zombie, md)
     end
 end
 
+local function ensureLimbStumps(zombie, md, onDeath)
+    local cauterize = md.SFBisectedCauterized == true
+    local limbs = {
+        { flag = md.SFArmL, cut = "arm", side = "L" },
+        { flag = md.SFArmR, cut = "arm", side = "R" },
+        { flag = md.SFLegL, cut = "leg", side = "L" },
+        { flag = md.SFLegR, cut = "leg", side = "R" },
+    }
+    for i = 1, #limbs do
+        local l = limbs[i]
+        if l.flag == true then
+            local st = limbStumpItem(l.cut, l.side, cauterize)
+            if st then
+                if not hasStumpVisual(zombie, st) then
+                    trimLimbClothing(zombie, l.cut, l.side)
+                    equipMaskVisual(zombie, st)
+                elseif onDeath then
+                    ensureStumpWorn(zombie, st)
+                end
+            end
+        end
+    end
+end
+
 local function onZombieUpdate(zombie)
     if not zombie or not zombie.getModData then return end
     local md = zombie:getModData()
@@ -1270,6 +1333,9 @@ local function onZombieUpdate(zombie)
     end
     if md.SFBisected == true then
         ensureBisectedVisual(zombie)
+    end
+    if md.SFArmL or md.SFArmR or md.SFLegL or md.SFLegR then
+        ensureLimbStumps(zombie, md, false)
     end
 end
 
@@ -1287,6 +1353,9 @@ local function onZombieDead(zombie)
             ensureStumpWorn(zombie, headMask)
         end
         return
+    end
+    if md.SFArmL or md.SFArmR or md.SFLegL or md.SFLegR then
+        ensureLimbStumps(zombie, md, true)
     end
     if md.SFDecapitated == true then
         local neckMask = cauterize and Bisection.STUMP_NECK_CAUTERIZED or Bisection.STUMP_NECK_BLOODY
@@ -1400,6 +1469,18 @@ local function onDeadBodySpawn(corpse)
     if md.SFBisected == true then
         local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
         ensureCorpseStump(corpse, stumpType, isLowerLocation)
+    end
+    if md.SFArmL == true then
+        ensureCorpseStump(corpse, limbStumpItem("arm", "L", cauterize), function() return false end)
+    end
+    if md.SFArmR == true then
+        ensureCorpseStump(corpse, limbStumpItem("arm", "R", cauterize), function() return false end)
+    end
+    if md.SFLegL == true then
+        ensureCorpseStump(corpse, limbStumpItem("leg", "L", cauterize), function() return false end)
+    end
+    if md.SFLegR == true then
+        ensureCorpseStump(corpse, limbStumpItem("leg", "R", cauterize), function() return false end)
     end
 end
 
