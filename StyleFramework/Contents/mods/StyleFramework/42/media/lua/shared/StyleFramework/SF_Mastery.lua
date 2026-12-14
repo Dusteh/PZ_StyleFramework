@@ -67,12 +67,93 @@ function SF.getMasteryPerk(id)
     return mastery and Perks and Perks[mastery.perk] or nil
 end
 
-function SF.getMasteryLevel(character, id)
+function SF.getMasteryDisplayName(id)
+    local mastery = masteries[id]
+    if not mastery then return "" end
+    local key = "IGUI_perks_" .. mastery.perk
+    if type(getTextOrNull) == "function" then
+        local txt = getTextOrNull(key)
+        if txt and txt ~= "" then return txt end
+    end
+    return mastery.perk
+end
+
+function SF.masteryForAbility(abilityId)
+    if not abilityId then return nil end
+    for _, id in ipairs(order) do
+        local points = masteries[id].points
+        local worth
+        if type(points) == "function" then
+            local ok, v = pcall(points, abilityId)
+            worth = ok and v or nil
+        else
+            worth = points[abilityId]
+        end
+        if worth then
+            return id
+        end
+    end
+    return nil
+end
+
+function SF.getRawMasteryLevel(character, id)
     local perk = SF.getMasteryPerk(id)
     if not perk or not character or not character.getPerkLevel or (SF.isNpc and SF.isNpc(character)) then
         return 0
     end
     return math.max(0, math.min(SF.MASTERY_MAX, tonumber(character:getPerkLevel(perk)) or 0))
+end
+
+local function masteryPowerTable(character, create)
+    if not character or not character.getModData then return nil end
+    local md = character:getModData()
+    if not md then return nil end
+    local root = md.StyleFramework
+    if not root then
+        if not create then return nil end
+        root = {}
+        md.StyleFramework = root
+    end
+    if not root.masteryPower then
+        if not create then return nil end
+        root.masteryPower = {}
+    end
+    return root.masteryPower
+end
+
+-- Returns (effectiveLevel, rawLevel) for mastery `id`. Effective level is capped to rawLevel (and to the
+-- player's chosen 0..10 slider setting if dialed down).
+function SF.getMasteryPowerLevel(character, id)
+    local raw = SF.getRawMasteryLevel(character, id)
+    local tbl = masteryPowerTable(character, false)
+    local cap = tbl and tonumber(tbl[id]) or nil
+    if cap == nil then
+        return raw, raw
+    end
+    return math.max(0, math.min(raw, math.floor(cap + 0.5))), raw
+end
+
+function SF.setMasteryPowerLevel(character, id, level)
+    local raw = SF.getRawMasteryLevel(character, id)
+    local tbl = masteryPowerTable(character, true)
+    if not tbl then return raw, raw end
+    if level == nil then
+        tbl[id] = nil
+        return raw, raw
+    end
+    local clamped = math.max(0, math.min(raw, math.floor((tonumber(level) or 0) + 0.5)))
+    -- Setting at or above the current skill level clears the cap so future level-ups track automatically.
+    if clamped >= raw then
+        tbl[id] = nil
+        return raw, raw
+    end
+    tbl[id] = clamped
+    return clamped, raw
+end
+
+function SF.getMasteryLevel(character, id)
+    local eff = SF.getMasteryPowerLevel(character, id)
+    return eff
 end
 
 function SF.masteryScaleAt(level, id, name)
@@ -86,7 +167,7 @@ end
 
 function SF.hasMastery(id, level)
     return function(character)
-        return SF.getMasteryLevel(character, id) >= level
+        return SF.getRawMasteryLevel(character, id) >= level
     end
 end
 

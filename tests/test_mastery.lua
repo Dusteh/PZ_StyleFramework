@@ -58,6 +58,89 @@ local function opening(T, p)
     p.primary = nil
 end
 
+local function powerSlider(T, p)
+    local check, SF = T.check, T.SF
+    check(SF.masteryForAbility("ms_spell") == "ms_test" and SF.masteryForAbility("ms_other") == nil,
+        "mastery power: masteryForAbility resolves registered abilities")
+    p.level = 7
+    local eff, raw = SF.getMasteryPowerLevel(p, "ms_test")
+    check(eff == 7 and raw == 7 and SF.getRawMasteryLevel(p, "ms_test") == 7,
+        "mastery power: defaults to raw perk level")
+
+    -- Dial down to 3: effective level and scaling follow, raw level and hasMastery stay at 7.
+    eff, raw = SF.setMasteryPowerLevel(p, "ms_test", 3)
+    check(eff == 3 and raw == 7 and SF.getMasteryLevel(p, "ms_test") == 3
+        and SF.getRawMasteryLevel(p, "ms_test") == 7,
+        "mastery power: setting 3 caps effective level while raw stays 7")
+    check(math.abs(SF.masteryScale(p, "ms_test", "power") - 1.3) < 1e-9,
+        "mastery power: masteryScale uses dialed-down level")
+    check(SF.hasMastery("ms_test", 7)(p) == true and SF.hasMastery("ms_test", 8)(p) == false,
+        "mastery power: hasMastery still checks raw level")
+
+    -- Clamping below 0 -> 0.
+    eff = SF.setMasteryPowerLevel(p, "ms_test", -4)
+    check(eff == 0 and SF.getMasteryLevel(p, "ms_test") == 0
+        and math.abs(SF.masteryScale(p, "ms_test", "power") - 1.0) < 1e-9,
+        "mastery power: negative values clamp to 0")
+
+    -- Clamping above raw -> clamps to raw and clears cap so future level-ups track automatically.
+    eff, raw = SF.setMasteryPowerLevel(p, "ms_test", 10)
+    check(eff == 7 and raw == 7, "mastery power: values above raw clamp to raw")
+    p.level = 9
+    eff, raw = SF.getMasteryPowerLevel(p, "ms_test")
+    check(eff == 9 and raw == 9 and SF.getMasteryLevel(p, "ms_test") == 9,
+        "mastery power: at-max clears cap so level-ups track automatically")
+
+    -- Ability picker slider UI test.
+    SF.registerAbility{ id = "ms_spell", name = "MS Spell", group = "MS_G", known = function() return true end,
+        aim = function() return true end, range = 5, perform = function() return true end }
+    SF.registerAbility{ id = "ms_nomastery", name = "MS Plain", group = "MS_G", known = function() return true end,
+        aim = function() return true end, range = 5, perform = function() return true end }
+    local wasGetP = getSpecificPlayer
+    function p:isDead() return false end
+    function p:isRecipeKnown() return false end
+    getSpecificPlayer = function() return p end
+    local SFAbilityPicker = require "StyleFramework/SF_AbilityPicker"
+    local fakePage = { player = function() return p end, setView = function() end }
+    local ap = SFAbilityPicker:new(0, 0, fakePage)
+    ap:initialise()
+    ap:createChildren()
+    p.level = 6
+    SF.setMasteryPowerLevel(p, "ms_test", nil)
+    ap:open(nil, "MS_G")
+    local spellRow, plainRow
+    for i, row in ipairs(ap.list.items) do
+        if row.item.ability and row.item.ability.id == "ms_spell" then spellRow = i end
+        if row.item.ability and row.item.ability.id == "ms_nomastery" then plainRow = i end
+    end
+    check(spellRow ~= nil and plainRow ~= nil, "mastery power UI: both test abilities listed")
+    ap.list.selected = plainRow
+    ap:onSelect(ap.list.items[plainRow].item)
+    check(not ap.powerMinusButton.visible and not ap.powerPlusButton.visible,
+        "mastery power UI: slider buttons hidden for abilities without mastery")
+    ap.list.selected = spellRow
+    ap:onSelect(ap.list.items[spellRow].item)
+    check(ap.powerMinusButton.visible and ap.powerPlusButton.visible
+        and ap.powerMinusButton.enabled and not ap.powerPlusButton.enabled,
+        "mastery power UI: at max skill, minus enabled and plus disabled")
+    ap:onPowerMinus()
+    check(SF.getMasteryLevel(p, "ms_test") == 5 and ap.powerPlusButton.enabled,
+        "mastery power UI: minus decrements effective power and enables plus")
+    ap:onPowerPlus()
+    check(SF.getMasteryLevel(p, "ms_test") == 6 and not ap.powerPlusButton.enabled,
+        "mastery power UI: plus increments back to raw cap")
+    -- Drag to 20% of 0..10 track -> level 2.
+    ap:setPowerFromX(ap.powerTrackX + ap.powerTrackW * 0.2)
+    check(SF.getMasteryLevel(p, "ms_test") == 2, "mastery power UI: track click at 20% sets level 2")
+    -- Drag to 100% of track -> clamped to raw skill level (6).
+    ap:setPowerFromX(ap.powerTrackX + ap.powerTrackW)
+    check(SF.getMasteryLevel(p, "ms_test") == 6, "mastery power UI: track click past skill clamps to raw level")
+    local drew, derr = pcall(function() ap:render() end)
+    check(drew, "mastery power UI: picker renders with slider (" .. tostring(derr) .. ")")
+    SF.setMasteryPowerLevel(p, "ms_test", nil)
+    getSpecificPlayer = wasGetP
+end
+
 return function(T)
     local p = T.Player(461)
     function p:getPerkLevel(perk) return perk == "MsTest" and self.level or 1 end
@@ -65,5 +148,6 @@ return function(T)
     scaling(T, p)
     training(T, p)
     opening(T, p)
+    powerSlider(T, p)
     Perks.MsTest = nil
 end

@@ -350,5 +350,6 @@
     "UI_SF_Shrine_Shrine": "Shrine",
     "UI_SF_Shrine_Use": "Use %1",
     "UI_SF_Shrine_SummonOffer": "%1 is summoning you to a shrine. Accept?",
-    "UI_SF_Shrine_ASurvivor": "A survivor"
+    "UI_SF_Shrine_ASurvivor": "A survivor",
+    "UI_SF_PowerLevel": "Power Level (%1): %2 / %3"
 }

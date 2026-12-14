@@ -128,7 +128,22 @@ function SFAbilityPicker:createChildren()
     self.list:setOnMouseDownFunction(self, SFAbilityPicker.onClick)
     self:addChild(self.list)
     self.detailY = BUTTON_HGT + PAD + LIST_HGT + PAD
-    local row1 = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+    self.powerY = self.detailY + FONT_HGT_SMALL * DETAIL_LINES + PAD
+    self.powerTrackY = self.powerY + FONT_HGT_SMALL + 3
+    self.powerTrackH = 14
+    local stepBtnW = 22
+    self.powerMinusButton = ISButton:new(0, self.powerTrackY - 3, stepBtnW, self.powerTrackH + 6, "-", self,
+        SFAbilityPicker.onPowerMinus)
+    self.powerMinusButton:initialise()
+    self:addChild(self.powerMinusButton)
+    self.powerPlusButton = ISButton:new(self.width - stepBtnW, self.powerTrackY - 3, stepBtnW, self.powerTrackH + 6,
+        "+", self, SFAbilityPicker.onPowerPlus)
+    self.powerPlusButton:initialise()
+    self:addChild(self.powerPlusButton)
+    self.powerTrackX = stepBtnW + 6
+    self.powerTrackW = self.width - (stepBtnW + 6) * 2
+    self.draggingPower = false
+    local row1 = self.powerTrackY + self.powerTrackH + 6 + PAD
     local count = SF.ABILITY_SLOTS + 1
     local w = math.floor((self.width - PAD * (count + 1)) / count)
     self.slotButtons = {}
@@ -327,6 +342,89 @@ function SFAbilityPicker:toggle(row)
     self:refresh(true)
 end
 
+function SFAbilityPicker:selectedMastery()
+    local ability = self:selectedAbility()
+    if not ability or not SF.masteryForAbility then return nil end
+    return SF.masteryForAbility(ability.id)
+end
+
+function SFAbilityPicker:updatePowerControls()
+    local player = self:player()
+    local masteryId = self:selectedMastery()
+    local show = player ~= nil and masteryId ~= nil
+    if self.powerMinusButton then
+        self.powerMinusButton:setVisible(show)
+    end
+    if self.powerPlusButton then
+        self.powerPlusButton:setVisible(show)
+    end
+    if not show then return end
+    local eff, raw = SF.getMasteryPowerLevel(player, masteryId)
+    if self.powerMinusButton then self.powerMinusButton:setEnable(eff > 0) end
+    if self.powerPlusButton then self.powerPlusButton:setEnable(eff < raw) end
+end
+
+function SFAbilityPicker:setPowerFromX(x)
+    local player, masteryId = self:player(), self:selectedMastery()
+    if not player or not masteryId or not self.powerTrackW or self.powerTrackW <= 0 then return end
+    local frac = math.max(0, math.min(1, (x - self.powerTrackX) / self.powerTrackW))
+    local wanted = math.floor(frac * SF.MASTERY_MAX + 0.5)
+    SF.setMasteryPowerLevel(player, masteryId, wanted)
+    self:updatePowerControls()
+end
+
+function SFAbilityPicker:onPowerMinus()
+    local player, masteryId = self:player(), self:selectedMastery()
+    if not player or not masteryId then return end
+    local eff = SF.getMasteryPowerLevel(player, masteryId)
+    SF.setMasteryPowerLevel(player, masteryId, math.max(0, eff - 1))
+    self:updatePowerControls()
+end
+
+function SFAbilityPicker:onPowerPlus()
+    local player, masteryId = self:player(), self:selectedMastery()
+    if not player or not masteryId then return end
+    local eff, raw = SF.getMasteryPowerLevel(player, masteryId)
+    SF.setMasteryPowerLevel(player, masteryId, math.min(raw, eff + 1))
+    self:updatePowerControls()
+end
+
+function SFAbilityPicker:onMouseDown(x, y)
+    if self:selectedMastery() and x >= self.powerTrackX - 4 and x <= self.powerTrackX + self.powerTrackW + 4
+        and y >= self.powerTrackY - 4 and y <= self.powerTrackY + self.powerTrackH + 4 then
+        self.draggingPower = true
+        self:setPowerFromX(x)
+        return true
+    end
+    if ISPanelJoypad.onMouseDown then return ISPanelJoypad.onMouseDown(self, x, y) end
+end
+
+function SFAbilityPicker:onMouseMove(dx, dy)
+    if self.draggingPower then
+        self:setPowerFromX(self:getMouseX())
+        return true
+    end
+    if ISPanelJoypad.onMouseMove then return ISPanelJoypad.onMouseMove(self, dx, dy) end
+end
+
+function SFAbilityPicker:onMouseUp(x, y)
+    if self.draggingPower then
+        self.draggingPower = false
+        self:setPowerFromX(x)
+        return true
+    end
+    if ISPanelJoypad.onMouseUp then return ISPanelJoypad.onMouseUp(self, x, y) end
+end
+
+function SFAbilityPicker:onMouseUpOutside(x, y)
+    if self.draggingPower then
+        self.draggingPower = false
+        self:setPowerFromX(x)
+        return true
+    end
+    if ISPanelJoypad.onMouseUpOutside then return ISPanelJoypad.onMouseUpOutside(self, x, y) end
+end
+
 function SFAbilityPicker:updateButtons()
     local player = self:player()
     local ability = self:selectedAbility()
@@ -360,6 +458,7 @@ function SFAbilityPicker:updateButtons()
         end
     end
     self.cancelButton:setVisible(targeted)
+    self:updatePowerControls()
 end
 
 function SFAbilityPicker:onSelect(row)
@@ -528,12 +627,53 @@ function SFAbilityPicker:detailLines()
     return lines
 end
 
+function SFAbilityPicker:renderPowerSlider()
+    local player, masteryId = self:player(), self:selectedMastery()
+    if not player or not masteryId then return end
+    local eff, raw = SF.getMasteryPowerLevel(player, masteryId)
+    local skillName = SF.getMasteryDisplayName and SF.getMasteryDisplayName(masteryId) or masteryId
+    local label = getText("UI_SF_PowerLevel", skillName, tostring(eff), tostring(raw))
+    self:drawText(label, 0, self.powerY, COLOR.text.r, COLOR.text.g, COLOR.text.b, 1, UIFont.Small)
+
+    local tx, ty, tw, th = self.powerTrackX, self.powerTrackY, self.powerTrackW, self.powerTrackH
+    local maxL = SF.MASTERY_MAX or 10
+    local rawW = math.floor(tw * (raw / maxL) + 0.5)
+    local effW = math.floor(tw * (eff / maxL) + 0.5)
+
+    -- Unlocked range background (0..raw) and locked range background (raw..10).
+    self:drawRect(tx, ty, rawW, th, 0.85, 0.18, 0.20, 0.24)
+    if rawW < tw then
+        self:drawRect(tx + rawW, ty, tw - rawW, th, 0.90, 0.08, 0.08, 0.10)
+    end
+    -- Active filled bar (0..eff).
+    if effW > 0 then
+        self:drawRect(tx, ty, effW, th, 0.90, 0.32, 0.65, 1.0)
+    end
+    -- 0..10 tick marks.
+    for tick = 0, maxL do
+        local tickX = tx + math.floor(tw * (tick / maxL) + 0.5)
+        local locked = tick > raw
+        local alpha = locked and 0.25 or 0.55
+        self:drawRect(tickX, ty + th - 4, 1, 4, alpha, 0.85, 0.85, 0.90)
+    end
+    -- Lock cap marker at raw skill level when below 10.
+    if raw < maxL then
+        self:drawRect(tx + rawW, ty - 1, 2, th + 2, 0.95, 0.85, 0.55, 0.20)
+    end
+    self:drawRectBorder(tx, ty, tw, th, 0.75, 0.50, 0.55, 0.62)
+    -- Draggable thumb knob at effective level.
+    local knobX = tx + effW - 4
+    self:drawRect(knobX, ty - 2, 8, th + 4, 0.98, 0.92, 0.96, 1.0)
+    self:drawRectBorder(knobX, ty - 2, 8, th + 4, 0.95, 0.18, 0.28, 0.45)
+end
+
 function SFAbilityPicker:render()
     ISPanelJoypad.render(self)
     for i, line in ipairs(self:detailLines()) do
         self:drawText(line.text, 0, self.detailY + (i - 1) * FONT_HGT_SMALL, line.color.r, line.color.g,
             line.color.b, 1, UIFont.Small)
     end
+    self:renderPowerSlider()
 end
 
 function SFAbilityPicker:rebuildJoypadButtons()

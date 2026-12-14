@@ -418,6 +418,21 @@ local function masterySteps(p, id, check)
     check(level == p:getPerkLevel(perk), "its level is the player's (" .. tostring(level) .. ")")
     check(math.abs(SF.masteryScale(p, id, "power") - (1 + level * 0.1)) < 0.001, "the power scale follows it")
     check(SF.masteryScale(p, id, "nothing") == 1, "a scale it hasn't got is 1")
+    check(SF.masteryForAbility("sf_dev_spark") == id, "masteryForAbility resolves Dev: Spark")
+    local prevEff, raw = SF.getMasteryPowerLevel(p, id)
+    if raw > 0 then
+        local capped = SF.setMasteryPowerLevel(p, id, 0)
+        check(capped == 0 and SF.getMasteryLevel(p, id) == 0 and SF.getRawMasteryLevel(p, id) == raw,
+            "power slider caps effective level to 0 while raw stays " .. tostring(raw))
+        local over = SF.setMasteryPowerLevel(p, id, 10)
+        check(over == raw and SF.getMasteryLevel(p, id) == raw,
+            "power slider clamps above skill level to " .. tostring(raw))
+    else
+        local over = SF.setMasteryPowerLevel(p, id, 5)
+        check(over == 0 and SF.getMasteryLevel(p, id) == 0,
+            "power slider clamps to 0 when raw skill level is 0")
+    end
+    SF.setMasteryPowerLevel(p, id, prevEff < raw and prevEff or nil)
     local asked, real = nil, addXp
     addXp = function(who, which, amount) asked = { who = who, which = which, amount = amount } end
     local ok, err = pcall(SF.awardAbilityProgression, p, "sf_dev_spark")
