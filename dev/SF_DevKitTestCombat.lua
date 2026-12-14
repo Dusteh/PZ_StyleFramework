@@ -472,11 +472,12 @@ function SFTest.bisect()
     require "StyleFramework/SF_Bisection"
     local B = SF._Bisection
     check(type(SF.registerBisection) == "function" and type(SF.bisect) == "function"
-        and type(SF.severLimb) == "function",
+        and type(SF.severLimb) == "function" and type(SF.decapitate) == "function",
         "bisection API functions exposed (ZD bridge=" .. tostring(B.hasZD()) .. ")")
-    check(type(B.chanceMultiplier()) == "number" and type(B.crawlChance(0.65)) == "number",
-        string.format("bisection sandbox multipliers readable (mult=%.2f crawl=%.2f)",
-            B.chanceMultiplier(), B.crawlChance(0.65)))
+    check(type(B.chanceMultiplier()) == "number" and type(B.crawlChance(0.65)) == "number"
+        and type(B.livingHeadChance()) == "number",
+        string.format("bisection sandbox options readable (mult=%.2f crawl=%.2f npc=%s head=%.2f)",
+            B.chanceMultiplier(), B.crawlChance(0.65), tostring(B.npcEnabled()), B.livingHeadChance()))
     check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_CAUTERIZED) ~= nil,
         "cauterized waist stump script loaded")
     check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_LOWER_CAUTERIZED) ~= nil,
@@ -485,6 +486,12 @@ function SFTest.bisect()
         "bloody waist stump script loaded")
     check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_LOWER_BLOODY) ~= nil,
         "bloody lower-half stump script loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_NECK_CAUTERIZED) ~= nil
+        and ScriptManager.instance:FindItem(B.STUMP_NECK_BLOODY) ~= nil,
+        "decapitated neck stump scripts loaded")
+    check(ScriptManager and ScriptManager.instance:FindItem(B.STUMP_HEAD_CAUTERIZED) ~= nil
+        and ScriptManager.instance:FindItem(B.STUMP_HEAD_BLOODY) ~= nil,
+        "severed living head mask scripts loaded")
     local summary = string.format("Style Framework bisection: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
@@ -533,5 +540,31 @@ function SFTest.spawnBisect(cauterize, crawl)
         "[SFTest] spawnBisect ok=%s cauterize=%s crawl=%s preVis=%d preWorn=%d postVis=%d legWorn=%d (%s) legSkin=%s at=%d,%d,%d",
         tostring(res.ok), tostring(caut), tostring(doCrawl), preVis, preWorn, postVis,
         #legWornList, table.concat(legWornList, ","), tostring(legSkin), tx, ty, tz))
+    return z, res
+end
+
+-- Spawns a zombie 2 tiles ahead of the player and immediately decapitates it with a living snapping head.
+-- Usage in debug console: SFTest.spawnDecap()  (or SFTest.spawnDecap(false, true) for bloody)
+function SFTest.spawnDecap(cauterize, livingHead)
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return nil end
+    require "StyleFramework/SF_Bisection"
+    local dir = p:getForwardDirection()
+    local dx = dir and dir:getX() or 1
+    local dy = dir and dir:getY() or 0
+    local tx = math.floor(p:getX() + dx * 2.2)
+    local ty = math.floor(p:getY() + dy * 2.2)
+    local tz = math.floor(p:getZ())
+    local list = addZombiesInOutfit(tx, ty, tz, 1, "Generic01", 50)
+    if not list or list:size() == 0 then
+        print("[SFTest] failed to spawn zombie at " .. tx .. "," .. ty .. "," .. tz)
+        return nil
+    end
+    local z = list:get(0)
+    local caut = cauterize ~= false
+    local live = livingHead ~= false
+    local res = SF.decapitate(z, { cauterize = caut, livingHead = live, attacker = p })
+    print(string.format("[SFTest] spawnDecap ok=%s cauterize=%s livingHead=%s at=%d,%d,%d",
+        tostring(res.ok), tostring(caut), tostring(res.livingHead), tx, ty, tz))
     return z, res
 end

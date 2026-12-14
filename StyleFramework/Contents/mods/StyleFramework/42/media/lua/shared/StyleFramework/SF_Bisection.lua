@@ -44,6 +44,32 @@ Bisection.STUMP_BLOODY = "StyleFramework.SF_Bisected_Waist"
 Bisection.STUMP_CAUTERIZED = "StyleFramework.SF_Bisected_Waist_Cauterized"
 Bisection.STUMP_LOWER_BLOODY = "StyleFramework.SF_Bisected_Lower"
 Bisection.STUMP_LOWER_CAUTERIZED = "StyleFramework.SF_Bisected_Lower_Cauterized"
+Bisection.STUMP_NECK_BLOODY = "StyleFramework.SF_Decapitated_Neck"
+Bisection.STUMP_NECK_CAUTERIZED = "StyleFramework.SF_Decapitated_Neck_Cauterized"
+Bisection.STUMP_HEAD_BLOODY = "StyleFramework.SF_Severed_Head"
+Bisection.STUMP_HEAD_CAUTERIZED = "StyleFramework.SF_Severed_Head_Cauterized"
+
+local HEAD_LOCATIONS = {
+    hat = true,
+    full_hat = true,
+    fullhat = true,
+    eyes = true,
+    left_eye = true,
+    right_eye = true,
+    mask = true,
+    mask_eyes = true,
+    maskeyes = true,
+    mask_full = true,
+    maskfull = true,
+    ears = true,
+    ear_top = true,
+    eartop = true,
+    nose = true,
+    make_up_eyes = true,
+    make_up_eyes_shadow = true,
+    make_up_full_face = true,
+    make_up_lips = true,
+}
 
 local LOWER_LOCATIONS = {
     pants = true,
@@ -200,6 +226,14 @@ local function isLowerLocation(loc)
     if LOWER_LOCATIONS[s] then return true end
     local short = s:match(":(.+)$")
     return short ~= nil and LOWER_LOCATIONS[short] == true
+end
+
+local function isHeadLocation(loc)
+    if not loc then return false end
+    local s = tostring(loc):lower()
+    if HEAD_LOCATIONS[s] then return true end
+    local short = s:match(":(.+)$")
+    return short ~= nil and HEAD_LOCATIONS[short] == true
 end
 
 local LOWER_HOLE_PARTS = {
@@ -527,24 +561,48 @@ local function flashCauterizeLight(zombie, glowColor)
     end)
 end
 
--- Bisects a zombie at the waist. Returns a result table { ok, crawled, cauterized, legs }.
+function Bisection.npcEnabled()
+    local vars = SandboxVars and SandboxVars.StyleFramework
+    if vars and vars.BisectionOnNpcs ~= nil then
+        return vars.BisectionOnNpcs == true
+    end
+    return true
+end
+
+function Bisection.livingHeadChance()
+    local vars = SandboxVars and SandboxVars.StyleFramework
+    if vars and vars.LivingHeadChance ~= nil then
+        local v = tonumber(vars.LivingHeadChance)
+        if v then return math.max(0.0, math.min(1.0, v / 100.0)) end
+    end
+    return 0.25
+end
+
+-- Bisects a zombie (or lethal-hit NPC) at the waist. Returns { ok, crawled, cauterized, legs }.
 function SF.bisect(zombie, opts)
     opts = opts or {}
     if not zombie or SF.isBisected(zombie) then
         return { ok = false, reason = "already_or_nil" }
     end
-    if SF.isNpc and SF.isNpc(zombie) then
+    local isNpc = SF.isNpc and SF.isNpc(zombie) == true or false
+    if isNpc and (not Bisection.npcEnabled() or opts.allowNpc == false) then
         return { ok = false, reason = "is_npc" }
     end
     local md = zombie.getModData and zombie:getModData() or nil
     if not md then
         return { ok = false, reason = "no_moddata" }
     end
+    if md.SFLivingHead == true then
+        return { ok = false, reason = "is_living_head" }
+    end
 
     local cauterize = opts.cauterize == true
     local crawl = opts.crawl
-    if crawl == nil then
-        crawl = rand01() < (tonumber(opts.crawlChance) or 0.6)
+    if isNpc then
+        -- Human NPCs (A-Life, Bandits, Echoes, Knoxbound) never survive bisection as zombie crawlers.
+        crawl = false
+    elseif crawl == nil then
+        crawl = rand01() < Bisection.crawlChance(opts.crawlChance)
     end
 
     md.SFBisected = true
@@ -745,11 +803,18 @@ function SF.severLimb(zombie, cut, opts)
         elseif zombie.setHealth then
             pcall(zombie.setHealth, zombie, 0.0)
         end
-    elseif cut == "leg" then
-        if zombie.setCanWalk then pcall(zombie.setCanWalk, zombie, false) end
-        if zombie.setBecomeCrawler then pcall(zombie.setBecomeCrawler, zombie, true) end
-        if zombie.isCrawling and not zombie:isCrawling() and zombie.toggleCrawling then
-            pcall(zombie.toggleCrawling, zombie)
+    else
+        if opts.survive and zombie.setHealth then
+            local hp = zombie.getHealth and zombie:getHealth() or 0.0
+            local keepHp = math.max(0.22, math.min(0.45, hp > 0.22 and hp or 0.30))
+            pcall(zombie.setHealth, zombie, keepHp)
+        end
+        if cut == "leg" then
+            if zombie.setCanWalk then pcall(zombie.setCanWalk, zombie, false) end
+            if zombie.setBecomeCrawler then pcall(zombie.setBecomeCrawler, zombie, true) end
+            if zombie.isCrawling and not zombie:isCrawling() and zombie.toggleCrawling then
+                pcall(zombie.toggleCrawling, zombie)
+            end
         end
     end
 
@@ -760,12 +825,239 @@ function SF.severLimb(zombie, cut, opts)
     return { ok = true, cut = cut, side = side, cauterized = opts.cauterize == true }
 end
 
+local function snapshotHeadClothing(zombie)
+    local out = {}
+    local seen = {}
+    if zombie.getItemVisuals then
+        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+        if ok and visuals and visuals.size then
+            for i = 0, visuals:size() - 1 do
+                local iv = visuals:get(i)
+                local loc = resolveVisualLocation(iv)
+                local itemType = iv and iv.getItemType and iv:getItemType() or nil
+                if itemType and isHeadLocation(loc) then
+                    local key = tostring(loc):lower()
+                    seen[key] = true
+                    out[#out + 1] = { itemType = itemType, loc = loc, visual = iv }
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function stripHeadClothing(zombie)
+    if zombie.getItemVisuals then
+        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+        if ok and visuals and visuals.size then
+            for i = visuals:size() - 1, 0, -1 do
+                local iv = visuals:get(i)
+                if iv and isHeadLocation(resolveVisualLocation(iv)) then
+                    visuals:remove(iv)
+                end
+            end
+        end
+    end
+    if zombie.getHumanVisual then
+        local ok, hv = pcall(zombie.getHumanVisual, zombie)
+        if ok and hv then
+            if hv.setHairModel then pcall(hv.setHairModel, hv, "") end
+            if hv.setBeardModel then pcall(hv.setBeardModel, hv, "") end
+        end
+    end
+    if zombie.getWornItems then
+        local ok, worn = pcall(zombie.getWornItems, zombie)
+        if ok and worn and worn.size then
+            local inv = zombie.getInventory and zombie:getInventory() or nil
+            local toRemove = {}
+            for i = 0, worn:size() - 1 do
+                local wi = worn:get(i)
+                local loc = wi and wi.getLocation and wi:getLocation() or nil
+                if isHeadLocation(loc) then
+                    local it = wi.getItem and wi:getItem() or nil
+                    if it then toRemove[#toRemove + 1] = it end
+                end
+            end
+            for i = 1, #toRemove do
+                if zombie.removeWornItem then pcall(zombie.removeWornItem, zombie, toRemove[i]) end
+                if inv and inv.Remove then pcall(inv.Remove, inv, toRemove[i]) end
+            end
+        end
+    end
+end
+
+local function equipMaskVisual(zombie, itemType)
+    local added = false
+    if ItemVisual and ItemVisual.new and zombie.getItemVisuals then
+        local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+        if ok and visuals then
+            local okIv, iv = pcall(function()
+                local v = ItemVisual:new()
+                v:setItemType(itemType)
+                return v
+            end)
+            if okIv and iv then
+                visuals:add(iv)
+                added = true
+            end
+        end
+    end
+    if ensureStumpWorn(zombie, itemType) then
+        added = true
+    end
+    if added then
+        if zombie.resetModelNextFrame then
+            pcall(zombie.resetModelNextFrame, zombie)
+        elseif zombie.resetModel then
+            pcall(zombie.resetModel, zombie)
+        end
+    end
+    return added
+end
+
+local function applyLivingHeadVisuals(headZed, srcHv, headClothing, cauterize)
+    if srcHv and headZed.getHumanVisual then
+        local okDst, dstHv = pcall(headZed.getHumanVisual, headZed)
+        if okDst and dstHv and dstHv.copyFrom then
+            pcall(dstHv.copyFrom, dstHv, srcHv)
+        end
+    end
+    if headZed.getItemVisuals then
+        local okV, visuals = pcall(headZed.getItemVisuals, headZed)
+        if okV and visuals and visuals.clear then
+            pcall(visuals.clear, visuals)
+        end
+        if okV and visuals and ItemVisual and ItemVisual.new then
+            for i = 1, #(headClothing or {}) do
+                local entry = headClothing[i]
+                pcall(function()
+                    local iv = ItemVisual:new()
+                    iv:setItemType(entry.itemType)
+                    if entry.visual and iv.copyFrom then iv:copyFrom(entry.visual) end
+                    visuals:add(iv)
+                end)
+            end
+        end
+    end
+    if headZed.clearWornItems then pcall(headZed.clearWornItems, headZed) end
+    local headMask = cauterize and Bisection.STUMP_HEAD_CAUTERIZED or Bisection.STUMP_HEAD_BLOODY
+    equipMaskVisual(headZed, headMask)
+end
+
+-- Spawns a pinned, low-HP living zombie head on the ground wearing SF_Severed_Head* (all body parts masked
+-- except Head) plus the zombie's hair/beard/hat/glasses. Stays grounded and snaps at ankles until stomped/slashed.
+local function spawnLivingHead(zombie, cauterize, headClothing)
+    local sq = zombie.getCurrentSquare and zombie:getCurrentSquare() or nil
+    if not sq then return nil end
+    local tx = sq.getX and sq:getX() or math.floor(zombie:getX() or 0)
+    local ty = sq.getY and sq:getY() or math.floor(zombie:getY() or 0)
+    local tz = sq.getZ and sq:getZ() or math.floor(zombie:getZ() or 0)
+    local isFemale = zombie.isFemale and zombie:isFemale() == true or false
+
+    local headZed = nil
+    if type(addZombiesInOutfit) == "function" then
+        local okL, list = pcall(addZombiesInOutfit, tx, ty, tz, 1, nil, isFemale and 100 or 0)
+        if okL and list and list.size and list:size() > 0 then
+            headZed = list:get(0)
+        end
+    end
+    if not headZed then return nil end
+
+    local hx = (zombie.getX and zombie:getX() or tx) + 0.18
+    local hy = (zombie.getY and zombie:getY() or ty) + 0.18
+    local hz = zombie.getZ and zombie:getZ() or tz
+    if headZed.setX then pcall(headZed.setX, headZed, hx) end
+    if headZed.setY then pcall(headZed.setY, headZed, hy) end
+    if headZed.setZ then pcall(headZed.setZ, headZed, hz) end
+    if headZed.setFemale then pcall(headZed.setFemale, headZed, isFemale) end
+
+    local srcHv = zombie.getHumanVisual and zombie:getHumanVisual() or nil
+    applyLivingHeadVisuals(headZed, srcHv, headClothing, cauterize)
+
+    if headZed.setHealth then pcall(headZed.setHealth, headZed, 0.15) end
+    if headZed.setCanWalk then pcall(headZed.setCanWalk, headZed, false) end
+    if headZed.setBecomeCrawler then pcall(headZed.setBecomeCrawler, headZed, true) end
+    if headZed.isCrawling and not headZed:isCrawling() and headZed.toggleCrawling then
+        pcall(headZed.toggleCrawling, headZed)
+    end
+    if headZed.knockDown then pcall(headZed.knockDown, headZed, false) end
+    if headZed.setUseless then pcall(headZed.setUseless, headZed, true) end
+
+    local hmd = headZed.getModData and headZed:getModData() or nil
+    if hmd then
+        hmd.SFLivingHead = true
+        hmd.SFBisectedCauterized = cauterize
+        hmd.SFHeadX = hx
+        hmd.SFHeadY = hy
+        hmd.SFHeadLastSnap = 0
+    end
+    return headZed
+end
+
+-- Decapitates a zombie (or lethal-hit NPC) cleanly using SF_Decapitated_Neck* (works standalone and with ZD),
+-- and optionally spawns a living snapping head on the ground. Returns { ok, cauterized, livingHead, head }.
+function SF.decapitate(zombie, opts)
+    opts = opts or {}
+    if not zombie then return { ok = false, reason = "nil" } end
+    local md = zombie.getModData and zombie:getModData() or nil
+    if not md or md.SFDecapitated == true or md.SFLivingHead == true then
+        return { ok = false, reason = "already_or_head" }
+    end
+    local isNpc = SF.isNpc and SF.isNpc(zombie) == true or false
+    if isNpc and (not Bisection.npcEnabled() or opts.allowNpc == false) then
+        return { ok = false, reason = "is_npc" }
+    end
+
+    local cauterize = opts.cauterize == true
+    local livingHead = opts.livingHead
+    if isNpc then
+        livingHead = false
+    elseif livingHead == nil then
+        livingHead = rand01() < Bisection.livingHeadChance()
+    end
+
+    local headClothing = livingHead and snapshotHeadClothing(zombie) or nil
+    md.SFDecapitated = true
+    md.SFBisectedCauterized = cauterize
+    stripHeadClothing(zombie)
+    local neckMask = cauterize and Bisection.STUMP_NECK_CAUTERIZED or Bisection.STUMP_NECK_BLOODY
+    equipMaskVisual(zombie, neckMask)
+
+    if cauterize then
+        flashCauterizeLight(zombie, opts.glowColor)
+    end
+    if opts.sound and zombie.playSound then
+        pcall(zombie.playSound, zombie, opts.sound)
+    end
+
+    local head = nil
+    if livingHead then
+        head = spawnLivingHead(zombie, cauterize, headClothing)
+    end
+
+    if zombie.Kill then
+        pcall(zombie.Kill, zombie, opts.attacker)
+    elseif zombie.setHealth then
+        pcall(zombie.setHealth, zombie, 0.0)
+    end
+
+    if SF.trace then
+        print(string.format("[StyleFramework] event=decapitate cauterize=%s livingHead=%s",
+            tostring(cauterize), tostring(head ~= nil)))
+    end
+    return { ok = true, cauterized = cauterize, livingHead = head ~= nil, head = head }
+end
+
 local function onWeaponHitCharacter(attacker, target, weapon, damage)
     if not attacker or not target or not weapon then return end
     if type(instanceof) == "function" and not instanceof(target, "IsoZombie") then return end
-    if SF.isNpc and SF.isNpc(target) then return end
+    local tmd = target.getModData and target:getModData() or nil
+    if tmd and (tmd.SFLivingHead == true or tmd.SFDecapitated == true) then return end
     if SF.isBisected(target) then return end
     if target.isCrawling and target:isCrawling() then return end
+
+    local isNpc = SF.isNpc and SF.isNpc(target) == true or false
+    if isNpc and not Bisection.npcEnabled() then return end
 
     local sandboxMult = Bisection.chanceMultiplier()
     if sandboxMult <= 0.0 then return end
@@ -774,11 +1066,14 @@ local function onWeaponHitCharacter(attacker, target, weapon, damage)
     local entry = SF.bisectionFor(attacker, target, weapon, dmg)
     if not entry or dmg < entry.minDamage then return end
 
+    local hp = target.getHealth and target:getHealth() or 1.0
+    -- NPCs (A-Life, Bandits, Echoes, Knoxbound) only trigger on lethal blows so living AI is never disrupted.
+    if isNpc and dmg < hp then return end
+
     local mc = Bisection.resolveMoveCut(attacker, entry)
     if mc.cut == "none" or mc.chanceMult <= 0.0 then return end
 
     local chance = entry.chance * mc.chanceMult * sandboxMult
-    local hp = target.getHealth and target:getHealth() or 1.0
     local heavy = attacker.getVariableBoolean and attacker:getVariableBoolean("SFHeavy") == true
     if dmg >= hp or heavy then
         chance = chance * 1.5
@@ -786,18 +1081,33 @@ local function onWeaponHitCharacter(attacker, target, weapon, damage)
     chance = math.min(0.95, chance)
     if rand01() >= chance then return end
 
-    if mc.cut == "head" or mc.cut == "arm" or mc.cut == "leg" then
+    if mc.cut == "head" then
+        SF.decapitate(target, {
+            cauterize = entry.cauterize,
+            sound = entry.sound,
+            glowColor = entry.glowColor,
+            attacker = attacker,
+        })
+        return
+    end
+
+    if (mc.cut == "arm" or mc.cut == "leg") and not isNpc then
+        local survive = rand01() < Bisection.crawlChance(entry.crawlChance)
+        if survive and target.setAvoidDamage and dmg >= hp then
+            pcall(target.setAvoidDamage, target, true)
+        end
         local sev = SF.severLimb(target, mc.cut, {
             cauterize = entry.cauterize,
             sound = entry.sound,
             glowColor = entry.glowColor,
             attacker = attacker,
             heavy = heavy,
+            survive = survive,
         })
         if sev.ok then return end
     end
 
-    local crawl = rand01() < Bisection.crawlChance(entry.crawlChance)
+    local crawl = (not isNpc) and (rand01() < Bisection.crawlChance(entry.crawlChance))
     if crawl and target.setAvoidDamage and dmg >= hp then
         -- Prevent the lethal blow from insta-killing before the crawling upper half takes over.
         pcall(target.setAvoidDamage, target, true)
@@ -834,15 +1144,86 @@ local function ensureBisectedVisual(zombie)
     end
 end
 
+local function updateLivingHead(zombie, md)
+    if md.SFHeadX and zombie.setX then pcall(zombie.setX, zombie, md.SFHeadX) end
+    if md.SFHeadY and zombie.setY then pcall(zombie.setY, zombie, md.SFHeadY) end
+    local cauterize = md.SFBisectedCauterized == true
+    local headMask = cauterize and Bisection.STUMP_HEAD_CAUTERIZED or Bisection.STUMP_HEAD_BLOODY
+    if not hasStumpVisual(zombie, headMask) then
+        -- Strip any body clothing if addZombiesInOutfit dressed it on frame 1, keeping only head items + mask.
+        if zombie.getItemVisuals then
+            local okV, visuals = pcall(zombie.getItemVisuals, zombie)
+            if okV and visuals and visuals.size then
+                for i = visuals:size() - 1, 0, -1 do
+                    local iv = visuals:get(i)
+                    if iv and not isHeadLocation(resolveVisualLocation(iv)) then
+                        visuals:remove(iv)
+                    end
+                end
+            end
+        end
+        equipMaskVisual(zombie, headMask)
+    end
+    -- Face nearest player within 3 tiles and snap/groan if they step right on top of the head.
+    if type(getSpecificPlayer) == "function" then
+        local p = getSpecificPlayer(0)
+        if p and p.getX and p.getY and not (p.isDead and p:isDead()) then
+            local dx = p:getX() - (md.SFHeadX or zombie:getX() or 0)
+            local dy = p:getY() - (md.SFHeadY or zombie:getY() or 0)
+            local d2 = dx * dx + dy * dy
+            if d2 > 0.0001 and d2 <= 9.0 and zombie.setForwardDirection then
+                local len = math.sqrt(d2)
+                pcall(zombie.setForwardDirection, zombie, dx / len, dy / len)
+            end
+            if d2 <= 0.30 then
+                local nowMs = type(getTimestampMs) == "function" and getTimestampMs() or 0
+                if nowMs == 0 or nowMs - (md.SFHeadLastSnap or 0) >= 2200 then
+                    md.SFHeadLastSnap = nowMs
+                    if zombie.playSound then pcall(zombie.playSound, zombie, "ZombieBite") end
+                end
+            end
+        end
+    end
+end
+
 local function onZombieUpdate(zombie)
-    if not SF.isBisected(zombie) then return end
-    ensureBisectedVisual(zombie)
+    if not zombie or not zombie.getModData then return end
+    local md = zombie:getModData()
+    if not md then return end
+    if md.SFLivingHead == true then
+        updateLivingHead(zombie, md)
+        return
+    end
+    if md.SFBisected == true then
+        ensureBisectedVisual(zombie)
+    end
 end
 
 local function onZombieDead(zombie)
-    if not SF.isBisected(zombie) then return end
+    if not zombie or not zombie.getModData then return end
     local md = zombie:getModData()
-    local cauterize = md and md.SFBisectedCauterized == true
+    if not md then return end
+    local cauterize = md.SFBisectedCauterized == true
+    if md.SFLivingHead == true then
+        local headMask = cauterize and Bisection.STUMP_HEAD_CAUTERIZED or Bisection.STUMP_HEAD_BLOODY
+        if not hasStumpVisual(zombie, headMask) then
+            equipMaskVisual(zombie, headMask)
+        else
+            ensureStumpWorn(zombie, headMask)
+        end
+        return
+    end
+    if md.SFDecapitated == true then
+        local neckMask = cauterize and Bisection.STUMP_NECK_CAUTERIZED or Bisection.STUMP_NECK_BLOODY
+        stripHeadClothing(zombie)
+        if not hasStumpVisual(zombie, neckMask) then
+            equipMaskVisual(zombie, neckMask)
+        else
+            ensureStumpWorn(zombie, neckMask)
+        end
+        return
+    end
+    if md.SFBisected ~= true then return end
     local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
     if zombie.isCrawling and zombie:isCrawling() and zombie.setFallOnFront then
         -- Keep crawling upper half face-down so it doesn't flip onto its back before IsoDeadBody snaps it back.
@@ -911,10 +1292,36 @@ end
 local function onDeadBodySpawn(corpse)
     if not corpse or not corpse.getModData then return end
     local md = corpse:getModData()
-    if not md or md.SFBisected ~= true or md.SFBisectedLower == true then return end
+    if not md or md.SFBisectedLower == true then return end
     local cauterize = md.SFBisectedCauterized == true
-    local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
-    ensureCorpseStump(corpse, stumpType)
+    if md.SFLivingHead == true then
+        local headMask = cauterize and Bisection.STUMP_HEAD_CAUTERIZED or Bisection.STUMP_HEAD_BLOODY
+        if corpse.getContainer then
+            local okC, cont = pcall(corpse.getContainer, corpse)
+            if okC and cont then
+                if cont.clear then pcall(cont.clear, cont) end
+                if cont.setExplored then pcall(cont.setExplored, cont, true) end
+            end
+        end
+        ensureCorpseStump(corpse, headMask)
+        return
+    end
+    if md.SFDecapitated == true then
+        local neckMask = cauterize and Bisection.STUMP_NECK_CAUTERIZED or Bisection.STUMP_NECK_BLOODY
+        if corpse.getHumanVisual then
+            local okH, hv = pcall(corpse.getHumanVisual, corpse)
+            if okH and hv then
+                if hv.setHairModel then pcall(hv.setHairModel, hv, "") end
+                if hv.setBeardModel then pcall(hv.setBeardModel, hv, "") end
+            end
+        end
+        ensureCorpseStump(corpse, neckMask)
+        return
+    end
+    if md.SFBisected == true then
+        local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
+        ensureCorpseStump(corpse, stumpType)
+    end
 end
 
 Bisection._onWeaponHitCharacter = onWeaponHitCharacter

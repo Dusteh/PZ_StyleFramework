@@ -26,6 +26,10 @@ GUID_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f01"
 GUID_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f02"
 GUID_LOWER_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f03"
 GUID_LOWER_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f04"
+GUID_NECK_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f05"
+GUID_NECK_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f06"
+GUID_HEAD_BLOODY = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f07"
+GUID_HEAD_CAUTERIZED = "6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f08"
 
 
 def add_elliptical_frustum(verts, uvs, faces, cx, cz, y0, y1, rx0, rz0, rx1, rz1, segs, u_range, v_range,
@@ -120,6 +124,22 @@ PELVIS_OFFSET_MATRIX = (
     "-0.505041,-0.003001,0.012353,1.000000"
 )
 
+# Inverse bind-pose matrix of Bip01_Neck in PZ's character skeleton (neck bounds y = 0.815..0.837).
+NECK_OFFSET_MATRIX = (
+    "0.000000,1.000000,-0.000001,0.000000,"
+    "0.968422,-0.000001,-0.249315,0.000000,"
+    "-0.249315,-0.000001,-0.968422,0.000000,"
+    "-0.757289,0.000001,0.235275,1.000000"
+)
+
+# Inverse bind-pose matrix of Bip01_Head in PZ's character skeleton (head bounds y = 0.815..0.968).
+HEAD_OFFSET_MATRIX = (
+    "0.000000,1.000000,-0.000001,0.000000,"
+    "1.000000,-0.000000,0.000001,0.000000,"
+    "0.000001,-0.000001,-1.000000,0.000000,"
+    "-0.824644,0.000000,0.030645,1.000000"
+)
+
 
 # Minimal DirectX .x templates + PZ character bone hierarchy (copied verbatim from FemaleBody.x)
 # so Assimp parses SkinWeights and binds Bip01_Pelvis / Bip01_Spine instead of falling back to root bone 0.
@@ -159,6 +179,21 @@ Frame Dummy01 {
    Frame Bip01_Spine {
     FrameTransformMatrix {
      0.984686,0.000002,-0.174337,0.000000,-0.000001,1.000000,0.000004,0.000000,0.174337,-0.000004,0.984686,0.000000,0.051619,0.000000,-0.000083,1.000000;;
+    }
+    Frame Bip01_Spine1 {
+     FrameTransformMatrix {
+      0.997819,0.052687,0.039774,0.000000,-0.044862,0.983198,-0.176942,0.000000,-0.048428,0.174771,0.983417,0.000000,0.106484,-0.000015,-0.000083,1.000000;;
+     }
+     Frame Bip01_Neck {
+      FrameTransformMatrix {
+       0.966067,-0.020835,0.257451,0.000000,0.025191,0.999590,-0.013632,0.000000,-0.257061,0.019655,0.966195,0.000000,0.130511,-0.000001,0.004626,1.000000;;
+      }
+      Frame Bip01_Head {
+       FrameTransformMatrix {
+        0.989321,-0.051753,-0.136255,0.000000,0.064251,0.993958,0.088989,0.000000,0.130826,-0.096793,0.986669,0.000000,0.033674,-0.000000,0.000000,1.000000;;
+       }
+      }
+     }
     }
    }
   }
@@ -274,6 +309,34 @@ def build_lower_stump(path):
             skin_bone="Bip01_Pelvis", skin_matrix=PELVIS_OFFSET_MATRIX)
 
 
+def build_neck_stump(path):
+    """Thin skinned neck seam weighted 100% to Bip01_Neck (y=0.812..0.822) capping a decapitated body."""
+    verts, uvs, faces = [], [], []
+    add_elliptical_frustum(
+        verts, uvs, faces,
+        cx=0.000, cz=0.035, y0=0.812, y1=0.822,
+        rx0=0.035, rz0=0.031, rx1=0.033, rz1=0.029,
+        segs=14, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
+        cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
+    )
+    write_x(path, "SF_NeckStump", verts, uvs, faces,
+            skin_bone="Bip01_Neck", skin_matrix=NECK_OFFSET_MATRIX)
+
+
+def build_head_stump(path):
+    """Thin skinned neck-base seam weighted 100% to Bip01_Head (y=0.815..0.825) capping a severed head."""
+    verts, uvs, faces = [], [], []
+    add_elliptical_frustum(
+        verts, uvs, faces,
+        cx=0.000, cz=0.035, y0=0.815, y1=0.825,
+        rx0=0.033, rz0=0.029, rx1=0.035, rz1=0.031,
+        segs=14, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
+        cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
+    )
+    write_x(path, "SF_HeadStump", verts, uvs, faces,
+            skin_bone="Bip01_Head", skin_matrix=HEAD_OFFSET_MATRIX)
+
+
 def paint_textures():
     tex_dir = os.path.join(MEDIA, "textures", "StyleFramework")
     os.makedirs(tex_dir, exist_ok=True)
@@ -312,6 +375,10 @@ def write_clothing_and_scripts():
     # Upper body (hidden on severed lower-half IsoDeadBody):
     #   0=Head, 1=Torso, 3=LeftArm, 4=LeftHand, 5=RightArm, 6=RightHand, 12=Chest
     upper_masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in (0, 1, 3, 4, 5, 6, 12))
+    # Head only (hidden on decapitated body): 0=Head
+    head_mask = "    <m_Masks>0</m_Masks>"
+    # Everything except head (hidden on living/severed head): 1..15
+    body_only_masks = "\n".join(f"    <m_Masks>{m}</m_Masks>" for m in range(1, 16))
 
     items = [
         ("SF_Bisected_Waist", GUID_BLOODY, r"StyleFramework\SF_WaistStump",
@@ -322,6 +389,14 @@ def write_clothing_and_scripts():
          r"StyleFramework\SF_WaistStump_Bloody", upper_masks),
         ("SF_Bisected_Lower_Cauterized", GUID_LOWER_CAUTERIZED, r"StyleFramework\SF_LowerStump",
          r"StyleFramework\SF_WaistStump_Cauterized", upper_masks),
+        ("SF_Decapitated_Neck", GUID_NECK_BLOODY, r"StyleFramework\SF_NeckStump",
+         r"StyleFramework\SF_WaistStump_Bloody", head_mask),
+        ("SF_Decapitated_Neck_Cauterized", GUID_NECK_CAUTERIZED, r"StyleFramework\SF_NeckStump",
+         r"StyleFramework\SF_WaistStump_Cauterized", head_mask),
+        ("SF_Severed_Head", GUID_HEAD_BLOODY, r"StyleFramework\SF_HeadStump",
+         r"StyleFramework\SF_WaistStump_Bloody", body_only_masks),
+        ("SF_Severed_Head_Cauterized", GUID_HEAD_CAUTERIZED, r"StyleFramework\SF_HeadStump",
+         r"StyleFramework\SF_WaistStump_Cauterized", body_only_masks),
     ]
     for name, guid, model, tex, masks in items:
         # Skinned ClothingItem (m_Static=false) so PZ applies <m_Masks> on both live crawlers and IsoDeadBody corpses.
@@ -406,6 +481,50 @@ def write_clothing_and_scripts():
         Weight = 0,
         CanHaveHoles = false,
     }
+
+    item SF_Decapitated_Neck
+    {
+        ItemType = base:Clothing,
+        DisplayName = Decapitated Neck Stump,
+        hidden = true,
+        ClothingItem = SF_Decapitated_Neck,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Decapitated_Neck_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Neck Stump,
+        hidden = true,
+        ClothingItem = SF_Decapitated_Neck_Cauterized,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Head
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Head Mask,
+        hidden = true,
+        ClothingItem = SF_Severed_Head,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Head_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Severed Head Mask,
+        hidden = true,
+        ClothingItem = SF_Severed_Head_Cauterized,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
 }
 """
     with open(os.path.join(scripts_dir, "SF_Bisection.txt"), "w", encoding="utf-8") as f:
@@ -416,6 +535,8 @@ def main():
     models_dir = os.path.join(MEDIA, "models_X", "StyleFramework")
     build_waist_stump(os.path.join(models_dir, "SF_WaistStump.x"))
     build_lower_stump(os.path.join(models_dir, "SF_LowerStump.x"))
+    build_neck_stump(os.path.join(models_dir, "SF_NeckStump.x"))
+    build_head_stump(os.path.join(models_dir, "SF_HeadStump.x"))
     paint_textures()
     write_clothing_and_scripts()
     print("Generated StyleFramework bisection assets.")

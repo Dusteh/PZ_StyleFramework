@@ -15,7 +15,9 @@ return function(T)
     instanceItem = function(fullType) -- luacheck: ignore 111
         local copiedVisual = nil
         local loc = (fullType == Bisection.STUMP_CAUTERIZED or fullType == Bisection.STUMP_BLOODY
-            or fullType == Bisection.STUMP_LOWER_CAUTERIZED or fullType == Bisection.STUMP_LOWER_BLOODY)
+            or fullType == Bisection.STUMP_LOWER_CAUTERIZED or fullType == Bisection.STUMP_LOWER_BLOODY
+            or fullType == Bisection.STUMP_NECK_CAUTERIZED or fullType == Bisection.STUMP_NECK_BLOODY
+            or fullType == Bisection.STUMP_HEAD_CAUTERIZED or fullType == Bisection.STUMP_HEAD_BLOODY)
             and "StyleFramework:BisectMask" or "base:pants"
         local it = {
             fullType = fullType,
@@ -372,22 +374,70 @@ return function(T)
         getData = function() return zdStore end,
         trueZombieID = function() return "zd_99" end,
     }
-    local zArm = makeZombie({ hp = 1.0 })
+    local zArm = makeZombie({ hp = 0.5 })
     curMove = "photonsword:cut1"
     instanceof = function(obj, cls) return obj == zArm and cls == "IsoZombie" end -- luacheck: ignore 111
     Bisection._onWeaponHitCharacter(swingAttacker, zArm, blade, 1.0)
     check(not SF.isBisected(zArm) and (zArm:getModData().ZD_L == "ForeArm" or zArm:getModData().ZD_R == "ForeArm")
-        and zdStore.zombies["zd_99"] ~= nil,
-        "bisection: diagonal swing triggers ZD arm sever when ZombieDismembermentB42 is present")
+        and zArm.avoidDamage and zArm.hp >= 0.22 and zdStore.zombies["zd_99"] ~= nil,
+        "bisection: diagonal swing triggers ZD arm sever with survival roll on lethal hit")
 
+    -- Standalone decapitation via slam + living snapping head spawn & pinning
+    local oldAddZombies = addZombiesInOutfit
+    local spawnedHeads = {}
+    addZombiesInOutfit = function() -- luacheck: ignore 111
+        local hz = makeZombie({ hp = 1.0 })
+        hz.x, hz.y, hz.z = 0, 0, 0
+        hz.useless = false
+        hz.setX = function(self, v) self.x = v end
+        hz.setY = function(self, v) self.y = v end
+        hz.setZ = function(self, v) self.z = v end
+        hz.setFemale = function(self, v) self.female = v end
+        hz.setUseless = function(self, v) self.useless = v end
+        hz.clearWornItems = function(self) self.worn = {} end
+        spawnedHeads[#spawnedHeads + 1] = hz
+        return { size = function() return 1 end, get = function() return hz end }
+    end
+    SandboxVars.StyleFramework.LivingHeadChance = 100
     local zHead = makeZombie({ hp = 1.0 })
     local killedBy = nil
     zHead.Kill = function(_, who) killedBy = who end
     curMove = "slam"
     instanceof = function(obj, cls) return obj == zHead and cls == "IsoZombie" end -- luacheck: ignore 111
     Bisection._onWeaponHitCharacter(swingAttacker, zHead, blade, 1.0)
-    check(zHead:getModData().ZD_Head == "Head" and killedBy == swingAttacker,
-        "bisection: overhead slam triggers ZD decapitation and kills zombie")
+    check(zHead:getModData().SFDecapitated == true and killedBy == swingAttacker
+        and zHead.worn["StyleFramework:BisectMask"]
+        and zHead.worn["StyleFramework:BisectMask"].fullType == Bisection.STUMP_NECK_CAUTERIZED,
+        "bisection: overhead slam decapitates standalone with neck stump and kills body")
+    check(#spawnedHeads == 1 and spawnedHeads[1]:getModData().SFLivingHead == true
+        and spawnedHeads[1].useless and spawnedHeads[1].hp <= 0.2,
+        "bisection: decapitation spawns pinned low-HP living zombie head")
+    local h = spawnedHeads[1]
+    h.x, h.y = 99, 99
+    Bisection._onZombieUpdate(h)
+    check(math.abs(h.x - h:getModData().SFHeadX) < 0.001 and math.abs(h.y - h:getModData().SFHeadY) < 0.001,
+        "bisection: onZombieUpdate keeps living head pinned in place")
+    addZombiesInOutfit = oldAddZombies -- luacheck: ignore 111
+
+    -- Phase 3 NPC support: lethal-only bisection (no crawling), respects BisectionOnNpcs
+    local oldIsNpc = SF.isNpc
+    local zNpc = makeZombie({ hp = 1.0 })
+    SF.isNpc = function(ch) return ch == zNpc end
+    curMove = "cleave"
+    instanceof = function(obj, cls) return obj == zNpc and cls == "IsoZombie" end -- luacheck: ignore 111
+    SandboxVars.StyleFramework.BisectionOnNpcs = true
+    Bisection._onWeaponHitCharacter(swingAttacker, zNpc, blade, 0.5)
+    check(not SF.isBisected(zNpc), "bisection: non-lethal hit on NPC does not bisect")
+    Bisection._onWeaponHitCharacter(swingAttacker, zNpc, blade, 1.5)
+    check(SF.isBisected(zNpc) and not zNpc.crawling,
+        "bisection: lethal hit on NPC bisects cleanly without turning NPC into crawler")
+    local zNpcOff = makeZombie({ hp = 0.5 })
+    SF.isNpc = function(ch) return ch == zNpcOff end
+    SandboxVars.StyleFramework.BisectionOnNpcs = false
+    instanceof = function(obj, cls) return obj == zNpcOff and cls == "IsoZombie" end -- luacheck: ignore 111
+    Bisection._onWeaponHitCharacter(swingAttacker, zNpcOff, blade, 1.5)
+    check(not SF.isBisected(zNpcOff), "bisection: BisectionOnNpcs=false blocks NPC bisection")
+    SF.isNpc = oldIsNpc
 
     ZombieDismemberment = oldZD -- luacheck: ignore 111
     SandboxVars = oldSandbox -- luacheck: ignore 111

@@ -16,4 +16,20 @@
         <path>media/clothing/clothingItems/SF_Bisected_Lower_Cauterized.xml</path>
         <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f04</guid>
     </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Decapitated_Neck.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f05</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Decapitated_Neck_Cauterized.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f06</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Head.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f07</guid>
+    </files>
+    <files>
+        <path>media/clothing/clothingItems/SF_Severed_Head_Cauterized.xml</path>
+        <guid>6b41c7d2-8e9a-4f13-b205-9a1e3c4d5f08</guid>
+    </files>
 </fileGuidTable>

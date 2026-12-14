@@ -23,5 +23,9 @@
     "Sandbox_StyleFramework_BisectionChanceMultiplier": "Bisection Chance Multiplier",
     "Sandbox_StyleFramework_BisectionChanceMultiplier_tooltip": "Scales the chance that qualifying weapons (such as the Photon Sword) bisect zombies or trigger swing-matched limb cuts (1.0 is default, 0 disables bisection).",
     "Sandbox_StyleFramework_BisectionCrawlChance": "Bisected Crawler Survival Chance (%%)",
-    "Sandbox_StyleFramework_BisectionCrawlChance_tooltip": "Percentage chance (0-100) that a bisected zombie's upper half survives and crawls after the player instead of dying immediately."
+    "Sandbox_StyleFramework_BisectionCrawlChance_tooltip": "Percentage chance (0-100) that a bisected or dismembered zombie survives the severing blow instead of dying immediately.",
+    "Sandbox_StyleFramework_BisectionOnNpcs": "Allow Lethal Bisection on NPCs",
+    "Sandbox_StyleFramework_BisectionOnNpcs_tooltip": "Allow lethal bisection and decapitation blows on registered NPCs (A-Life, Bandits, Echoes of Humanity, Knoxbound, etc.). NPCs never survive as crawlers or living heads.",
+    "Sandbox_StyleFramework_LivingHeadChance": "Living Severed Head Chance (%%)",
+    "Sandbox_StyleFramework_LivingHeadChance_tooltip": "Percentage chance (0-100) that a decapitated zombie leaves a living snapping head on the ground that must be stomped or slashed to finish off."
 }

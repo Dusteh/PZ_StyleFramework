@@ -45,4 +45,48 @@ module StyleFramework
         Weight = 0,
         CanHaveHoles = false,
     }
+
+    item SF_Decapitated_Neck
+    {
+        ItemType = base:Clothing,
+        DisplayName = Decapitated Neck Stump,
+        hidden = true,
+        ClothingItem = SF_Decapitated_Neck,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Decapitated_Neck_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Neck Stump,
+        hidden = true,
+        ClothingItem = SF_Decapitated_Neck_Cauterized,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Head
+    {
+        ItemType = base:Clothing,
+        DisplayName = Severed Head Mask,
+        hidden = true,
+        ClothingItem = SF_Severed_Head,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
+
+    item SF_Severed_Head_Cauterized
+    {
+        ItemType = base:Clothing,
+        DisplayName = Cauterized Severed Head Mask,
+        hidden = true,
+        ClothingItem = SF_Severed_Head_Cauterized,
+        BodyLocation = StyleFramework:BisectMask,
+        Weight = 0,
+        CanHaveHoles = false,
+    }
 }
