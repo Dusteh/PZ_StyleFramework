@@ -580,6 +580,10 @@ local function onZombieDead(zombie)
     local md = zombie:getModData()
     local cauterize = md and md.SFBisectedCauterized == true
     local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
+    if zombie.isCrawling and zombie:isCrawling() and zombie.setFallOnFront then
+        -- Keep crawling upper half face-down so it doesn't flip onto its back before IsoDeadBody snaps it back.
+        pcall(zombie.setFallOnFront, zombie, true)
+    end
     stripLowerClothing(zombie)
     if not hasStumpVisual(zombie, stumpType) then
         equipStump(zombie, cauterize)

@@ -247,13 +247,12 @@ def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None
 
 
 def build_waist_stump(path):
-    """Skinned waist cap weighted 100% to Bip01_Spine, sized to Bob_Idle.x's exact waist cross-section
-    (x=[-0.089, 0.095], z=[-0.043, 0.094], waist/pelvis cut plane y=0.515..0.575) so the torso is never hollow."""
+    """Thin skinned waist seam weighted 100% to Bip01_Spine (y=0.518..0.530) capping the upper half's cut."""
     verts, uvs, faces = [], [], []
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.003, cz=0.025, y0=0.515, y1=0.575,
-        rx0=0.092, rz0=0.068, rx1=0.098, rz1=0.073,
+        cx=0.003, cz=0.025, y0=0.518, y1=0.530,
+        rx0=0.086, rz0=0.062, rx1=0.088, rz1=0.064,
         segs=16, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
     )
@@ -262,13 +261,12 @@ def build_waist_stump(path):
 
 
 def build_lower_stump(path):
-    """Skinned lower-half waist cap weighted 100% to Bip01_Pelvis, capping the top of the severed pelvis
-    (y=0.495..0.560) on the lower-half IsoDeadBody so the cut waist shows the seared/bloody cross-section."""
+    """Thin skinned pelvis seam weighted 100% to Bip01_Pelvis (y=0.528..0.540) capping the lower half's cut."""
     verts, uvs, faces = [], [], []
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.003, cz=0.025, y0=0.495, y1=0.560,
-        rx0=0.098, rz0=0.073, rx1=0.092, rz1=0.068,
+        cx=0.003, cz=0.025, y0=0.528, y1=0.540,
+        rx0=0.088, rz0=0.064, rx1=0.086, rz1=0.062,
         segs=16, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
     )
