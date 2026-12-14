@@ -244,6 +244,9 @@ local function ensureStumpWorn(zombie, stumpType)
         local loc = item.getBodyLocation and item:getBodyLocation() or nil
         if loc then
             pcall(zombie.setWornItem, zombie, loc, item)
+            if zombie.onWornItemsChanged then
+                pcall(zombie.onWornItemsChanged, zombie)
+            end
             return true
         end
     end

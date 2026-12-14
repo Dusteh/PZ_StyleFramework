@@ -121,12 +121,63 @@ PELVIS_OFFSET_MATRIX = (
 )
 
 
+# Minimal DirectX .x templates + PZ character bone hierarchy (copied verbatim from FemaleBody.x)
+# so Assimp parses SkinWeights and binds Bip01_Pelvis / Bip01_Spine instead of falling back to root bone 0.
+SKIN_TEMPLATES = """template Matrix4x4 {
+ <f6f23f45-7686-11cf-8f52-0040333594a3>
+ array FLOAT matrix[16];
+}
+
+template XSkinMeshHeader {
+ <3cf169ce-ff7c-44ab-93c0-f78f62d172e2>
+ WORD nMaxSkinWeightsPerVertex;
+ WORD nMaxSkinWeightsPerFace;
+ WORD nBones;
+}
+
+template SkinWeights {
+ <6f0d123b-bad2-4167-a0d0-80224f25fabb>
+ STRING transformNodeName;
+ DWORD nWeights;
+ array DWORD vertexIndices[nWeights];
+ array FLOAT weights[nWeights];
+ Matrix4x4 matrixOffset;
+}
+
+Frame Dummy01 {
+ FrameTransformMatrix {
+  1.000000,0.000000,0.000000,0.000000,0.000000,-0.000000,-1.000000,0.000000,0.000000,1.000000,-0.000000,0.000000,0.000000,0.000000,0.000000,1.000000;;
+ }
+ Frame Bip01 {
+  FrameTransformMatrix {
+   -0.087155,0.982405,-0.165183,0.000000,-0.000001,0.165814,0.986157,0.000000,0.996195,0.085949,-0.014450,0.000000,-0.010000,-0.012284,0.490453,1.000000;;
+  }
+  Frame Bip01_Pelvis {
+   FrameTransformMatrix {
+    0.000000,1.000000,-0.000001,0.000000,-0.000001,0.000001,1.000000,0.000000,1.000000,0.000000,0.000001,0.000000,0.000000,0.000000,0.000000,1.000000;;
+   }
+   Frame Bip01_Spine {
+    FrameTransformMatrix {
+     0.984686,0.000002,-0.174337,0.000000,-0.000001,1.000000,0.000004,0.000000,0.174337,-0.000004,0.984686,0.000000,0.051619,0.000000,-0.000083,1.000000;;
+    }
+   }
+  }
+ }
+}
+"""
+
+
 def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     norms = compute_vertex_normals(verts, faces)
+    skinned = bool(skin_bone and skin_matrix)
     lines = [
         "xof 0303txt 0032",
         "",
+    ]
+    if skinned:
+        lines.append(SKIN_TEMPLATES)
+    lines += [
         f"Material {mesh_name}_Material {{",
         " 1.000000;1.000000;1.000000;1.000000;;",
         " 1.000000;",
@@ -134,6 +185,15 @@ def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None
         " 0.000000;0.000000;0.000000;;",
         "}",
         "",
+    ]
+    if skinned:
+        lines += [
+            f"Frame {mesh_name}_Frame {{",
+            " FrameTransformMatrix {",
+            "  1.000000,0.000000,0.000000,0.000000,0.000000,1.000000,0.000000,0.000000,0.000000,0.000000,1.000000,0.000000,0.000000,0.000000,0.000000,1.000000;;",
+            " }",
+        ]
+    lines += [
         f"Mesh {mesh_name} {{",
         f" {len(verts)};",
     ]
@@ -166,7 +226,7 @@ def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None
         sep = ";" if i == len(uvs) - 1 else ","
         lines.append(f"  {u:.6f};{v:.6f};{sep}")
     lines.append(" }")
-    if skin_bone and skin_matrix:
+    if skinned:
         lines.append(" XSkinMeshHeader {")
         lines.append("  1;")
         lines.append("  3;")
@@ -180,6 +240,8 @@ def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None
         lines.append(f"  {skin_matrix};;")
         lines.append(" }")
     lines.append("}")
+    if skinned:
+        lines.append("}")
     with open(path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
 
