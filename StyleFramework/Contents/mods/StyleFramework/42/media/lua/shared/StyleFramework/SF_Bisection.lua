@@ -221,20 +221,25 @@ local function trimUpperGarmentTail(iv)
     end
 end
 
+local function resolveVisualLocation(iv)
+    if not iv then return nil end
+    if iv.getScriptItem then
+        local si = iv:getScriptItem()
+        if si and si.getBodyLocation then return si:getBodyLocation() end
+    end
+    if ScriptManager and ScriptManager.instance and iv.getItemType then
+        local si = ScriptManager.instance:FindItem(iv:getItemType())
+        if si and si.getBodyLocation then return si:getBodyLocation() end
+    end
+    return nil
+end
+
 local function stripLowerVisualList(visuals)
     if not visuals or not visuals.size then return end
     for i = visuals:size() - 1, 0, -1 do
         local iv = visuals:get(i)
         if iv then
-            local loc = nil
-            if iv.getScriptItem then
-                local si = iv:getScriptItem()
-                if si and si.getBodyLocation then loc = si:getBodyLocation() end
-            end
-            if not loc and ScriptManager and ScriptManager.instance and iv.getItemType then
-                local si = ScriptManager.instance:FindItem(iv:getItemType())
-                if si and si.getBodyLocation then loc = si:getBodyLocation() end
-            end
+            local loc = resolveVisualLocation(iv)
             if isLowerLocation(loc) then
                 -- Pass the ItemVisual object (not numeric index): Kahlua boxes Lua numbers as Double and
                 -- routes remove(Double) to ArrayList.remove(Object), which silently fails on indices.
@@ -358,19 +363,6 @@ local function equipStump(zombie, cauterize)
         end
     end
     return added
-end
-
-local function resolveVisualLocation(iv)
-    if not iv then return nil end
-    if iv.getScriptItem then
-        local si = iv:getScriptItem()
-        if si and si.getBodyLocation then return si:getBodyLocation() end
-    end
-    if ScriptManager and ScriptManager.instance and iv.getItemType then
-        local si = ScriptManager.instance:FindItem(iv:getItemType())
-        if si and si.getBodyLocation then return si:getBodyLocation() end
-    end
-    return nil
 end
 
 local function snapshotLowerClothing(zombie)

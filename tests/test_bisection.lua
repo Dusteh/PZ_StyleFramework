@@ -116,7 +116,28 @@ return function(T)
             makeVisual("Base.Trousers_Denim", "base:pants_skinny", "pants_vis"),
             makeVisual("Base.Shoes_BlackBoots", "base:shoes", "shoes_vis"),
         }
-        local hv = { skin = "ZedSkin_02" }
+        local bodyVisuals = {
+            makeVisual("Base.ZedDmg_Foot_R", "base:zed_dmg", "foot_dmg"),
+            makeVisual("Base.ZedDmg_FaceSkullLeft", "base:zed_dmg", "head_dmg"),
+        }
+        local hv = {
+            skin = "ZedSkin_02",
+            getBodyVisuals = function()
+                return {
+                    size = function() return #bodyVisuals end,
+                    get = function(_, idx) return bodyVisuals[idx + 1] end,
+                    remove = function(_, item)
+                        for idx = #bodyVisuals, 1, -1 do
+                            if bodyVisuals[idx] == item then
+                                table.remove(bodyVisuals, idx)
+                                return true
+                            end
+                        end
+                        return false
+                    end,
+                }
+            end,
+        }
         local z = {
             hp = opts.hp or 1.0,
             crawling = opts.crawling == true,
@@ -212,6 +233,9 @@ return function(T)
         "bisection: strips lower clothing including lowercase B42 resource locations (pants + shoes)")
     check(z:getItemVisuals():size() == 1 and z:getItemVisuals():get(0):getItemType() == "Base.Shirt_FormalWhite",
         "bisection: removes lower ItemVisuals by object reference while keeping upper clothing")
+    check(z:getHumanVisual():getBodyVisuals():size() == 1
+        and z:getHumanVisual():getBodyVisuals():get(0):getItemType() == "Base.ZedDmg_FaceSkullLeft",
+        "bisection: strips leg/foot bodyVisuals while preserving upper-body wound overlays")
     check(z.worn["StyleFramework:BisectMask"]
         and z.worn["StyleFramework:BisectMask"].fullType == Bisection.STUMP_CAUTERIZED,
         "bisection: equips cauterized waist stump on upper half")
