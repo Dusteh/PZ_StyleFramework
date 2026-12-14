@@ -1,4 +1,5 @@
 version=1
+id=3856211530
 title=Style Framework - Preview
 description=[h1]Style Framework - Preview[/h1]
 description=See [b]yourself[/b] in [b]Style Framework[/b]'s chain editor. When you build a chain of moves for a fighting style, the preview beside the list shows your own character - your body, hair, beard and clothes, with what's on your belt and back - swinging the chosen move with the item in your hands. Without this mod the preview is the game's plain mannequin.
