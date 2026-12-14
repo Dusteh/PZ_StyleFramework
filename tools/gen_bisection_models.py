@@ -173,13 +173,13 @@ def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None
 
 
 def build_waist_stump(path):
-    """Skinned oval waist cap weighted 100% to Bip01_Pelvis (y = 0.505 in PZ character rest pose)."""
+    """Tight flush waist cap weighted 100% to Bip01_Pelvis so it stays tucked inside the waist while crawling."""
     verts, uvs, faces = [], [], []
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.0, cz=0.0, y0=0.47, y1=0.54,
-        rx0=0.11, rz0=0.08, rx1=0.12, rz1=0.09,
-        segs=16, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
+        cx=0.0, cz=0.0, y0=0.498, y1=0.512,
+        rx0=0.055, rz0=0.042, rx1=0.060, rz1=0.046,
+        segs=12, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
     )
     write_x(path, "SF_WaistStump", verts, uvs, faces,
@@ -245,11 +245,12 @@ def paint_textures():
         suffix = "Cauterized" if cauterized else "Bloody"
         img.save(os.path.join(tex_dir, f"SF_WaistStump_{suffix}.png"))
 
-        # 2. Severed legs texture: left-top = dark jeans, left-bottom = boots, right half = cut top
-        legs = Image.new("RGBA", (size, size), (38, 44, 56, 255))
+        # 2. Severed legs texture: neutral light-grey trousers (tinted at runtime to match zombie pants),
+        # dark boots, and cut top cross-section
+        legs = Image.new("RGBA", (size, size), (195, 195, 198, 255))
         ldraw = ImageDraw.Draw(legs)
-        ldraw.rectangle([0, 0, size // 2, int(size * 0.58)], fill=(40, 48, 62, 255))
-        ldraw.rectangle([0, int(size * 0.58), size // 2, size], fill=(28, 22, 18, 255))
+        ldraw.rectangle([0, 0, size // 2, int(size * 0.58)], fill=(205, 205, 210, 255))
+        ldraw.rectangle([0, int(size * 0.58), size // 2, size], fill=(58, 52, 48, 255))
         if cauterized:
             ldraw.rectangle([size // 2, 0, size, size], fill=(18, 14, 13, 255))
             cx, cy = int(size * 0.75), size // 2

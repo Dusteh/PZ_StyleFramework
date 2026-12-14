@@ -55,11 +55,17 @@ return function(T)
         function z:getForwardDirection() return { getX = function() return 1 end, getY = function() return 0 end } end
         function z:getWornItems()
             return {
-                size = function() return 1 end,
-                get = function()
+                size = function() return 2 end,
+                get = function(_, idx)
+                    if idx == 0 then
+                        return {
+                            getLocation = function() return "base:pants" end,
+                            getItem = function() return "pants_item" end,
+                        }
+                    end
                     return {
-                        getLocation = function() return "Pants" end,
-                        getItem = function() return "pants_item" end,
+                        getLocation = function() return "base:shoes" end,
+                        getItem = function() return "shoes_item" end,
                     }
                 end,
             }
@@ -102,7 +108,8 @@ return function(T)
     local res = SF.bisect(z, { cauterize = true, crawl = true })
     check(res.ok and res.crawled and res.cauterized, "bisection: bisect succeeds with crawl+cauterize")
     check(SF.isBisected(z), "bisection: marks zombie as bisected")
-    check(#z.removedWorn == 1 and z.removedWorn[1] == "pants_item", "bisection: strips lower clothing")
+    check(#z.removedWorn == 2 and z.removedWorn[1] == "pants_item" and z.removedWorn[2] == "shoes_item",
+        "bisection: strips lower clothing including lowercase B42 resource locations (pants + shoes)")
     check(z.worn.UnderwearBottom and z.worn.UnderwearBottom.fullType == Bisection.STUMP_CAUTERIZED,
         "bisection: equips cauterized waist stump")
     check(z.crawling and not z.canWalk and z.becomeCrawler and z.knockedDown and z.hp >= 0.22,

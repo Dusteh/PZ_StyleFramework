@@ -45,26 +45,28 @@ Bisection.STUMP_CAUTERIZED = "StyleFramework.SF_Bisected_Waist_Cauterized"
 Bisection.LEGS_BLOODY = "StyleFramework.SF_SeveredLegs"
 Bisection.LEGS_CAUTERIZED = "StyleFramework.SF_SeveredLegs_Cauterized"
 Bisection.TOPPLE_DELAY = 0.12
-Bisection.TOPPLE_DURATION = 0.35
+Bisection.TOPPLE_DURATION = 0.36
+Bisection.TOPPLE_ANGLES = { 0.0, 30.0, 60.0, 90.0 }
 
 local LOWER_LOCATIONS = {
-    Pants = true,
-    Skirt = true,
-    Dress = true,
-    Shoes = true,
-    Socks = true,
-    UnderwearBottom = true,
-    Belt = true,
-    BeltExtra = true,
-    Legs1 = true,
-    Legs5 = true,
-    Thigh_Left = true,
-    Thigh_Right = true,
-    Knee_Left = true,
-    Knee_Right = true,
-    Calf_Left = true,
-    Calf_Right = true,
-    AnkleHolster = true,
+    pants = true,
+    skirt = true,
+    dress = true,
+    shoes = true,
+    socks = true,
+    underwearbottom = true,
+    belt = true,
+    beltextra = true,
+    legs1 = true,
+    legs5 = true,
+    thigh_left = true,
+    thigh_right = true,
+    knee_left = true,
+    knee_right = true,
+    calf_left = true,
+    calf_right = true,
+    ankleholster = true,
+    tail = true,
 }
 
 local registry = {}
@@ -166,7 +168,7 @@ end
 
 local function isLowerLocation(loc)
     if not loc then return false end
-    local s = tostring(loc)
+    local s = tostring(loc):lower()
     if LOWER_LOCATIONS[s] then return true end
     local short = s:match(":(.+)$")
     return short ~= nil and LOWER_LOCATIONS[short] == true
@@ -259,7 +261,35 @@ local function equipStump(zombie, cauterize)
     return added
 end
 
-local function spawnTopplingLegs(zombie, cauterize)
+local function sampleLowerTint(zombie)
+    local r, g, b = 0.25, 0.30, 0.38 -- default dark denim fallback
+    if not zombie or not zombie.getItemVisuals then return r, g, b end
+    local ok, visuals = pcall(zombie.getItemVisuals, zombie)
+    if not ok or not visuals or not visuals.size then return r, g, b end
+    for i = 0, visuals:size() - 1 do
+        local iv = visuals:get(i)
+        if iv then
+            local loc = nil
+            if iv.getScriptItem then
+                local si = iv:getScriptItem()
+                if si and si.getBodyLocation then loc = si:getBodyLocation() end
+            end
+            local s = loc and tostring(loc):lower() or ""
+            if s:find("pants", 1, true) or s:find("skirt", 1, true) or s:find("dress", 1, true) then
+                local okTint, col = pcall(function()
+                    local ci = iv.getClothingItem and iv:getClothingItem() or nil
+                    return iv.getTint and iv:getTint(ci) or nil
+                end)
+                if okTint and col and col.getRedFloat then
+                    return col:getRedFloat(), col:getGreenFloat(), col:getBlueFloat()
+                end
+            end
+        end
+    end
+    return r, g, b
+end
+
+local function spawnTopplingLegs(zombie, cauterize, tint)
     local sq = zombie.getCurrentSquare and zombie:getCurrentSquare() or nil
     if not sq or not sq.AddWorldInventoryItem then return nil end
     local legsType = cauterize and Bisection.LEGS_CAUTERIZED or Bisection.LEGS_BLOODY
@@ -267,11 +297,18 @@ local function spawnTopplingLegs(zombie, cauterize)
     local oy = math.max(0.1, math.min(0.9, (zombie:getY() or 0) - sq:getY()))
     local ok, item = pcall(sq.AddWorldInventoryItem, sq, legsType, ox, oy, 0.0)
     if not ok or not item then return nil end
+    if tint and Color and Color.new and item.setColor then
+        pcall(function()
+            item:setColor(Color.new(tint[1], tint[2], tint[3], 1.0))
+            if item.setCustomColor then item:setCustomColor(true) end
+        end)
+    end
     local yaw = 0.0
     if zombie.getForwardDirection then
         local dir = zombie:getForwardDirection()
         if dir and dir.getX and dir.getY then
-            yaw = (math.deg(math.atan2(dir:getY(), dir:getX())) % 360.0)
+            local raw = math.deg(math.atan2(dir:getY(), dir:getX())) % 360.0
+            yaw = (math.floor((raw + 7.5) / 15.0) * 15.0) % 360.0
         end
     end
     if item.setWorldXRotation then item:setWorldXRotation(0.0) end
@@ -282,6 +319,7 @@ local function spawnTopplingLegs(zombie, cauterize)
         elapsed = 0.0,
         delay = Bisection.TOPPLE_DELAY,
         duration = Bisection.TOPPLE_DURATION,
+        stepIdx = 1,
     }
     return item
 end
@@ -321,12 +359,13 @@ function SF.bisect(zombie, opts)
     md.SFBisected = true
     md.SFBisectedCauterized = cauterize
 
+    local tr, tg, tb = sampleLowerTint(zombie)
     stripLowerClothing(zombie)
     equipStump(zombie, cauterize)
 
     local legs = nil
     if opts.spawnLegs ~= false then
-        legs = spawnTopplingLegs(zombie, cauterize)
+        legs = spawnTopplingLegs(zombie, cauterize, { tr, tg, tb })
     end
 
     if cauterize then
@@ -362,15 +401,20 @@ end
 function Bisection.stepTopple(dt)
     if #toppling == 0 then return end
     dt = dt or 0.016
+    local angles = Bisection.TOPPLE_ANGLES
+    local n = #angles
     for i = #toppling, 1, -1 do
         local entry = toppling[i]
         entry.elapsed = entry.elapsed + dt
         if entry.elapsed >= entry.delay then
             local t = math.min(1.0, (entry.elapsed - entry.delay) / entry.duration)
-            -- Ease-in gravity acceleration for a natural topple.
-            local angle = 90.0 * (t * t)
-            if entry.item and entry.item.setWorldXRotation then
-                pcall(entry.item.setWorldXRotation, entry.item, angle)
+            -- Quantized keyframes avoid WorldItemAtlas rebake strobing on every tick.
+            local idx = math.min(n, 1 + math.floor(t * (n - 1) + 0.0001))
+            if idx ~= entry.stepIdx then
+                entry.stepIdx = idx
+                if entry.item and entry.item.setWorldXRotation then
+                    pcall(entry.item.setWorldXRotation, entry.item, angles[idx])
+                end
             end
             if t >= 1.0 then
                 table.remove(toppling, i)
