@@ -501,7 +501,7 @@ function SFTest.spawnBisect(cauterize, crawl)
     local tx = math.floor(p:getX() + dx * 2.2)
     local ty = math.floor(p:getY() + dy * 2.2)
     local tz = math.floor(p:getZ())
-    local list = addZombiesInOutfit(tx, ty, tz, 1, nil, 50)
+    local list = addZombiesInOutfit(tx, ty, tz, 1, "Generic01", 50)
     if not list or list:size() == 0 then
         print("[SFTest] failed to spawn zombie at " .. tx .. "," .. ty .. "," .. tz)
         return nil
@@ -509,8 +509,25 @@ function SFTest.spawnBisect(cauterize, crawl)
     local z = list:get(0)
     local caut = cauterize ~= false
     local doCrawl = crawl ~= false
+    local preVis = z:getItemVisuals() and z:getItemVisuals():size() or -1
+    local preWorn = z:getWornItems() and z:getWornItems():size() or -1
     local res = SF.bisect(z, { cauterize = caut, crawl = doCrawl })
-    print(string.format("[SFTest] spawnBisect ok=%s cauterize=%s crawl=%s at=%d,%d,%d",
-        tostring(res.ok), tostring(caut), tostring(doCrawl), tx, ty, tz))
+    local postVis = z:getItemVisuals() and z:getItemVisuals():size() or -1
+    local legWorn = res.legs and res.legs.getWornItems and res.legs:getWornItems() or nil
+    local legWornList = {}
+    if legWorn and legWorn.size then
+        for i = 0, legWorn:size() - 1 do
+            local wi = legWorn:get(i)
+            local it = wi and wi.getItem and wi:getItem() or nil
+            legWornList[#legWornList + 1] = tostring(wi and wi.getLocation and wi:getLocation())
+                .. "=" .. tostring(it and it.getFullType and it:getFullType())
+        end
+    end
+    local legSkin = res.legs and res.legs.getHumanVisual and res.legs:getHumanVisual()
+        and res.legs:getHumanVisual():getSkinTexture() or "nil"
+    print(string.format(
+        "[SFTest] spawnBisect ok=%s cauterize=%s crawl=%s preVis=%d preWorn=%d postVis=%d legWorn=%d (%s) legSkin=%s at=%d,%d,%d",
+        tostring(res.ok), tostring(caut), tostring(doCrawl), preVis, preWorn, postVis,
+        #legWornList, table.concat(legWornList, ","), tostring(legSkin), tx, ty, tz))
     return z, res
 end

@@ -213,11 +213,41 @@ local function stripLowerClothing(zombie)
             if it then toRemove[#toRemove + 1] = it end
         end
     end
+    -- Remove stripped lower-body items from inventory too so dying doesn't leave duplicate loot on the upper half.
+    local inv = zombie.getInventory and zombie:getInventory() or nil
     for i = 1, #toRemove do
         if zombie.removeWornItem then
             pcall(zombie.removeWornItem, zombie, toRemove[i])
         end
+        if inv and inv.Remove then
+            pcall(inv.Remove, inv, toRemove[i])
+        end
     end
+end
+
+local function ensureStumpWorn(zombie, stumpType)
+    if type(instanceItem) ~= "function" or not zombie.setWornItem then return false end
+    if zombie.getWornItems then
+        local ok, worn = pcall(zombie.getWornItems, zombie)
+        if ok and worn and worn.size then
+            for i = 0, worn:size() - 1 do
+                local wi = worn:get(i)
+                local it = wi and wi.getItem and wi:getItem() or nil
+                if it and it.getFullType and it:getFullType() == stumpType then
+                    return true
+                end
+            end
+        end
+    end
+    local ok, item = pcall(instanceItem, stumpType)
+    if ok and item then
+        local loc = item.getBodyLocation and item:getBodyLocation() or nil
+        if loc then
+            pcall(zombie.setWornItem, zombie, loc, item)
+            return true
+        end
+    end
+    return false
 end
 
 local function equipStump(zombie, cauterize)
@@ -237,15 +267,8 @@ local function equipStump(zombie, cauterize)
             end
         end
     end
-    if type(instanceItem) == "function" then
-        local ok, item = pcall(instanceItem, stumpType)
-        if ok and item and zombie.setWornItem then
-            local loc = item.getBodyLocation and item:getBodyLocation() or nil
-            if loc then
-                pcall(zombie.setWornItem, zombie, loc, item)
-                added = true
-            end
-        end
+    if ensureStumpWorn(zombie, stumpType) then
+        added = true
     end
     if added then
         if zombie.resetModelNextFrame then
@@ -546,9 +569,19 @@ local function onZombieDead(zombie)
     if not SF.isBisected(zombie) then return end
     local md = zombie:getModData()
     local cauterize = md and md.SFBisectedCauterized == true
+    local stumpType = cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY
     stripLowerClothing(zombie)
-    if not hasStumpVisual(zombie, cauterize and Bisection.STUMP_CAUTERIZED or Bisection.STUMP_BLOODY) then
+    if not hasStumpVisual(zombie, stumpType) then
         equipStump(zombie, cauterize)
+    else
+        -- DoZombieInventory() rebuilds WornItems before OnZombieDead; make sure the stump is worn on the corpse.
+        ensureStumpWorn(zombie, stumpType)
+    end
+    if SF.trace then
+        local wCount = zombie.getWornItems and zombie:getWornItems() and zombie:getWornItems():size() or -1
+        local vCount = zombie.getItemVisuals and zombie:getItemVisuals() and zombie:getItemVisuals():size() or -1
+        print(string.format("[StyleFramework] event=bisect_dead cauterize=%s worn=%d visuals=%d",
+            tostring(cauterize), wCount, vCount))
     end
 end
 
