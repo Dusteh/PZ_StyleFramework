@@ -145,7 +145,15 @@ return function(T)
             return {
                 size = function() return #visuals end,
                 get = function(_, idx) return visuals[idx + 1] end,
-                remove = function(_, idx) table.remove(visuals, idx + 1) end,
+                remove = function(_, item)
+                    for idx = #visuals, 1, -1 do
+                        if visuals[idx] == item then
+                            table.remove(visuals, idx)
+                            return true
+                        end
+                    end
+                    return false
+                end,
                 add = function(_, iv) visuals[#visuals + 1] = iv end,
             }
         end
@@ -197,6 +205,8 @@ return function(T)
     check(SF.isBisected(z), "bisection: marks zombie as bisected")
     check(#z.removedWorn == 2 and z.removedWorn[1] == "pants_item" and z.removedWorn[2] == "shoes_item",
         "bisection: strips lower clothing including lowercase B42 resource locations (pants + shoes)")
+    check(z:getItemVisuals():size() == 1 and z:getItemVisuals():get(0):getItemType() == "Base.Shirt_FormalWhite",
+        "bisection: removes lower ItemVisuals by object reference while keeping upper clothing")
     check(z.worn["StyleFramework:BisectMask"]
         and z.worn["StyleFramework:BisectMask"].fullType == Bisection.STUMP_CAUTERIZED,
         "bisection: equips cauterized waist stump on upper half")

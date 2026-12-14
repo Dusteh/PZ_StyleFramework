@@ -47,6 +47,8 @@ Bisection.STUMP_LOWER_CAUTERIZED = "StyleFramework.SF_Bisected_Lower_Cauterized"
 
 local LOWER_LOCATIONS = {
     pants = true,
+    pants_extra = true,
+    pantsextra = true,
     skirt = true,
     dress = true,
     shoes = true,
@@ -54,15 +56,26 @@ local LOWER_LOCATIONS = {
     underwearbottom = true,
     belt = true,
     beltextra = true,
+    fannypackfront = true,
+    fannypackback = true,
+    holster = true,
+    holsterright = true,
+    holsterleft = true,
     legs1 = true,
     legs5 = true,
     thigh_left = true,
     thigh_right = true,
     knee_left = true,
     knee_right = true,
+    kneepads = true,
     calf_left = true,
     calf_right = true,
+    shin_left = true,
+    shin_right = true,
+    gaiter_left = true,
+    gaiter_right = true,
     ankleholster = true,
+    codpiece = true,
     tail = true,
 }
 
@@ -185,7 +198,9 @@ local function stripLowerVisualList(visuals)
                 if si and si.getBodyLocation then loc = si:getBodyLocation() end
             end
             if isLowerLocation(loc) then
-                visuals:remove(i)
+                -- Pass the ItemVisual object (not numeric index): Kahlua boxes Lua numbers as Double and
+                -- routes remove(Double) to ArrayList.remove(Object), which silently fails on indices.
+                visuals:remove(iv)
             end
         end
     end
