@@ -247,11 +247,11 @@ def write_x(path, mesh_name, verts, uvs, faces, skin_bone=None, skin_matrix=None
 
 
 def build_waist_stump(path):
-    """Thin skinned waist seam weighted 100% to Bip01_Spine (y=0.518..0.530) capping the upper half's cut."""
+    """Thin skinned waist seam weighted 100% to Bip01_Spine (y=0.560..0.572) flush against the torso/shirt hem."""
     verts, uvs, faces = [], [], []
     add_elliptical_frustum(
         verts, uvs, faces,
-        cx=0.003, cz=0.025, y0=0.518, y1=0.530,
+        cx=0.003, cz=0.025, y0=0.560, y1=0.572,
         rx0=0.086, rz0=0.062, rx1=0.088, rz1=0.064,
         segs=16, u_range=(0.0, 0.48), v_range=(0.0, 1.0),
         cap_bottom=True, cap_top=True, cap_u=(0.52, 1.0), cap_v=(0.0, 1.0),
