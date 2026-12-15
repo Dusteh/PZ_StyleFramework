@@ -195,7 +195,7 @@ end)
 - Never `Hook.WeaponHitCharacter`: while any function is on that hook, the game cancels every weapon hit, whatever it
   returns (found with the NPC probe on 2026-11-25).
 - **NPC kinds** tell NPCs from players and zombies, and hurt an NPC its own mod's way: `SF.registerNpcKind(id, { is,
-  hit, serverHits })`, `SF.npcKind`, `SF.isNpc`, `SF.isAnimal`, `SF.isRealPlayer`, `SF.hitNpc(npc, attacker, weapon, damage)`.
+  hit, serverHits })`, `SF.npcKind`, `SF.isNpc`, `SF.isAnimal`, `SF.isCompanionAnimal`, `SF.mayHitAnimal`, `SF.isRealPlayer`, `SF.hitNpc(npc, attacker, weapon, damage)`.
   `SF_NpcMods.lua` registers the built-in ones (`echoes`, `alife`, `bandits`, `knoxbound`), each inert unless its
   mod is loaded, and the adapters above. Another mod can add a kind and an adapter for an NPC mod we don't know, with
   `SF.judgeHit`, `SF.withAttacker`, `SF.soak` and `SF.justStopped` (to mute the pain cry after a stopped hit).

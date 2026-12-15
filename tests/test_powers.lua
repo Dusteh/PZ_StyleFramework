@@ -451,6 +451,29 @@ local function animals(c)
         "powers animal: non-lethal damage lowers health and records attacker")
     check(SF.damageCharacter(c.pl, a, 1.0, 0) == true and a.health == 0 and a.killedBy == c.pl,
         "powers animal: lethal damage sets health to 0 and calls killed(attacker)")
+
+    -- Companion animal (e.g. owned CompanionDog): spared by default, hit when AbilitiesHitCompanionAnimals is true.
+    local pet = Char(c.w, "pet", "IsoAnimal", 41.5, 40.5, { isPlayer = true })
+    pet.health = 1.0
+    pet.md.CompanionDogs = { ownerKey = "p1", ownerName = "dustin" }
+    function pet:getHealth() return self.health end
+    function pet:setHealth(h) self.health = h end
+    function c.pl:getUsername() return "dustin" end
+    local realSb = SandboxVars
+    SandboxVars = { StyleFramework = { AbilitiesHitCompanionAnimals = false } }
+    check(SF.isCompanionAnimal(pet, c.pl) == true, "powers animal: owned CompanionDog is recognized as companion")
+    check(SF.mayHitAnimal(c.pl, pet) == false, "powers animal: companion spared by default")
+    local areaOff = SF.charactersInArea(41.5, 40.5, 0, 2, { except = c.pl, players = false })
+    check(#areaOff == 0, "powers animal: companion excluded from charactersInArea with players=false")
+    check(SF.damageCharacter(c.pl, pet, 0.5, 0) == false and pet.health == 1.0,
+        "powers animal: damageCharacter spares companion by default")
+    SandboxVars.StyleFramework.AbilitiesHitCompanionAnimals = true
+    check(SF.mayHitAnimal(c.pl, pet) == true, "powers animal: sandbox option allows hitting companion")
+    local areaOn = SF.charactersInArea(41.5, 40.5, 0, 2, { except = c.pl, players = false })
+    check(#areaOn == 1 and areaOn[1] == pet, "powers animal: sandbox option includes companion in area")
+    check(SF.damageCharacter(c.pl, pet, 0.4, 0) == true and math.abs(pet.health - 0.6) < 1e-4,
+        "powers animal: sandbox option allows damaging companion")
+    SandboxVars = realSb
 end
 
 local function body(c)

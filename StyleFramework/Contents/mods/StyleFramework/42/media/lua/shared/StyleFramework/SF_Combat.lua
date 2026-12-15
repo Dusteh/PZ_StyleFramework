@@ -40,6 +40,8 @@
 --   SF.npcKind(character)     the kind's id, or nil (a player, a zombie, anything else)
 --   SF.isNpc(character)       whether any kind claims it
 --   SF.isAnimal(character)     a B42 animal (IsoAnimal, which extends IsoPlayer in Java)
+--   SF.isCompanionAnimal(animal, player)  whether animal is a friendly companion owned by player (e.g. CompanionDogs)
+--   SF.mayHitAnimal(attacker, animal)     whether attacker's ability may hit animal (respects AbilitiesHitCompanionAnimals)
 --   SF.isRealPlayer(character) a player, not an animal or an NPC built on a player body
 --   SF.hitNpc(npc, attacker, weapon, damage)  deals a weapon hit to an NPC (or a zombie) its own mod's way; an NPC
 --                                            hit by a real player takes SF.npcDamageScale(attacker) of the damage
@@ -150,6 +152,57 @@ end
 
 function SF.isAnimal(character)
     return character ~= nil and instanceof(character, "IsoAnimal")
+end
+
+-- Whether an IsoAnimal is a friendly companion of `player` (or any player when `player` is nil): checks CompanionDogs
+-- (by global name at run time, never required) and its modData record, plus vanilla heldBy. A disloyal dog is not
+-- protected; wild/feral/unowned animals always return false.
+function SF.isCompanionAnimal(animal, player)
+    if not SF.isAnimal(animal) then
+        return false
+    end
+    if player and animal.heldBy ~= nil and animal.heldBy == player then
+        return true
+    end
+    local cd = _G.CompanionDogs
+    if type(cd) == "table" then
+        if type(cd.isDisloyal) == "function" then
+            local okD, disloyal = pcall(cd.isDisloyal, animal)
+            if okD and disloyal then
+                return false
+            end
+        end
+        if player and type(cd.isOwnedBy) == "function" then
+            local okO, owned = pcall(cd.isOwnedBy, animal, player)
+            if okO and owned then
+                return true
+            end
+        end
+    end
+    local okMd, md = pcall(function() return animal:getModData() end)
+    local rec = okMd and type(md) == "table" and md.CompanionDogs
+    if type(rec) == "table" and (rec.ownerKey ~= nil or rec.ownerName ~= nil) then
+        if not player then
+            return true
+        end
+        local okU, uname = pcall(function() return player.getUsername and player:getUsername() end)
+        if okU and uname and rec.ownerName ~= nil then
+            return rec.ownerName == uname
+        end
+        return rec.ownerKey ~= nil
+    end
+    return false
+end
+
+function SF.mayHitAnimal(attacker, animal)
+    if not SF.isAnimal(animal) then
+        return true
+    end
+    local page = SandboxVars and SandboxVars.StyleFramework
+    if page and page.AbilitiesHitCompanionAnimals == true then
+        return true
+    end
+    return not SF.isCompanionAnimal(animal, attacker)
 end
 
 function SF.isRealPlayer(character)

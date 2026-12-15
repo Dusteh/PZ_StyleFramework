@@ -41,3 +41,6 @@ option StyleFramework.BisectionOnNpcs
 
 option StyleFramework.LivingHeadChance
 {type = integer, min = 0, max = 100, default = 25, page = StyleFramework, translation = StyleFramework_LivingHeadChance,}
+
+option StyleFramework.AbilitiesHitCompanionAnimals
+{type = boolean, default = false, page = StyleFramework, translation = StyleFramework_AbilitiesHitCompanionAnimals,}

@@ -146,6 +146,7 @@ local function wanted(area, o, dx, dy, d)
     return d <= area.radius and inCone(opts.cone, dx, dy, d)
         and not (opts.mindful and SF.isMindless(o))
         and not (opts.players == false and SF.isRealPlayer(o))
+        and not (opts.players == false and opts.companions ~= true and not SF.mayHitAnimal(opts.except, o))
         and (not opts.wants or opts.wants(o))
         and (opts.sight == false or SF.clearLine(area.x, area.y, o:getX(), o:getY(), area.z))
 end
@@ -457,7 +458,7 @@ function SF.damageCharacter(attacker, c, zombieDamage, npcShare)
         return ok, ok and result or nil
     end
     if SF.isAnimal(c) then
-        if (zombieDamage or 0) <= 0 then
+        if (zombieDamage or 0) <= 0 or not SF.mayHitAnimal(attacker, c) then
             return false
         end
         local health = c:getHealth() - zombieDamage
