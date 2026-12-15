@@ -195,7 +195,7 @@ end)
 - Never `Hook.WeaponHitCharacter`: while any function is on that hook, the game cancels every weapon hit, whatever it
   returns (found with the NPC probe on 2026-11-25).
 - **NPC kinds** tell NPCs from players and zombies, and hurt an NPC its own mod's way: `SF.registerNpcKind(id, { is,
-  hit, serverHits })`, `SF.npcKind`, `SF.isNpc`, `SF.isRealPlayer`, `SF.hitNpc(npc, attacker, weapon, damage)`.
+  hit, serverHits })`, `SF.npcKind`, `SF.isNpc`, `SF.isAnimal`, `SF.isRealPlayer`, `SF.hitNpc(npc, attacker, weapon, damage)`.
   `SF_NpcMods.lua` registers the built-in ones (`echoes`, `alife`, `bandits`, `knoxbound`), each inert unless its
   mod is loaded, and the adapters above. Another mod can add a kind and an adapter for an NPC mod we don't know, with
   `SF.judgeHit`, `SF.withAttacker`, `SF.soak` and `SF.justStopped` (to mute the pain cry after a stopped hit).
@@ -249,7 +249,7 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   mod's NPCs: its hits are stopped (the `sf_pacified` hit guard) and a zombie-bodied NPC drops its target (fleeing:
   walked away); Bandits' adapter also turns its hostility off and gives it a run away. `SF.reachPoint` (the
   farthest spot toward a point a body could stand: Blink, Leap; `hop` passes fences), `SF.floorItemNear`,
-  `SF.floorItemById`, `SF.takeFloorItem`, `SF.damageCharacter` (zombie health or an NPC's share), and `SF.sense`
+  `SF.floorItemById`, `SF.takeFloorItem`, `SF.damageCharacter` (zombie/animal health or an NPC's share), and `SF.sense`
   (zombies and NPCs outlined through walls for one local player). In game: `SFTest.minds()`.
 - **Channels** (`SF_Channels.lua`): an ability kept up after it's used, paying endurance each moment
   (`SF.registerChannel(abilityId, { maxSeconds, endurancePerSecond, move, tick, stop, clientTick })`, started by

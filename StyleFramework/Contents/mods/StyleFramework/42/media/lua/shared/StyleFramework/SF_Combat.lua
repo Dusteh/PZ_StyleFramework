@@ -39,7 +39,8 @@
 --   })
 --   SF.npcKind(character)     the kind's id, or nil (a player, a zombie, anything else)
 --   SF.isNpc(character)       whether any kind claims it
---   SF.isRealPlayer(character) a player, not an NPC built on a player body
+--   SF.isAnimal(character)     a B42 animal (IsoAnimal, which extends IsoPlayer in Java)
+--   SF.isRealPlayer(character) a player, not an animal or an NPC built on a player body
 --   SF.hitNpc(npc, attacker, weapon, damage)  deals a weapon hit to an NPC (or a zombie) its own mod's way; an NPC
 --                                            hit by a real player takes SF.npcDamageScale(attacker) of the damage
 --   SF.npcDamageScale(attacker)  the NPC Damage from Players sandbox option (StyleFramework.NpcDamageFromPlayers,
@@ -147,8 +148,13 @@ function SF.isNpc(character)
     return SF.npcKind(character) ~= nil
 end
 
+function SF.isAnimal(character)
+    return character ~= nil and instanceof(character, "IsoAnimal")
+end
+
 function SF.isRealPlayer(character)
-    return character ~= nil and instanceof(character, "IsoPlayer") and not SF.isNpc(character)
+    return character ~= nil and instanceof(character, "IsoPlayer")
+        and not SF.isAnimal(character) and not SF.isNpc(character)
 end
 
 SF.DEFAULT_NPC_DAMAGE_FROM_PLAYERS = 100

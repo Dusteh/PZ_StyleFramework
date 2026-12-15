@@ -300,6 +300,9 @@ function SF.knockDown(target, attacker)
         target:knockDown(false)
         return true
     end
+    if SF.isAnimal(target) then
+        return false
+    end
     -- A survivor or player body: the game's own fall (as its debug menu knocks a player down).
     target:setBumpType("stagger")
     target:setVariable("BumpDone", false)
@@ -452,6 +455,24 @@ function SF.damageCharacter(attacker, c, zombieDamage, npcShare)
     if SF.isNpc(c) then
         local ok, result = SF.damageNpc(c, attacker, npcShare or 0)
         return ok, ok and result or nil
+    end
+    if SF.isAnimal(c) then
+        if (zombieDamage or 0) <= 0 then
+            return false
+        end
+        local health = c:getHealth() - zombieDamage
+        if c.setAttackedBy and attacker then
+            pcall(c.setAttackedBy, c, attacker)
+        end
+        if health <= 0 then
+            c:setHealth(0)
+            if c.killed and attacker and SF.isRealPlayer(attacker) then
+                pcall(c.killed, c, attacker)
+            end
+        else
+            c:setHealth(health)
+        end
+        return true
     end
     if not instanceof(c, "IsoZombie") or (zombieDamage or 0) <= 0 then
         return false

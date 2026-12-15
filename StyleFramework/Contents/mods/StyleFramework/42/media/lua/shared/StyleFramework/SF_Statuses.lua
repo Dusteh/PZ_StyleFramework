@@ -8,17 +8,26 @@ local Statuses = {}
 local MIND = { calm = true, fleeing = true }
 local KNOWN = { frozen = true, calm = true, fleeing = true, unaware = true }
 
--- calm and fleeing for any NPC: its hits do nothing (the guard below), a zombie body forgets its target, and a
--- fleeing zombie body is walked away from the source.
+-- calm and fleeing for any NPC or animal: its hits do nothing (the guard below), a zombie body forgets its target, an
+-- animal is banned from attacking and un-alerted, and a fleeing zombie or animal is walked away from the source.
 local function defaultMind(target, name, source)
     if instanceof(target, "IsoZombie") then
         target:setTarget(nil)
     end
+    local undo = function() end
+    if instanceof(target, "IsoAnimal") then
+        local banned = target.isBannedAttacking and target:isBannedAttacking() or false
+        if target.setBannedAttacking then target:setBannedAttacking(true) end
+        if target.setIsAlerted then pcall(target.setIsAlerted, target, false) end
+        undo = function()
+            if target.setBannedAttacking then target:setBannedAttacking(banned) end
+        end
+    end
     local flee = nil
-    if name == "fleeing" and source and instanceof(target, "IsoZombie") then
+    if name == "fleeing" and source and (instanceof(target, "IsoZombie") or instanceof(target, "IsoAnimal")) then
         flee = { fromX = source:getX(), fromY = source:getY(), nextMs = 0 }
     end
-    return function() end, nil, flee
+    return undo, nil, flee
 end
 
 local function defaultFreeze(target)
@@ -46,7 +55,7 @@ local function start(ctx, target, name, ms, source)
         return function() Npcs.callKind(target, "status", target, name, false, 0, source) end
     elseif name == "frozen" then
         return defaultFreeze(target)
-    elseif MIND[name] and ctx.SF.isNpc(target) then
+    elseif MIND[name] and (ctx.SF.isNpc(target) or ctx.SF.isAnimal(target)) then
         return defaultMind(target, name, source)
     elseif name == "unaware" and source and ctx.SF.isMindless(target) then
         return function() end

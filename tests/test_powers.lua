@@ -423,6 +423,36 @@ local function standalone(T)
         .. table.concat(added, ","))
 end
 
+local function animals(c)
+    local a = Char(c.w, "dog", "IsoAnimal", 40.5, 40.5, { isPlayer = true })
+    a.health = 1.0
+    a.alerted = true
+    function a:isLocalPlayer() return true end
+    function a:getHealth() return self.health end
+    function a:setHealth(h) self.health = h end
+    function a:setAttackedBy(by) self.attackedBy = by end
+    function a:killed(by) self.killedBy = by; self.dead = true end
+    function a:setIsAlerted(v) self.alerted = v end
+
+    check(SF.isAnimal(a) == true, "powers animal: SF.isAnimal is true")
+    check(instanceof(a, "IsoPlayer") == true, "powers animal: IsoAnimal extends IsoPlayer")
+    check(SF.isRealPlayer(a) == false, "powers animal: not mistaken for a real player")
+    local near = SF.charactersInArea(40.5, 40.5, 0, 2, { players = false })
+    check(#near == 1 and near[1] == a, "powers animal: included in charactersInArea with players=false")
+    check(SF.knockDown(a, c.pl) == false, "powers animal: knockDown skips human fall anims")
+    check(SF.applyStatus(a, "frozen", 1000, c.pl) == true and a.banned == true, "powers animal: frozen holds & bans")
+    SF.clearStatus(a, "frozen")
+    check(a.banned == false, "powers animal: frozen undo restores attack ban")
+    check(SF.applyStatus(a, "calm", 1000, c.pl) == true and a.banned == true and a.alerted == false,
+        "powers animal: calm bans attacking and un-alerts")
+    SF.clearStatus(a, "calm")
+    check(a.banned == false, "powers animal: calm undo restores attack ban")
+    check(SF.damageCharacter(c.pl, a, 0.4, 0) == true and math.abs(a.health - 0.6) < 1e-4 and a.attackedBy == c.pl,
+        "powers animal: non-lethal damage lowers health and records attacker")
+    check(SF.damageCharacter(c.pl, a, 1.0, 0) == true and a.health == 0 and a.killedBy == c.pl,
+        "powers animal: lethal damage sets health to 0 and calls killed(attacker)")
+end
+
 local function body(c)
     SF = require "StyleFramework/SF_Powers"
     P = SF._Powers
@@ -438,6 +468,7 @@ local function body(c)
     statusMind(c)
     statusUnaware(c)
     statusBodies(c)
+    animals(c)
     standalone(c.T)
 end
 
@@ -449,7 +480,9 @@ return function(T)
     instanceof = function(o, kind)
         if type(o) ~= "table" then return false end
         if kind == "IsoGameCharacter" then return o["class"] ~= nil end
-        if kind == "IsoZombie" or kind == "IsoPlayer" then return o["class"] == kind end
+        if kind == "IsoAnimal" then return o["class"] == "IsoAnimal" end
+        if kind == "IsoPlayer" then return o["class"] == "IsoPlayer" or o["class"] == "IsoAnimal" end
+        if kind == "IsoZombie" then return o["class"] == "IsoZombie" end
         return was.instanceof(o, kind)
     end
     isClient, isServer = function() return false end, function() return false end
