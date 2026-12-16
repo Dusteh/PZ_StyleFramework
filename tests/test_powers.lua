@@ -498,6 +498,7 @@ local function multiFloor(c)
         function sq:getHoppable() return nil end
         function sq:getObjects() return listOf({}) end
         function sq:getMovingObjects() return listOf({}) end
+        function sq:isFree() return true end
         function sq:TreatAsSolidFloor() return solidAt[self.x .. "," .. self.y .. "," .. self.z] == true end
         return sq
     end
@@ -515,6 +516,30 @@ local function multiFloor(c)
     local foundBlocked = false
     for _, o in ipairs(blocked) do if o == zLow then foundBlocked = true end end
     check(not foundBlocked, "powers 3d: solid floor excludes lower-floor target from charactersInArea")
+    -- Cross-floor landing & cursor aiming (up and down up to 3 floors).
+    for x = 52, 56 do solidAt[x .. ",50,3"] = true end
+    check(SF.validCrossFloorLanding(50.5, 50.5, 0, 53.5, 50.5, 3, 8) == true,
+        "powers 3d: validCrossFloorLanding allows 3-floor leap up onto solid roof")
+    check(SF.validCrossFloorLanding(53.5, 50.5, 3, 50.5, 50.5, 0, 8) == true,
+        "powers 3d: validCrossFloorLanding allows 3-floor drop off roof onto open ground")
+    check(SF.validCrossFloorLanding(53.5, 50.5, 3, 54.5, 50.5, 0, 8) == false,
+        "powers 3d: validCrossFloorLanding refuses dropping through solid roof")
+    local origCoord, origMX, origMY = ISCoordConversion, getMouseXScaled, getMouseYScaled
+    getMouseXScaled, getMouseYScaled = function() return 100 end, function() return 100 end
+    local caster = Char(w, "cf", "IsoPlayer", 50.5, 50.5)
+    caster.z = 0
+    function caster:getZ() return self.z end
+    function caster:getJoypadBind() return -1 end
+    ISCoordConversion = { ToWorld = function(_, _, z) if z == 3 then return 53.5, 50.5 end return 50.5, 50.5 end }
+    local ux, _, uz = SF.crossFloorAim(caster, { x = 51.5, y = 50.5, z = 0 }, 8)
+    check(ux and uz == 3 and math.abs(ux - 53.5) < 1e-6,
+        "powers 3d: crossFloorAim snaps up 3 floors onto roof under cursor")
+    caster.x, caster.z = 53.5, 3
+    ISCoordConversion = { ToWorld = function(_, _, z) if z == 0 then return 50.5, 50.5 end return 49.5, 50.5 end }
+    local dx, _, dz = SF.crossFloorAim(caster, { x = 49.5, y = 50.5, z = 3 }, 8)
+    check(dx and dz == 0 and math.abs(dx - 50.5) < 1e-6,
+        "powers 3d: crossFloorAim snaps down 3 floors over open air onto ground")
+    ISCoordConversion, getMouseXScaled, getMouseYScaled = origCoord, origMX, origMY
     getCell = realCell
 end
 

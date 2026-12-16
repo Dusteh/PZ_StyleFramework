@@ -51,6 +51,11 @@
 --   SF.reachPoint(x0, y0, x1, y1, z, opts)  the farthest point toward (x1, y1) a body could stand, stopping before
 --                                    anything in the way (opts.hop: fences and low walls don't stop it); x, y, or
 --                                    nil when not even a step is clear
+--   SF.validCrossFloorLanding(cx, cy, cz, lx, ly, lz, range)  whether (lx, ly, lz) is a valid cross-floor landing
+--                                    from (cx, cy, cz) within range and SF.MAX_FLOOR_REACH (free solid floor, open
+--                                    headroom/drop column, clear horizontal airspace)
+--   SF.crossFloorAim(character, point, range)  resolves a cross-floor landing (x, y, z) under the cursor or point,
+--                                    false when an explicit cross-floor target is blocked, or nil to stay on cz
 --   SF.floorItemNear(x, y, z, maxWeight)   the floor item (its world object) nearest a point within a tile
 --   SF.floorItemById(x, y, z, id)    the floor item with this item id near a point
 --   SF.takeFloorItem(character, w)   moves a floor item into the character's inventory (synced); the item
@@ -472,6 +477,167 @@ function SF.reachPoint(x0, y0, x1, y1, z, opts)
         bestX, bestY = nx, ny
     end
     return bestX, bestY
+end
+
+-- Whether a tile entered from empty air (prevSq == nil) has a full-height wall on the side we crossed.
+local function airEntryBlocked(sq, mx, my)
+    if not (sq and sq.Is and IsoFlagType) then return false end
+    if my > 0 and IsoFlagType.WallN and sq:Is(IsoFlagType.WallN)
+            and not (IsoFlagType.HoppableN and sq:Is(IsoFlagType.HoppableN)) then
+        return true
+    end
+    if mx > 0 and IsoFlagType.WallW and sq:Is(IsoFlagType.WallW)
+            and not (IsoFlagType.HoppableW and sq:Is(IsoFlagType.HoppableW)) then
+        return true
+    end
+    return false
+end
+
+-- Whether the horizontal airspace at floor z from (x0, y0) to (x1, y1) is free of full-height walls.
+-- Empty air squares (nil) are passable in mid-air; low parapets/fences are hopped over via SF.edgeBlocks.
+local function clearAirPath(cell, x0, y0, x1, y1, z)
+    local dx, dy = x1 - x0, y1 - y0
+    local length = math.sqrt(dx * dx + dy * dy)
+    if length < 0.01 then return true end
+    local ux, uy = dx / length, dy / length
+    local prevX, prevY = math.floor(x0), math.floor(y0)
+    local prevSq = cell:getGridSquare(prevX, prevY, z)
+    local travelled = 0
+    while travelled < length do
+        travelled = math.min(travelled + Powers.LINE_STEP, length)
+        local nx, ny = x0 + ux * travelled, y0 + uy * travelled
+        local sx, sy = math.floor(nx), math.floor(ny)
+        if sx ~= prevX or sy ~= prevY then
+            local nextSq = cell:getGridSquare(sx, sy, z)
+            local mx, my = sx - prevX, sy - prevY
+            if mx ~= 0 then
+                local stepX = cell:getGridSquare(prevX + mx, prevY, z)
+                if prevSq and stepX and SF.edgeBlocks and SF.edgeBlocks(prevSq, stepX, mx, 0) then return false end
+                if not prevSq and stepX and airEntryBlocked(stepX, mx, 0) then return false end
+                if my ~= 0 then
+                    if stepX and nextSq and SF.edgeBlocks and SF.edgeBlocks(stepX, nextSq, 0, my) then return false end
+                    if not stepX and nextSq and airEntryBlocked(nextSq, 0, my) then return false end
+                end
+            elseif my ~= 0 then
+                if prevSq and nextSq and SF.edgeBlocks and SF.edgeBlocks(prevSq, nextSq, 0, my) then return false end
+                if not prevSq and nextSq and airEntryBlocked(nextSq, 0, my) then return false end
+            end
+            prevX, prevY, prevSq = sx, sy, nextSq
+        end
+    end
+    return true
+end
+
+function SF.validCrossFloorLanding(cx, cy, cz, lx, ly, lz, range)
+    local maxDelta = SF.MAX_FLOOR_REACH or 3
+    if lz == cz or math.abs(lz - cz) > maxDelta then return false end
+    local dx, dy = lx - cx, ly - cy
+    if dx * dx + dy * dy > range * range then return false end
+    local cell = getCell and getCell()
+    if not cell or not cell.getGridSquare then return false end
+    local sq = cell:getGridSquare(math.floor(lx), math.floor(ly), lz)
+    if not sq or not sq:isFree(true) then return false end
+    if lz ~= 0 and not SF.floorBlocks(sq) then return false end
+    if lz > cz then
+        local sx, sy = math.floor(cx), math.floor(cy)
+        for fz = cz + 1, lz do
+            if SF.floorBlocks(cell:getGridSquare(sx, sy, fz)) then return false end
+        end
+        return clearAirPath(cell, cx, cy, lx, ly, lz)
+    else
+        local tx, ty = math.floor(lx), math.floor(ly)
+        for fz = lz + 1, cz do
+            if SF.floorBlocks(cell:getGridSquare(tx, ty, fz)) then return false end
+        end
+        return clearAirPath(cell, cx, cy, lx, ly, cz)
+    end
+end
+
+local function clampToRange(cx, cy, tx, ty, range)
+    local dx, dy = tx - cx, ty - cy
+    local l = math.sqrt(dx * dx + dy * dy)
+    if l > range then
+        return cx + dx / l * range, cy + dy / l * range
+    end
+    return tx, ty
+end
+
+local function upperFloorAim(character, cx, cy, cz, range)
+    if not (ISCoordConversion and getMouseXScaled and getMouseYScaled) then return nil end
+    if character.getJoypadBind and character:getJoypadBind() ~= -1 then return nil end
+    local cell = getCell and getCell()
+    if not (cell and cell.getGridSquare) then return nil end
+    local mx, my = getMouseXScaled(), getMouseYScaled()
+    local maxDelta = SF.MAX_FLOOR_REACH or 3
+    for delta = maxDelta, 1, -1 do
+        local fz = cz + delta
+        local ok, ux, uy = pcall(ISCoordConversion.ToWorld, mx, my, fz)
+        if ok and ux and uy then
+            local rawSq = cell:getGridSquare(math.floor(ux), math.floor(uy), fz)
+            if SF.floorBlocks(rawSq) then
+                ux, uy = clampToRange(cx, cy, ux, uy, range)
+                if SF.validCrossFloorLanding(cx, cy, cz, ux, uy, fz, range) then
+                    return ux, uy, fz
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local function lowerFloorAim(character, cx, cy, cz, range)
+    if cz <= 0 then return nil end
+    if not (ISCoordConversion and getMouseXScaled and getMouseYScaled) then return nil end
+    if character.getJoypadBind and character:getJoypadBind() ~= -1 then return nil end
+    local cell = getCell and getCell()
+    if not (cell and cell.getGridSquare) then return nil end
+    local mx, my = getMouseXScaled(), getMouseYScaled()
+    local okCur, curX, curY = pcall(ISCoordConversion.ToWorld, mx, my, cz)
+    if okCur and curX and curY then
+        local curSq = cell:getGridSquare(math.floor(curX), math.floor(curY), cz)
+        if SF.floorBlocks(curSq) then return nil end
+    end
+    local maxDelta = SF.MAX_FLOOR_REACH or 3
+    for delta = 1, maxDelta do
+        local fz = cz - delta
+        if fz < 0 then break end
+        local ok, lx, ly = pcall(ISCoordConversion.ToWorld, mx, my, fz)
+        if ok and lx and ly then
+            local rawSq = cell:getGridSquare(math.floor(lx), math.floor(ly), fz)
+            if rawSq and (fz == 0 or SF.floorBlocks(rawSq)) then
+                lx, ly = clampToRange(cx, cy, lx, ly, range)
+                if SF.validCrossFloorLanding(cx, cy, cz, lx, ly, fz, range) then
+                    return lx, ly, fz
+                end
+            end
+        end
+    end
+    return nil
+end
+
+function SF.crossFloorAim(character, point, range)
+    local cx, cy, cz = character:getX(), character:getY(), math.floor(character:getZ())
+    local tx, ty = point and point.x, point and point.y
+    local tz = point and tonumber(point.z) and math.floor(tonumber(point.z)) or cz
+    if point and point.target and tz ~= cz and tx and ty then
+        tx, ty = clampToRange(cx, cy, tx, ty, range)
+        if SF.validCrossFloorLanding(cx, cy, cz, tx, ty, tz, range) then
+            return tx, ty, tz
+        end
+        return false
+    end
+    local ux, uy, uz = upperFloorAim(character, cx, cy, cz, range)
+    if ux then return ux, uy, uz end
+    if tz ~= cz and tx and ty then
+        tx, ty = clampToRange(cx, cy, tx, ty, range)
+        if SF.validCrossFloorLanding(cx, cy, cz, tx, ty, tz, range) then
+            return tx, ty, tz
+        end
+        return false
+    end
+    local lx, ly, lz = lowerFloorAim(character, cx, cy, cz, range)
+    if lx then return lx, ly, lz end
+    return nil
 end
 
 local function floorItems(x, y, z, fn)
