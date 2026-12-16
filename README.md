@@ -108,6 +108,15 @@ Which style is active in a slot is decided by priority (and `SF.choose`'s per-it
 mods). The player's chain moves the weapon between slots as its moves need (see
 [Chains of your own](docs/attacks.md#chains-of-your-own)).
 
+### Paired hotbar slots
+
+An item on the hotbar can be paired with another the player carries (its context menu, on the hotbar or in the
+inventory: **Pair in hand with**). Its hotbar key then puts both in hand, the hotbar item in the main hand and its
+partner in the other, and pressed again with both in hand puts both away. The slot shows the partner's icon in its
+corner. Neither item may require both hands; a two-handed weapon that can be held in one (the Staff) is fine.
+`SF.setHotbarPair`, `SF.hotbarPartner`, `SF.equipPair` (`client/.../SF_HotbarPairs.lua`); in game
+`SFTest.hotbarPair()`.
+
 ## Plan
 
 1. ~~Vendor `tools/common/` from pz_modtools (`sync.py`), and add `deploy.sh`, `release.sh` and `AGENTS.md`.~~

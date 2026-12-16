@@ -29,6 +29,9 @@
 --                    the slot. Your slots are put back, and the picker is left open on slot 1. Same log.
 --   SFTest.swings()  Swing handlers (SF.registerSwing), 15 seconds: a shove made as Push Vehicle makes one must be
 --                    heard as a shove; then aim and attack once, which must be heard as an attack. Same log.
+--   SFTest.hotbarPair()  Paired hotbar slots (SF_HotbarPairs.lua), 10 seconds: a crowbar paired with a torch; its key's
+--                    work (SF.equipPair) puts the crowbar in the main hand and the torch in the other, and again puts
+--                    both away. Your hands and pairs are put back, the two items removed. Same log.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 
@@ -644,6 +647,55 @@ function SFTest.swings()
             HaloTextHelper.addGoodText(p, "Aim and attack once")
         elseif stage == "attack" and (#heard > 0 or now > attackEnds) then
             check(heard[1] == "attack", "your attack is heard as an attack (heard " .. tostring(heard[1]) .. ")")
+            Events.OnTick.Remove(watch)
+            finish()
+        end
+    end
+    Events.OnTick.Add(watch)
+    return true
+end
+
+
+function SFTest.hotbarPair()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local lines, failed = {}, 0
+    local function check(ok, what)
+        if not ok then failed = failed + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. what
+        print("[SFTest] hotbarPair: " .. lines[#lines])
+    end
+    local inv = p:getInventory()
+    local handWas, offWas = p:getPrimaryHandItem(), p:getSecondaryHandItem()
+    local crowbar, torch = inv:AddItem("Base.Crowbar"), inv:AddItem("Base.Torch")
+    local saved = p:getModData().SFHotbarPairs
+    p:setPrimaryHandItem(nil)
+    p:setSecondaryHandItem(nil)
+    check(SF.setHotbarPair(p, crowbar, torch) and SF.hotbarPartner(p, crowbar) == torch,
+        "the crowbar pairs with the torch")
+    check(SF.equipPair(p, crowbar), "its key's work is queued")
+    local stage, untilMs = "equip", getTimestampMs() + 5000
+    local function finish()
+        p:getModData().SFHotbarPairs = saved
+        p:setPrimaryHandItem(handWas)
+        p:setSecondaryHandItem(offWas)
+        inv:Remove(crowbar)
+        inv:Remove(torch)
+        local summary = string.format("hotbarPair: %d checks, %d failed", #lines, failed)
+        print("[SFTest] " .. summary)
+        lines[#lines + 1] = summary
+        writeTestLog(lines, true)
+    end
+    local function watch()
+        local now = getTimestampMs()
+        local main, off = p:getPrimaryHandItem(), p:getSecondaryHandItem()
+        if stage == "equip" and (main == crowbar and off == torch or now > untilMs) then
+            check(main == crowbar and off == torch,
+                "both in hand: the crowbar in the main hand, the torch in the other")
+            SF.equipPair(p, crowbar)
+            stage, untilMs = "away", now + 5000
+        elseif stage == "away" and (not main and not off or now > untilMs) then
+            check(not main and not off, "again: both put away")
             Events.OnTick.Remove(watch)
             finish()
         end
