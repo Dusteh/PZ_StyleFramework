@@ -1,10 +1,10 @@
 -- The ability picker: every ability the player knows, under its mod's group; Save puts the picked one in the target
--- slot and goes back, Clear empties the slot, Use uses the picked one there and then, Cancel goes back. Opened without a slot (the Abilities key,
--- SF.toggleAbilities) it only lists them: Save and Clear have nothing to fill. Opened on a slot, what's in it is picked,
--- its group first and open; the others start folded, and a click on a group (or the Save button on one, for a
--- controller) folds or opens it. The old Abilities tab,
--- folded into the Styles page (SF_StylePage.lua) as a sub-view; the page requires this module and makes one with
--- SFAbilityPicker:new(x, y, page). Loading it only defines the class.
+-- slot and goes back, Clear empties the slot, Use uses the picked one there and then, Cancel goes back. Opened without
+-- a slot (the Abilities key, SF.toggleAbilities) it only lists them: Save and Clear have nothing to fill. Opened on a
+-- slot, what's in it is picked, its group first and open; the others start folded, and a click on a group (or the Save
+-- button on one, for a controller) folds or opens it. The old Abilities tab, folded into the Styles page
+-- (SF_StylePage.lua) as a sub-view; the page requires this module and makes one with SFAbilityPicker:new(x, y, page).
+-- Loading it only defines the class.
 require "StyleFramework/SF_Abilities"
 require "ISUI/ISPanelJoypad"
 require "ISUI/ISScrollingListBox"
