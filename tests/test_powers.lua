@@ -476,6 +476,48 @@ local function animals(c)
     SandboxVars = realSb
 end
 
+local function multiFloor(c)
+    local w = c.w
+    local zLow = Char(w, "zlow", "IsoZombie", 54.5, 50.5)
+    zLow.z = 0
+    function zLow:getZ() return self.z end
+    local solidAt = {}
+    local realCell = getCell
+    local function mkSq(x, y, z)
+        if z == 0 then return w.sq(x, y, 0) end
+        local sq = { x = x, y = y, z = z }
+        function sq:getX() return self.x end
+        function sq:getY() return self.y end
+        function sq:getZ() return self.z end
+        function sq:isBlockedTo() return false end
+        function sq:isStairBlockedTo() return false end
+        function sq:getDoorOrWindow() return nil end
+        function sq:getGarageDoor() return nil end
+        function sq:getThumpableWall() return nil end
+        function sq:getWall() return nil end
+        function sq:getHoppable() return nil end
+        function sq:getObjects() return listOf({}) end
+        function sq:getMovingObjects() return listOf({}) end
+        function sq:TreatAsSolidFloor() return solidAt[self.x .. "," .. self.y .. "," .. self.z] == true end
+        return sq
+    end
+    getCell = function() return { getGridSquare = function(_, x, y, z) return mkSq(x, y, z) end } end
+    check(SF.clearLine(50.5, 50.5, 54.5, 50.5, 1, 0) == true,
+        "powers 3d: clearLine passes down a floor over open air")
+    local near = SF.charactersInArea(50.5, 50.5, 1, 5, { players = false, floors = 1 })
+    local found = false
+    for _, o in ipairs(near) do if o == zLow then found = true end end
+    check(found, "powers 3d: charactersInArea with floors=1 finds target on lower floor")
+    for x = 51, 54 do solidAt[x .. ",50,1"] = true end
+    check(SF.clearLine(50.5, 50.5, 54.5, 50.5, 1, 0) == false,
+        "powers 3d: solid floor blocks vertical clearLine")
+    local blocked = SF.charactersInArea(50.5, 50.5, 1, 5, { players = false, floors = 1 })
+    local foundBlocked = false
+    for _, o in ipairs(blocked) do if o == zLow then foundBlocked = true end end
+    check(not foundBlocked, "powers 3d: solid floor excludes lower-floor target from charactersInArea")
+    getCell = realCell
+end
+
 local function body(c)
     SF = require "StyleFramework/SF_Powers"
     P = SF._Powers
@@ -492,6 +534,7 @@ local function body(c)
     statusUnaware(c)
     statusBodies(c)
     animals(c)
+    multiFloor(c)
     standalone(c.T)
 end
 

@@ -330,18 +330,23 @@ function api.showNpcDamage(npc, result)
     end
 end
 
-function api.characterUnderCursor(character, wants)
-    if not character or not ISCoordConversion or not getMouseXScaled then
-        return nil
-    end
-    local z = character:getZ()
-    local mx, my = getMouseXScaled(), getMouseYScaled()
+local function cursorOnFloor(character, mx, my, floorZ, wants, checkLine)
+    local cx = checkLine and character.getX and character:getX() or nil
+    local cy = checkLine and character.getY and character:getY() or nil
+    local z0 = math.floor(character:getZ())
     local best, bestD = nil, nil
     for _, height in ipairs(SF.CURSOR_HEIGHTS) do
-        local ok, wx, wy = pcall(ISCoordConversion.ToWorld, mx, my, z + height)
+        local ok, wx, wy = pcall(ISCoordConversion.ToWorld, mx, my, floorZ + height)
         if ok and wx and wy then
-            local found = SF.characterAt(wx, wy, z, SF.CURSOR_REACH, function(o)
-                return o ~= character and (not wants or wants(o))
+            local found = SF.characterAt(wx, wy, floorZ, SF.CURSOR_REACH, function(o)
+                if o == character or (wants and not wants(o)) then
+                    return false
+                end
+                if checkLine and cx and cy and SF.clearLine
+                        and not SF.clearLine(cx, cy, o:getX(), o:getY(), z0, floorZ) then
+                    return false
+                end
+                return true
             end)
             if found then
                 local d = (found:getX() - wx) ^ 2 + (found:getY() - wy) ^ 2
@@ -352,6 +357,29 @@ function api.characterUnderCursor(character, wants)
         end
     end
     return best
+end
+
+function api.characterUnderCursor(character, wants, opts)
+    if not character or not ISCoordConversion or not getMouseXScaled then
+        return nil
+    end
+    local z0 = math.floor(character:getZ())
+    local mx, my = getMouseXScaled(), getMouseYScaled()
+    -- Same floor always wins when a character is directly under the cursor.
+    local same = cursorOnFloor(character, mx, my, z0, wants, false)
+    if same or (opts and opts.sameFloorOnly) then
+        return same
+    end
+    local maxDelta = tonumber(opts and opts.maxFloorDelta) or SF.MAX_FLOOR_REACH or 3
+    for delta = 1, maxDelta do
+        for _, sign in ipairs({ -1, 1 }) do
+            local found = cursorOnFloor(character, mx, my, z0 + sign * delta, wants, true)
+            if found then
+                return found
+            end
+        end
+    end
+    return nil
 end
 
 -- Hostility, target discovery, and normalized health for NPC ability brains (SF_NpcAbilities.lua).

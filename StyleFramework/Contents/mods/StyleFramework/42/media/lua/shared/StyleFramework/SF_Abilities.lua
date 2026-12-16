@@ -395,24 +395,45 @@ end
 
 function SF.abilityAimPoint(character, range)
     local z = character:getZ()
+    local z0 = math.floor(z)
     local aiming = character:isAiming() == true
     if character:getJoypadBind() == -1 then
         local target = SF.characterUnderCursor and SF.characterUnderCursor(character)
         if target then
-            return { x = target:getX(), y = target:getY(), z = math.floor(z), aimed = aiming, target = target }
+            local tz = target.getZ and math.floor(target:getZ()) or z0
+            return { x = target:getX(), y = target:getY(), z = tz, aimed = aiming, target = target }
         end
         if aiming then
-            local ok, wx, wy = pcall(ISCoordConversion.ToWorld,
-                getMouseXScaled(), getMouseYScaled(), SF.aimHeight(character))
+            local mx, my = getMouseXScaled(), getMouseYScaled()
+            local ok, wx, wy = pcall(ISCoordConversion.ToWorld, mx, my, SF.aimHeight(character))
             if ok and wx and wy then
-                return { x = wx, y = wy, z = math.floor(z), aimed = true }
+                -- If aiming out over open air (e.g. from a balcony or upper window), snap to the first solid floor below.
+                local cell = getCell and getCell()
+                if cell and cell.getGridSquare and SF.floorBlocks and SF.clearLine then
+                    local sq = cell:getGridSquare(math.floor(wx), math.floor(wy), z0)
+                    if (sq == nil and z0 > 0) or (sq ~= nil and sq.TreatAsSolidFloor and not SF.floorBlocks(sq)) then
+                        local maxDelta = SF.MAX_FLOOR_REACH or 3
+                        local cx, cy = character:getX(), character:getY()
+                        for delta = 1, maxDelta do
+                            local fz = z0 - delta
+                            local okB, bx, by = pcall(ISCoordConversion.ToWorld, mx, my, fz)
+                            if okB and bx and by then
+                                local below = cell:getGridSquare(math.floor(bx), math.floor(by), fz)
+                                if SF.floorBlocks(below) and SF.clearLine(cx, cy, bx, by, z0, fz) then
+                                    return { x = bx, y = by, z = fz, aimed = true }
+                                end
+                            end
+                        end
+                    end
+                end
+                return { x = wx, y = wy, z = z0, aimed = true }
             end
         end
     end
     local dir = character:getForwardDirection()
     range = tonumber(range) or 1
     return { x = character:getX() + dir:getX() * range, y = character:getY() + dir:getY() * range,
-        z = math.floor(z), aimed = aiming }
+        z = z0, aimed = aiming }
 end
 
 -- Sneak abilities (class = "sneak"): picked on the Styles page's Sneak row, triggered once when entering sneak

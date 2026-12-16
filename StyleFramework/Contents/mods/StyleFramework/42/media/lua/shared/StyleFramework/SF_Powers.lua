@@ -95,26 +95,86 @@ end
 
 -- Who --------------------------------------------------------------------------------------------------------------
 
-function SF.clearLine(x0, y0, x1, y1, z)
-    local cell = getCell()
+SF.MAX_FLOOR_REACH = 3 -- floors above or below the caster that multi-floor aiming and 3D LOS may span
+
+-- Whether a grid square has a solid floor/ceiling separating its Z-level from Z - 1.
+function SF.floorBlocks(square)
+    if not square then
+        return false
+    end
+    if square.TreatAsSolidFloor and square:TreatAsSolidFloor() then
+        return true
+    end
+    if IsoFlagType and IsoFlagType.solidfloor and square.Is and square:Is(IsoFlagType.solidfloor) then
+        return true
+    end
+    return false
+end
+
+local function verticalBlocked(cell, x, y, fromZ, toZ)
+    if fromZ == toZ then
+        return false
+    end
+    local step = toZ > fromZ and 1 or -1
+    local cur = fromZ
+    while cur ~= toZ do
+        local nextZ = cur + step
+        local upper = nextZ > cur and nextZ or cur
+        if SF.floorBlocks(cell:getGridSquare(x, y, upper)) then
+            return true
+        end
+        cur = nextZ
+    end
+    return false
+end
+
+function SF.clearLine(x0, y0, x1, y1, z0, z1)
+    local cell = getCell and getCell()
+    if not cell or not cell.getGridSquare then
+        return false
+    end
+    z0 = math.floor(z0)
+    z1 = z1 ~= nil and math.floor(z1) or z0
+    if math.abs(z1 - z0) > SF.MAX_FLOOR_REACH then
+        return false
+    end
     local dx, dy = x1 - x0, y1 - y0
     local length = math.sqrt(dx * dx + dy * dy)
-    local square = cell:getGridSquare(math.floor(x0), math.floor(y0), z)
-    if length < 0.01 or not square then
-        return square ~= nil
+    local square = cell:getGridSquare(math.floor(x0), math.floor(y0), z0)
+    if not square then
+        return false
+    end
+    if length < 0.01 then
+        if z0 == z1 then
+            return true
+        end
+        return not verticalBlocked(cell, math.floor(x0), math.floor(y0), z0, z1)
+            and cell:getGridSquare(math.floor(x0), math.floor(y0), z1) ~= nil
     end
     local ux, uy = dx / length, dy / length
+    local curZ = z0
     local travelled = 0
     while travelled < length do
         travelled = math.min(travelled + Powers.LINE_STEP, length)
         local nx, ny = x0 + ux * travelled, y0 + uy * travelled
-        local next = cell:getGridSquare(math.floor(nx), math.floor(ny), z)
+        local nextZ = z0 == z1 and z0 or math.floor(z0 + 0.5 + (z1 - z0) * (travelled / length))
+        if nextZ ~= curZ then
+            if verticalBlocked(cell, math.floor(nx), math.floor(ny), curZ, nextZ) then
+                return false
+            end
+            curZ = nextZ
+            square = cell:getGridSquare(math.floor(nx), math.floor(ny), curZ)
+            if not square then
+                return false
+            end
+        end
+        local next = cell:getGridSquare(math.floor(nx), math.floor(ny), curZ)
         if not next then
             return false
         end
         if next ~= square then
             local mx, my = math.floor(nx) - square:getX(), math.floor(ny) - square:getY()
-            local stepX = mx ~= 0 and cell:getGridSquare(square:getX() + mx, square:getY(), z) or nil
+            local stepX = mx ~= 0 and cell:getGridSquare(square:getX() + mx, square:getY(), curZ) or nil
             if mx ~= 0 and (not stepX or SF.edgeBlocks(square, stepX, mx, 0)) then
                 return false
             end
@@ -123,6 +183,14 @@ function SF.clearLine(x0, y0, x1, y1, z)
                 return false
             end
             square = next
+        end
+    end
+    if curZ ~= z1 then
+        if verticalBlocked(cell, math.floor(x1), math.floor(y1), curZ, z1) then
+            return false
+        end
+        if not cell:getGridSquare(math.floor(x1), math.floor(y1), z1) then
+            return false
         end
     end
     return true
@@ -143,12 +211,13 @@ end
 -- Whether o, at (dx, dy) and d from the area's centre, is one the area's opts want (and in sight unless not asked).
 local function wanted(area, o, dx, dy, d)
     local opts = area.opts
+    local oz = o.getZ and math.floor(o:getZ()) or area.z
     return d <= area.radius and inCone(opts.cone, dx, dy, d)
         and not (opts.mindful and SF.isMindless(o))
         and not (opts.players == false and SF.isRealPlayer(o))
         and not (opts.players == false and opts.companions ~= true and not SF.mayHitAnimal(opts.except, o))
         and (not opts.wants or opts.wants(o))
-        and (opts.sight == false or SF.clearLine(area.x, area.y, o:getX(), o:getY(), area.z))
+        and (opts.sight == false or SF.clearLine(area.x, area.y, o:getX(), o:getY(), area.z, oz))
 end
 
 -- Adds the living characters on square (each once, never opts.except) that the area wants to area.found.
@@ -173,10 +242,13 @@ function SF.charactersInArea(x, y, z, radius, opts)
     local found = {}
     local cell = getCell()
     z = math.floor(z)
+    local floors = math.max(0, math.min(tonumber(opts.floors) or 0, SF.MAX_FLOOR_REACH))
     local area = { x = x, y = y, z = z, radius = radius, opts = opts, found = found, seen = {} }
-    for sx = math.floor(x - radius), math.floor(x + radius) do
-        for sy = math.floor(y - radius), math.floor(y + radius) do
-            scanSquare(area, cell:getGridSquare(sx, sy, z))
+    for fz = z - floors, z + floors do
+        for sx = math.floor(x - radius), math.floor(x + radius) do
+            for sy = math.floor(y - radius), math.floor(y + radius) do
+                scanSquare(area, cell:getGridSquare(sx, sy, fz))
+            end
         end
     end
     table.sort(found, function(a, b) return a.d < b.d end)
