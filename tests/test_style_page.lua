@@ -221,9 +221,15 @@ local function callbacks(k)
     ap:refresh(true)
     ap.list.selected = 2
     ap:onSelect(ap.list.items[2].item)
-    check(ap.selected.id == "spt_alpha" and ap.slotButtons == nil and ap.useButton == nil
+    check(ap.selected.id == "spt_alpha" and ap.slotButtons == nil and ap.useButton.enabled
         and not ap.saveButton.enabled and not ap.clearButton.enabled,
-        "style page picker: selecting a row picks it; with no target slot there's one row, nothing to save into")
+        "style page picker: selecting a row picks it; with no target slot there's one row, nothing to save into, Use")
+    local usedWith = nil
+    local realUse = SF.useAbilityWithFeedback
+    SF.useAbilityWithFeedback = function(_, id) usedWith = id return true end
+    ap:onUse()
+    SF.useAbilityWithFeedback = realUse
+    check(usedWith == "spt_alpha" and #fake.views == 0, "style page picker: Use uses the picked ability, stays open")
     ap.slot = 2
     ap:onSave()
     check(SF.getAbilitySlotId(k.p, 2) == "spt_alpha" and fake.views[#fake.views] == "main",

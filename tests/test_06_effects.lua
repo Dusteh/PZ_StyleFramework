@@ -103,8 +103,8 @@ local function pickerSave(T)
     ap.list.selected = zapRow
     ap:onSelect(ap.list.items[zapRow].item)
     check(ap.saveButton.visible ~= false and ap.cancelButton.visible ~= false and ap.saveButton.enabled and
-        ap.slotButtons == nil and ap.useButton == nil,
-        "picker: with a known hotkey, Save/Clear/Cancel are its one button row")
+        ap.slotButtons == nil and ap.useButton ~= nil and ap.useButton.enabled,
+        "picker: with a known hotkey, Save/Clear/Use/Cancel are its one button row, Use ready")
     ap:onCancel()
     check(SFApi.getAbilitySlotId(p, 3) == nil and page.view == "main", "picker: Cancel changes nothing, goes back")
     page:openAbilities(3)

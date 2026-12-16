@@ -13,8 +13,9 @@ has the full call in its header.
   with the Abilities key); they put it in a slot in the **Styles tab's ability picker**, opened by a SF HK row's ability
   button (the Abilities key, once bound, opens it on no slot, to look through). The picker lists every known ability
   under its mod's group, with its cost and cooldown, and scrolls with the mouse wheel. Its one button row is **Save /
-  Clear / Cancel**: the ability in the row's slot is picked when it opens, Save puts the picked one there (the same one
-  again changes nothing) and Clear empties it; opened on no slot, Save and Clear have nothing to fill. That ability's group comes first and open; the others are folded
+  Clear / Use / Cancel**: the ability in the row's slot is picked when it opens, Save puts the picked one there (the same
+  one again changes nothing), Clear empties it, and Use uses the picked one there and then; opened on no slot, Save and
+  Clear have nothing to fill. That ability's group comes first and open; the others are folded
   until clicked. A mod can open
   it on its own group (`SF.toggleAbilities(character, group)`).
 - **The Styles tab is the one page.** `client/StyleFramework/SF_StylePage.lua` shows a section per input — Attack,

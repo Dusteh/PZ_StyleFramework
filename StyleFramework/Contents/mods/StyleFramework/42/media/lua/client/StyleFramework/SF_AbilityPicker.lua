@@ -1,5 +1,5 @@
 -- The ability picker: every ability the player knows, under its mod's group; Save puts the picked one in the target
--- slot and goes back, Clear empties the slot, Cancel goes back. Opened without a slot (the Abilities key,
+-- slot and goes back, Clear empties the slot, Use uses the picked one there and then, Cancel goes back. Opened without a slot (the Abilities key,
 -- SF.toggleAbilities) it only lists them: Save and Clear have nothing to fill. Opened on a slot, what's in it is picked,
 -- its group first and open; the others start folded, and a click on a group (or the Save button on one, for a
 -- controller) folds or opens it. The old Abilities tab,
@@ -146,18 +146,22 @@ function SFAbilityPicker:createChildren()
     self.powerTrackW = self.width - (stepBtnW + 6) * 2
     self.draggingPower = false
     local row1 = self.powerTrackY + self.powerTrackH + 6 + PAD
-    -- The one button row. (A second row of per-slot buttons and Use, for opening without a slot, used to share its
-    -- place and could show over it: it's gone, the slots' own rows on the page open the picker on a slot.)
-    local third = math.floor((self.width - PAD * 2) / 3)
-    self.saveButton = ISButton:new(0, row1, third, BUTTON_HGT, getText("UI_SF_Save"), self, SFAbilityPicker.onSave)
+    -- The one button row: Save, Clear, Use, Cancel. (A second row of per-slot buttons used to share its place and
+    -- could show over it: it's gone, the slots' own rows on the page open the picker on a slot.)
+    local quarter = math.floor((self.width - PAD * 3) / 4)
+    self.saveButton = ISButton:new(0, row1, quarter, BUTTON_HGT, getText("UI_SF_Save"), self, SFAbilityPicker.onSave)
     self.saveButton:initialise()
     self:addChild(self.saveButton)
-    self.clearButton = ISButton:new(third + PAD, row1, third, BUTTON_HGT, getText("UI_SF_Clear"), self,
+    self.clearButton = ISButton:new(quarter + PAD, row1, quarter, BUTTON_HGT, getText("UI_SF_Clear"), self,
         SFAbilityPicker.onClear)
     self.clearButton:initialise()
     self.clearButton:setTooltip(getText("UI_SF_PickerClear_tooltip"))
     self:addChild(self.clearButton)
-    self.cancelButton = ISButton:new((third + PAD) * 2, row1, third, BUTTON_HGT, getText("UI_SF_Cancel"), self,
+    self.useButton = ISButton:new((quarter + PAD) * 2, row1, quarter, BUTTON_HGT, getText("UI_SF_Abilities_Use"),
+        self, SFAbilityPicker.onUse)
+    self.useButton:initialise()
+    self:addChild(self.useButton)
+    self.cancelButton = ISButton:new((quarter + PAD) * 3, row1, quarter, BUTTON_HGT, getText("UI_SF_Cancel"), self,
         SFAbilityPicker.onCancel)
     self.cancelButton:initialise()
     self:addChild(self.cancelButton)
@@ -423,6 +427,7 @@ function SFAbilityPicker:updateButtons()
     self.saveButton:setTitle(fold or getText("UI_SF_Save"))
     self.saveButton:setEnable(group ~= nil or ability ~= nil and player ~= nil and targeted)
     self.clearButton:setEnable(self:assignedId() ~= nil)
+    self.useButton:setEnable(ability ~= nil and player ~= nil and SF.abilityCooldownLeft(player, ability.id) <= 0)
     if targeted then
         if self.targetItem then
             local name = self.targetItem == SF.ACTIVE_ABILITY_TARGET and getText("UI_SF_ActiveAbility")
@@ -467,6 +472,15 @@ function SFAbilityPicker:onSave()
         self.page:refresh(true)
     end
     self.page:setView("main")
+end
+
+-- Use uses the picked ability now (saying why not, if it can't); the picker stays open.
+function SFAbilityPicker:onUse()
+    local player, ability = self:player(), self:selectedAbility()
+    if player and ability then
+        SF.useAbilityWithFeedback(player, ability.id)
+    end
+    self:updateButtons()
 end
 
 -- Clear empties the target slot, then goes back.
@@ -627,7 +641,8 @@ function SFAbilityPicker:render()
 end
 
 function SFAbilityPicker:rebuildJoypadButtons()
-    setJoypadRows(self, { { self.saveButton, self.clearButton, self.cancelButton }, { self.backButton } })
+    setJoypadRows(self, { { self.saveButton, self.clearButton, self.useButton, self.cancelButton },
+        { self.backButton } })
 end
 
 function SFAbilityPicker:onGainJoypadFocus(joypadData)

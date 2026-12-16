@@ -271,6 +271,7 @@
     "UI_SF_PickerSave_tooltip": "Put the selected ability in SF HK %1, and go back.",
     "UI_SF_PickerClear_tooltip": "Empty this slot, and go back.",
     "UI_SF_Abilities_Unfold": "Show abilities",
+    "UI_SF_Abilities_Use": "Use",
     "UI_SF_Abilities_Fold": "Hide abilities",
     "UI_SF_BlockPick_tooltip": "Choose what your raised guard does: a block ability you know, or the best fit for what you hold.",
     "UI_SF_Detail_BlockOn": "Your pick for the guard: used while it's up, when it fits what you hold.",
