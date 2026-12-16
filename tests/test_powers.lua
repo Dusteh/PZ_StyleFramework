@@ -196,6 +196,10 @@ local function reachStraight(w)
     w.holes["13,10"] = true
     n, x = reach(10.5, 10.5, 17.5, 10.5, 0)
     check(n == 2 and near(x, 12.75), "powers reach: stops before a hole " .. tostring(x))
+    n, x = reach(10.5, 10.5, 17.5, 10.5, 0, { hop = true, gap = true })
+    check(n == 2 and near(x, 17.5), "powers reach: gap=true crosses a hole to solid ground beyond " .. tostring(x))
+    n, x = reach(10.5, 10.5, 13.5, 10.5, 0, { hop = true, gap = true })
+    check(n == 2 and near(x, 12.75), "powers reach: gap=true never lands inside the hole itself " .. tostring(x))
     n, x = reach(13.5, 10.5, 17.5, 10.5, 0)
     check(n == 1 and x == nil, "powers reach: no start square -> one nil")
     w.holes["13,10"] = nil
@@ -539,6 +543,15 @@ local function multiFloor(c)
     local dx, _, dz = SF.crossFloorAim(caster, { x = 49.5, y = 50.5, z = 3 }, 8)
     check(dx and dz == 0 and math.abs(dx - 50.5) < 1e-6,
         "powers 3d: crossFloorAim snaps down 3 floors over open air onto ground")
+    -- Roof-to-roof gap on z=2: solid roofs at x=50..51 and x=55..57 with open air at x=52..54.
+    solidAt["50,50,2"], solidAt["51,50,2"] = true, true
+    solidAt["55,50,2"], solidAt["56,50,2"], solidAt["57,50,2"] = true, true, true
+    local rxNoGap = SF.reachPoint(50.5, 50.5, 56.5, 50.5, 2, { hop = true })
+    check(rxNoGap and rxNoGap < 52, "powers 3d: reachPoint without gap stops at roof edge")
+    local rxGap = SF.reachPoint(50.5, 50.5, 56.5, 50.5, 2, { hop = true, gap = true })
+    check(rxGap and math.abs(rxGap - 56.5) < 1e-6, "powers 3d: reachPoint with gap=true crosses roof alley to far roof")
+    local rxMidAir = SF.reachPoint(51.5, 50.5, 53.5, 50.5, 2, { hop = true, gap = true })
+    check(rxMidAir and rxMidAir < 52, "powers 3d: reachPoint with gap=true never lands in mid-air over alley")
     ISCoordConversion, getMouseXScaled, getMouseYScaled = origCoord, origMX, origMY
     getCell = realCell
 end

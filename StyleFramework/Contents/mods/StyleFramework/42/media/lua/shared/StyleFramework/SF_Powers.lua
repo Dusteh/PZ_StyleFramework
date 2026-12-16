@@ -49,7 +49,8 @@
 --
 -- Places and things:
 --   SF.reachPoint(x0, y0, x1, y1, z, opts)  the farthest point toward (x1, y1) a body could stand, stopping before
---                                    anything in the way (opts.hop: fences and low walls don't stop it); x, y, or
+--                                    anything in the way (opts.hop: fences and low walls don't stop it; opts.gap:
+--                                    empty air / floor gaps may be crossed without landing in them); x, y, or
 --                                    nil when not even a step is clear
 --   SF.validCrossFloorLanding(cx, cy, cz, lx, ly, lz, range)  whether (lx, ly, lz) is a valid cross-floor landing
 --                                    from (cx, cy, cz) within range and SF.MAX_FLOOR_REACH (free solid floor, open
@@ -447,6 +448,38 @@ local function crossingStops(walk, square, next, nx, ny)
     return my ~= 0 and edgeStops(walk, stepX or square, next, 0, my)
 end
 
+-- Whether a tile entered from empty air (prevSq == nil) has a full-height wall on the side we crossed.
+local function airEntryBlocked(sq, mx, my)
+    if not (sq and sq.Is and IsoFlagType) then return false end
+    if my > 0 and IsoFlagType.WallN and sq:Is(IsoFlagType.WallN)
+            and not (IsoFlagType.HoppableN and sq:Is(IsoFlagType.HoppableN)) then
+        return true
+    end
+    if mx > 0 and IsoFlagType.WallW and sq:Is(IsoFlagType.WallW)
+            and not (IsoFlagType.HoppableW and sq:Is(IsoFlagType.HoppableW)) then
+        return true
+    end
+    return false
+end
+
+-- Edge check for gap-crossing movement: empty air (nil) is passable, solid walls on entered squares still block.
+local function gapCrossingStops(walk, prevX, prevY, prevSq, sx, sy, nextSq)
+    local mx, my = sx - prevX, sy - prevY
+    if mx ~= 0 then
+        local stepX = walk.cell:getGridSquare(prevX + mx, prevY, walk.z)
+        if prevSq and stepX and edgeStops(walk, prevSq, stepX, mx, 0) then return true end
+        if not prevSq and stepX and airEntryBlocked(stepX, mx, 0) then return true end
+        if my ~= 0 then
+            if stepX and nextSq and edgeStops(walk, stepX, nextSq, 0, my) then return true end
+            if not stepX and nextSq and airEntryBlocked(nextSq, 0, my) then return true end
+        end
+    elseif my ~= 0 then
+        if prevSq and nextSq and edgeStops(walk, prevSq, nextSq, 0, my) then return true end
+        if not prevSq and nextSq and airEntryBlocked(nextSq, 0, my) then return true end
+    end
+    return false
+end
+
 function SF.reachPoint(x0, y0, x1, y1, z, opts)
     opts = opts or {}
     local cell = getCell()
@@ -460,37 +493,42 @@ function SF.reachPoint(x0, y0, x1, y1, z, opts)
     local walk = { cell = cell, z = z, opts = opts }
     local ux, uy = dx / length, dy / length
     local bestX, bestY = nil, nil
+    local prevX, prevY = math.floor(x0), math.floor(y0)
+    local prevSq = square
     local travelled = 0
     while travelled < length do
         travelled = math.min(travelled + Powers.LINE_STEP, length)
         local nx, ny = x0 + ux * travelled, y0 + uy * travelled
-        local next = cell:getGridSquare(math.floor(nx), math.floor(ny), z)
-        if not next or not next:isFree(next ~= startSquare) then
-            break
-        end
-        if next ~= square then
-            if crossingStops(walk, square, next, nx, ny) then
+        local sx, sy = math.floor(nx), math.floor(ny)
+        local next = cell:getGridSquare(sx, sy, z)
+        local air = (next == nil) or (z > 0 and not SF.floorBlocks(next))
+        if air then
+            if not opts.gap then
                 break
             end
-            square = next
+            if (sx ~= prevX or sy ~= prevY) and gapCrossingStops(walk, prevX, prevY, prevSq, sx, sy, next) then
+                break
+            end
+            prevX, prevY, prevSq = sx, sy, next
+        else
+            if not next:isFree(next ~= startSquare) then
+                break
+            end
+            if sx ~= prevX or sy ~= prevY then
+                if opts.gap then
+                    if gapCrossingStops(walk, prevX, prevY, prevSq, sx, sy, next) then
+                        break
+                    end
+                elseif crossingStops(walk, square, next, nx, ny) then
+                    break
+                end
+                square = next
+                prevX, prevY, prevSq = sx, sy, next
+            end
+            bestX, bestY = nx, ny
         end
-        bestX, bestY = nx, ny
     end
     return bestX, bestY
-end
-
--- Whether a tile entered from empty air (prevSq == nil) has a full-height wall on the side we crossed.
-local function airEntryBlocked(sq, mx, my)
-    if not (sq and sq.Is and IsoFlagType) then return false end
-    if my > 0 and IsoFlagType.WallN and sq:Is(IsoFlagType.WallN)
-            and not (IsoFlagType.HoppableN and sq:Is(IsoFlagType.HoppableN)) then
-        return true
-    end
-    if mx > 0 and IsoFlagType.WallW and sq:Is(IsoFlagType.WallW)
-            and not (IsoFlagType.HoppableW and sq:Is(IsoFlagType.HoppableW)) then
-        return true
-    end
-    return false
 end
 
 -- Whether the horizontal airspace at floor z from (x0, y0) to (x1, y1) is free of full-height walls.
