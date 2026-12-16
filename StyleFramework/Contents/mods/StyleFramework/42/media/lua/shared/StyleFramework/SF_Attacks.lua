@@ -19,6 +19,9 @@
 --     from where it was. The game's shove key still works;
 --   - a floor attack or a shove is the game's own: it isn't counted, and costs nothing. (The style's nodes need
 --     AimFloorAnim false, as the game's own swing nodes do, so the game's floor animations play.)
+--   - a mod that does something with each swing registers it (SF.registerSwing) rather than reading the game's
+--     OnWeaponSwing: the game fires that for a shove too (the shove key, or a mod shoving, as Push Vehicle does), and
+--     only says which it was just after. Registered handlers hear each swing once, with what it was.
 -- SFMove only changes between swings, never during one, so a playing swing keeps its node. Between swings the weapon
 -- moves to the next step's grip (SF_Grip.lua), which can change the active style; the player's chain carries on
 -- through that, and starts over only when its source changes (another style's combo, or the player's chain set).
@@ -158,6 +161,49 @@ local function refresh(character, state)
 end
 
 local attackHolds = {} -- in order: { id, fn }
+local swingHandlers = {} -- in order: { id, fn }
+
+-- registerSwing(id, fn): fn(character, weapon, kind) once for each swing a local player starts, on the tick after
+-- the game's OnWeaponSwing, once the game has said what it was. kind is "shove" (the shove key, a stomp, or a mod
+-- shoving: never the item's attack), "floor" (an attack at the floor) or "attack". It runs before the chain moves
+-- on, so SF.getNextMove is still the move this swing plays. Registering an id again replaces its function.
+function SF.registerSwing(id, fn)
+    if type(id) ~= "string" or type(fn) ~= "function" then
+        error("StyleFramework.registerSwing: expected an id and a function", 2)
+    end
+    for _, handler in ipairs(swingHandlers) do
+        if handler.id == id then
+            handler.fn = fn
+            return
+        end
+    end
+    swingHandlers[#swingHandlers + 1] = { id = id, fn = fn }
+end
+
+-- swingKind(character): what the swing the game just started is: "shove", "floor" or "attack". Only sure from the
+-- tick after OnWeaponSwing.
+function SF.swingKind(character)
+    if character.isDoShove and character:isDoShove() then
+        return "shove"
+    end
+    if character:getVariableBoolean("AimFloorAnim") then
+        return "floor"
+    end
+    return "attack"
+end
+
+-- The swing started last, told to every registered handler (each on its own: one failing doesn't stop the rest).
+local function tellSwing(character, state)
+    local started = state.started
+    state.started = nil
+    local kind = SF.swingKind(character)
+    for _, handler in ipairs(swingHandlers) do
+        local ok, err = pcall(handler.fn, character, started.weapon, kind)
+        if not ok then
+            print("[StyleFramework] swing_handler_failed id=" .. handler.id .. " error=" .. tostring(err))
+        end
+    end
+end
 
 -- registerAttackHold(id, fn): a mod keeps a local player from attacking for a while. fn(character, keptDown) gives true
 -- to hold attacks now, and may give a second value, the id of the ability they wait for (its recharge is shown over the
@@ -341,6 +387,9 @@ function SF.attackTick(character)
     if not state then
         return
     end
+    if state.started then
+        tellSwing(character, state)
+    end
     if state.pending then
         settle(character, state)
     end
@@ -357,6 +406,9 @@ function SF.attackSwing(character, weapon)
     local state = stateOf(character)
     if not state then
         return
+    end
+    if state.started then
+        tellSwing(character, state)
     end
     if state.swinging then
         -- The last swing never reported finishing (cut short before its hit): it's over, so the chain goes on.
@@ -376,6 +428,7 @@ function SF.attackSwing(character, weapon)
     state.keptDown = true -- until the button is seen up (SF.attackInput)
     state.swingStart = now()
     state.mayCount = true -- until it strikes a body (SF.attackHit)
+    state.started = { weapon = weapon } -- told to the swing handlers on the next tick
     if source or (state.next and state.next.heavy) then -- a heavy with no chain is counted (and costs) too
         state.pending = { styleId = style and style.id, slot = slot, move = state.move, heavy = state.heavy,
             weapon = weapon, source = source, steps = steps and #steps or 0 }
@@ -388,6 +441,9 @@ function SF.attackFinished(character, weapon)
     local state = stateOf(character)
     if not state then
         return
+    end
+    if state.started then
+        tellSwing(character, state)
     end
     if state.pending then
         settle(character, state)

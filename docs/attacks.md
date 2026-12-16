@@ -41,6 +41,12 @@ attacks = {
   attacking first (vanilla's timed actions and UI pages use the same flag) and never clears a ban it didn't set.
   On: held swings chain heavies like the normal combo. The option is per client; other players see the moves
   through the relay as usual.
+- **Doing something with each swing:** `SF.registerSwing("mymod_cut", fn)` calls `fn(character, weapon, kind)` once
+  for each swing a local player starts, on the tick after the game's `OnWeaponSwing`. `kind` is `"shove"`, `"floor"` or
+  `"attack"`. Use it rather than `OnWeaponSwing`: the game fires that for a shove too (the shove key, or a mod shoving,
+  as Push Vehicle does), and sets its shove flag only after. `fn` runs before the chain moves on, so `SF.getNextMove` is
+  still the move this swing plays. `SF.swingKind(character)` gives the same answer from that tick on. Awakened's
+  artifact casts, Photon Sword's heavy cuts and the framework's techniques all skip shoves this way.
 - **Holding attacks back:** `SF.registerAttackHold("mymod_wand", fn)` keeps a local player from attacking while
   `fn(character, keptDown)` gives true, with the same ban. `keptDown` is true while the button has been down since the
   last swing. A second value, an ability's id, shows that ability's recharge over the player's head. A button kept down
@@ -183,6 +189,7 @@ must do the same.
 | `SF.setChain(character, moves)` | sets the player's chain (four refs), or `nil` for the held style's combo |
 | `SF.getChain(character)` | the player's chain (a copy), or `nil` |
 | `SF.getCombo(character)` | the steps the swings go through now, their source (`"player"`, a style id or a chain source's) and the window its chain source gives, if any |
+| `SF.registerSwing(id, fn)`, `SF.swingKind(character)` | `fn(character, weapon, kind)` for each swing a local player starts, the tick after it starts; kind `"shove"`, `"floor"` or `"attack"` |
 | `SF.registerAttackHold(id, fn)`, `SF.attacksHeld(character)` | keeps a player from attacking while `fn` says so; whether one does now, and the ability it waits for |
 | `SF.getNextStep(character)`, `SF.isSwinging(character)` | the step the next swing plays (its grip included); whether a swing is playing |
 | `SF.wantedGrip(character)`, `SF.applyGrip(character, grip)` | the grip the weapon should be in now; moving it there, if the rules allow |

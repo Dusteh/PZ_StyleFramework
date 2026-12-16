@@ -105,9 +105,13 @@ end)
 Events.OnWeaponSwing.Add(function(character, weapon)
     if isLocal(character) then
         SF.attackSwing(character, weapon)
-        if SF._Techniques then
-            SF._Techniques.onSwing(character)
-        end
+    end
+end)
+
+-- A technique's swings are the item's: a shove (the shove key, or a mod shoving) uses none up.
+SF.registerSwing("sf_techniques", function(character, _, kind)
+    if kind ~= "shove" and SF._Techniques then
+        SF._Techniques.onSwing(character)
     end
 end)
 

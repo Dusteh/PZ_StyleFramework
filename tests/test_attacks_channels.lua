@@ -147,6 +147,56 @@ local function heavyCombo(T)
     SF.setHeavyMode(p, false)
 end
 
+-- SF.registerSwing: each swing heard once, the tick after it starts, with what it was; a shove (the shove key, or a mod
+-- such as Push Vehicle shoving) says so, before the chain moves on.
+local function swingHandlers(T)
+    local check, SF = T.check, T.SF
+    local blade = T.Item("Base.AcLightBlade", { weapon = true, twoHand = true })
+    local p = newFighter(T, 96, blade)
+    local heard = {}
+    SF.registerSwing("ac_swings", function(character, weapon, kind)
+        heard[#heard + 1] = { character = character, weapon = weapon, kind = kind, move = SF.getNextMove(character) }
+    end)
+    SF.registerSwing("ac_broken", function() error("boom") end)
+    SF.attackInput(p, true, false)
+    SF.attackSwing(p, blade)
+    check(#heard == 0, "swing handlers: nothing on the game's OnWeaponSwing itself")
+    p.shove = true
+    T.advanceClock(50)
+    SF.attackTick(p)
+    check(#heard == 1 and heard[1].kind == "shove" and heard[1].weapon == blade and heard[1].character == p,
+        "swing handlers: a shove is heard as a shove, with its weapon")
+    SF.attackTick(p)
+    check(#heard == 1, "swing handlers: each swing is heard once")
+    SF.attackFinished(p, blade)
+    p.shove = false
+    SF.attackInput(p, false, false)
+    local found = false
+    for _, line in ipairs(captured.lines) do
+        if line:find("swing_handler_failed id=ac_broken", 1, true) then found = true end
+    end
+    check(found, "swing handlers: one that fails is logged, and the others still run")
+    click(T, p, blade, { floor = true })
+    check(#heard == 2 and heard[2].kind == "floor", "swing handlers: a floor attack is heard as one")
+    local before = p.vars.SFMove
+    click(T, p, blade)
+    check(#heard == 3 and heard[3].kind == "attack", "swing handlers: an attack is heard as one")
+    check(heard[3].move == before and p.vars.SFMove ~= before,
+        "swing handlers: run before the chain moves on (the move this swing plays)")
+    -- The swing that never finished: the next swing tells it first.
+    SF.attackInput(p, true, false)
+    SF.attackSwing(p, blade)
+    SF.attackSwing(p, blade)
+    check(#heard == 4 and heard[4].kind == "attack", "swing handlers: a swing cut short is still heard")
+    SF.attackTick(p)
+    SF.attackFinished(p, blade)
+    SF.attackInput(p, false, false)
+    check(#heard == 5, "swing handlers: and so is the one after it")
+    SF.registerSwing("ac_swings", function() end)
+    SF.registerSwing("ac_broken", function() end)
+    check(not pcall(SF.registerSwing, "x"), "swing handlers: registering without a function is an error")
+end
+
 local function attacks(T)
     local SF = T.SF
     local events = {}
@@ -172,6 +222,7 @@ local function attacks(T)
     end, function() SF.findTracksForItem = realFind end)
     traceLine(T)
     heavyCombo(T)
+    swingHandlers(T)
 end
 
 -- Channels ---------------------------------------------------------------------------------------------------------

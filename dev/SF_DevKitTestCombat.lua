@@ -26,6 +26,8 @@
 --                    the last one in it, that one is picked and its group is first and open; Save keeps it; Clear
 --                    empties
 --                    the slot. Your slots are put back, and the picker is left open on slot 1. Same log.
+--   SFTest.swings()  Swing handlers (SF.registerSwing), 15 seconds: a shove made as Push Vehicle makes one must be
+--                    heard as a shove; then aim and attack once, which must be heard as an attack. Same log.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
 
@@ -592,4 +594,53 @@ function SFTest.spawnDecap(cauterize, livingHead)
     print(string.format("[SFTest] spawnDecap ok=%s cauterize=%s livingHead=%s at=%d,%d,%d",
         tostring(res.ok), tostring(caut), tostring(res.livingHead), tx, ty, tz))
     return z, res
+end
+
+-- SFTest.swings(): SF.registerSwing, 15 seconds. First a shove made the way Push Vehicle makes one (setDoShove, then
+-- AttemptAttack): it must be heard as "shove". Then you have 15 seconds to aim and click once with a weapon in hand:
+-- it must be heard as "attack". Same log, "swings: N checks, 0 failed".
+local SWING_SECONDS = 15
+
+function SFTest.swings()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local lines, failed, heard = {}, 0, {}
+    local function check(ok, what)
+        if not ok then failed = failed + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. what
+        print("[SFTest] swings: " .. lines[#lines])
+    end
+    SF.registerSwing("sftest_swings", function(character, weapon, kind)
+        if character == p then
+            heard[#heard + 1] = kind
+            print("[SFTest] swings: heard kind=" .. kind .. " weapon=" .. tostring(weapon and weapon:getFullType()))
+        end
+    end)
+    local function finish()
+        SF.registerSwing("sftest_swings", function() end)
+        local summary = string.format("swings: %d checks, %d failed", #lines, failed)
+        print("[SFTest] " .. summary)
+        lines[#lines + 1] = summary
+        writeTestLog(lines, true)
+    end
+
+    p:setDoShove(true)
+    p:AttemptAttack(0.0)
+    local stage, shoveEnds, attackEnds = "shove", getTimestampMs() + 2000, nil
+    local function watch()
+        local now = getTimestampMs()
+        if stage == "shove" and (#heard > 0 or now > shoveEnds) then
+            check(heard[1] == "shove", "a shove made as Push Vehicle makes one is heard as a shove (heard "
+                .. tostring(heard[1]) .. ")")
+            check(#heard <= 1, "it is heard once")
+            stage, heard, attackEnds = "attack", {}, now + SWING_SECONDS * 1000
+            HaloTextHelper.addGoodText(p, "Aim and attack once")
+        elseif stage == "attack" and (#heard > 0 or now > attackEnds) then
+            check(heard[1] == "attack", "your attack is heard as an attack (heard " .. tostring(heard[1]) .. ")")
+            Events.OnTick.Remove(watch)
+            finish()
+        end
+    end
+    Events.OnTick.Add(watch)
+    return true
 end

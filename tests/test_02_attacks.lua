@@ -167,6 +167,22 @@ local function banKept()
     holding = false
     fire("OnPlayerUpdate", rider)
     check(not rider.banned, "attack hold: over, the ban is gone")
+    -- A technique's swings: a shove (the shove key, or Push Vehicle's shove) uses none up; an attack does.
+    local techniques, used = SF._Techniques, 0
+    local realOnSwing = techniques.onSwing
+    techniques.onSwing = function() used = used + 1 end
+    fire("OnWeaponSwing", rider, spear)
+    rider.shove = true
+    fire("OnPlayerUpdate", rider)
+    fire("OnPlayerAttackFinished", rider, spear)
+    rider.shove = false
+    check(used == 0, "techniques: a shove uses no swing up")
+    fire("OnWeaponSwing", rider, spear)
+    check(used == 0, "techniques: an attack is counted the tick after it starts")
+    fire("OnPlayerUpdate", rider)
+    fire("OnPlayerAttackFinished", rider, spear)
+    check(used == 1, "techniques: an attack uses a swing up")
+    techniques.onSwing = realOnSwing
     for _, name in ipairs(names) do
         Events[name].fns = before[name]
     end
