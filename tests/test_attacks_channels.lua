@@ -333,6 +333,25 @@ local function worldOnly(T, C, H)
     check(not SF.isChanneling(c, "ac_free"), "worldTick: its tick's false ends the world-side run")
 end
 
+-- hold: true for every run, or a function deciding for each caster's run (none running: false).
+local function holdPaths(T)
+    local check, SF = T.check, T.SF
+    local c = newCaster(T, 100)
+    check(SF.isHoldChannel("ac_held") and not SF.isHoldChannel("ac_free") and not SF.isHoldChannel("ac_nope"),
+        "isHoldChannel: hold = true, none, unknown")
+    check(not SF.isHoldChannel("ac_held_heavy", c), "isHoldChannel: a function's hold with no run is false")
+    SF.followChannel(c, "ac_held_heavy", nil, { heavy = true })
+    check(SF.isHoldChannel("ac_held_heavy", c), "isHoldChannel: the function holds this run (heavy)")
+    check(not SF.isHoldChannel("ac_held_heavy"), "isHoldChannel: no caster, no run, no hold")
+    SF.stopChannel(c, "ac_held_heavy", "released")
+    SF.followChannel(c, "ac_held_heavy", nil, { heavy = false })
+    check(not SF.isHoldChannel("ac_held_heavy", c), "isHoldChannel: the function lets this run go on (not heavy)")
+    SF.stopChannel(c, "ac_held_heavy", "released")
+    SF.followChannel(c, "ac_held_boom", nil, {})
+    check(not SF.isHoldChannel("ac_held_boom", c), "isHoldChannel: a failing hold function is a no")
+    SF.stopChannel(c, "ac_held_boom", "released")
+end
+
 local function channelDefs(SF, H)
     local function clientTick(_, _, _, seconds)
         H.calls[#H.calls + 1] = { seconds = seconds }
@@ -348,6 +367,9 @@ local function channelDefs(SF, H)
     SF.registerChannel("ac_free", { maxSeconds = 10, clientTick = clientTick, tick = worldTick })
     SF.registerChannel("ac_paid", { maxSeconds = 10, endurancePerSecond = 0.1, clientTick = clientTick })
     SF.registerChannel("ac_short", { maxSeconds = 2 })
+    SF.registerChannel("ac_held", { maxSeconds = 10, hold = true })
+    SF.registerChannel("ac_held_heavy", { maxSeconds = 10, hold = function(_, data) return data.heavy == true end })
+    SF.registerChannel("ac_held_boom", { maxSeconds = 10, hold = function() error("boom") end })
     SF.registerChannel("ac_roam", { maxSeconds = 10, move = false, still = false, clientTick = clientTick })
     SF.registerChannel("ac_tight", { maxSeconds = 10, move = 0.5 })
 end
@@ -368,6 +390,7 @@ local function channels(T)
         timeAndMovePaths(T, C, H)
         walkPaths(T, C, H)
         worldOnly(T, C, H)
+        holdPaths(T)
     end, function() SF.runEffect = realRun end)
 end
 

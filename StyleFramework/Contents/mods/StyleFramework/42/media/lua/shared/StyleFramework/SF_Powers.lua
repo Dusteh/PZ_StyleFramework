@@ -60,6 +60,13 @@
 --   SF.floorItemNear(x, y, z, maxWeight)   the floor item (its world object) nearest a point within a tile
 --   SF.floorItemById(x, y, z, id)    the floor item with this item id near a point
 --   SF.takeFloorItem(character, w)   moves a floor item into the character's inventory (synced); the item
+--   SF.corpsesInArea(x, y, z, radius, opts)  the corpses (IsoDeadBody) lying within radius tiles on floor z, nearest
+--                                    first. opts: sight = false (also behind a wall), wants = function(body) end,
+--                                    max = n
+--   SF.corpseId(body)                the corpse's id, the same on the server and every client (nil if none)
+--   SF.corpseById(x, y, z, id, within)  the corpse with that id within `within` tiles (default 1.5) of a point
+--   SF.removeCorpse(body)            (where the world is kept) takes the corpse out of the world, synced as the
+--                                    game's own burying does; true when it went
 --   SF.damageCharacter(attacker, c, zombieDamage, npcShare)  a zombie loses health (the kill is the attacker's), an
 --                                    NPC a share of its own (SF.damageNpc); ok, and for an NPC the result to pass to
 --                                    SF.showNpcDamage on every client
@@ -723,6 +730,69 @@ function SF.takeFloorItem(character, w)
     end
     log("floor_item_taken", { item = item:getFullType() })
     return item
+end
+
+-- Corpses -----------------------------------------------------------------------------------------------------------
+
+local function eachCorpse(square, fn)
+    local list = square and square.getStaticMovingObjects and square:getStaticMovingObjects()
+    for i = 0, (list and list:size() or 0) - 1 do
+        local o = list:get(i)
+        if o and instanceof(o, "IsoDeadBody") then fn(o) end
+    end
+end
+
+function SF.corpseId(body)
+    if not body or not body.getObjectIDAsLong then return nil end
+    local ok, id = pcall(body.getObjectIDAsLong, body)
+    return ok and tonumber(id) or nil
+end
+
+function SF.corpsesInArea(x, y, z, radius, opts)
+    opts = opts or {}
+    z = math.floor(z)
+    local cell, found, seen = getCell(), {}, {}
+    for sx = math.floor(x - radius), math.floor(x + radius) do
+        for sy = math.floor(y - radius), math.floor(y + radius) do
+            eachCorpse(cell:getGridSquare(sx, sy, z), function(b)
+                if seen[b] then return end
+                seen[b] = true
+                local dx, dy = b:getX() - x, b:getY() - y
+                local d = math.sqrt(dx * dx + dy * dy)
+                if d > radius then return end
+                if opts.wants then
+                    local ok, yes = pcall(opts.wants, b)
+                    if not (ok and yes) then return end
+                end
+                if opts.sight == false or SF.clearLine(x, y, b:getX(), b:getY(), z) then
+                    found[#found + 1] = { b = b, d = d }
+                end
+            end)
+        end
+    end
+    table.sort(found, function(a, b) return a.d < b.d end)
+    local list = {}
+    for i = 1, math.min(#found, opts.max or #found) do
+        list[i] = found[i].b
+    end
+    return list
+end
+
+function SF.corpseById(x, y, z, id, within)
+    id = tonumber(id)
+    if not id then return nil end
+    for _, b in ipairs(SF.corpsesInArea(x, y, z, within or 1.5, { sight = false })) do
+        if SF.corpseId(b) == id then return b end
+    end
+    return nil
+end
+
+function SF.removeCorpse(body)
+    local square = body and body.getSquare and body:getSquare()
+    if not square then return false end
+    square:removeCorpse(body, false)
+    log("corpse_removed", { x = square:getX(), y = square:getY(), z = square:getZ() })
+    return true
 end
 
 function SF.damageCharacter(attacker, c, zombieDamage, npcShare)

@@ -17,6 +17,10 @@
 --   SFTest.bodies()  Pooled bodies (SF.bodyToken, SF.sameBody), at once: a docile zombie spawned 2 tiles east is the
 --                    same body as its token; after the game's own IsoZombie:resetForReuse() it isn't, and a freeze
 --                    kept on it is dropped; removed from the world it isn't either. Results added to the same log.
+--   SFTest.corpses() Corpses (SF.corpsesInArea, SF.corpseById, SF.removeCorpse), at once, standing in the open:
+--                    two corpses laid 2 and 3 tiles east (the game's debug createRandomDeadBody) are found nearest
+--                    first, each has an id and is found again by it, a max of 1 gives the nearer, and removing the
+--                    nearer takes it out of the world. The other is removed too. Results added to the same log.
 --   SFTest.spawns()  The dev kit's NPC spawners (SFDevKit.spawnKind), over up to 12 s: one NPC of each NPC mod
 --                    (A-Life, Bandits, Echoes of Humanity, Knoxbound) spawned, and each found within 7 tiles as its
 --                    kind; a mod that isn't loaded is skipped. Results added to the same log. They stay in the world.
@@ -151,6 +155,49 @@ function SFTest.channel()
         writeTestLog(lines, true)
     end
     Events.OnTick.Add(tick)
+end
+
+-- Corpses ----------------------------------------------------------------------------------------------------------
+
+function SFTest.corpses()
+    local SFP = require "StyleFramework/SF_Powers"
+    local p = getSpecificPlayer(0)
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local x, y, z = p:getX(), p:getY(), p:getZ()
+    local function lay(dx)
+        local square = getCell():getGridSquare(math.floor(x) + dx, math.floor(y), math.floor(z))
+        return square and createRandomDeadBody and createRandomDeadBody(square, 0) or nil
+    end
+    local near, far = lay(2), lay(3)
+    check(near ~= nil and far ~= nil, "two corpses laid 2 and 3 tiles east")
+    if near and far then
+        local found = SFP.corpsesInArea(x, y, z, 4.5, { sight = false })
+        local iNear, iFar
+        for i, b in ipairs(found) do
+            if b == near then iNear = i elseif b == far then iFar = i end
+        end
+        check(iNear and iFar and iNear < iFar, "both found, the nearer first (" .. #found .. " corpses about)")
+        local idNear, idFar = SFP.corpseId(near), SFP.corpseId(far)
+        check(idNear ~= nil and idFar ~= nil and idNear ~= idFar, "each has its own id (" .. tostring(idNear) .. ", "
+            .. tostring(idFar) .. ")")
+        check(SFP.corpseById(far:getX(), far:getY(), z, idFar) == far, "the far one is found again by its id")
+        local one = SFP.corpsesInArea(near:getX(), near:getY(), z, 0.9, { sight = false, max = 1 })
+        check(one[1] == near and #one == 1, "a max of 1 gives the nearest")
+        check(SFP.removeCorpse(near) and SFP.corpseById(near:getX(), near:getY(), z, idNear) == nil,
+            "removing the nearer takes it out of the world")
+        SFP.removeCorpse(far)
+    end
+    local summary = string.format("Style Framework corpses: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    writeTestLog(lines, true)
+    return fails == 0
 end
 
 -- Minds, Sense, reaching --------------------------------------------------------------------------------------------

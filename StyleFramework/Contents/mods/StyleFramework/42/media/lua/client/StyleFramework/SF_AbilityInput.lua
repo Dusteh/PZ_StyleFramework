@@ -130,7 +130,7 @@ end
 local function releaseSlot(character, slot)
     if slotDown[slot] then
         local ab = SF.getAbilitySlot(character, slot)
-        if ab and SF.isHoldChannel and SF.isHoldChannel(ab.id)
+        if ab and SF.isHoldChannel and SF.isHoldChannel(ab.id, character)
             and SF.isChanneling and SF.isChanneling(character, ab.id) then
             SF.stopChannel(character, ab.id, "released")
         end

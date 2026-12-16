@@ -15,6 +15,9 @@
 --       move = 2,                               -- tiles the caster may be carried from where it began, walking or
 --                                               -- not (a push, a knockback, an animation's drift): default
 --                                               -- DRIFT_TILES; false never
+--       hold = true,                            -- the slot's key must be kept down: letting go ends it ("released").
+--                                               -- Or function(caster, data) -> that, for one cast at a time (a
+--                                               -- spell held only when heavy)
 --       tick = function(caster, target, data, seconds) end, -- the world's side, each tick; false ends it
 --       stop = function(caster, target, data, why) end,     -- the world's side, once, as it ends
 --       clientTick = function(caster, target, data, seconds) end, -- the caster's client, each tick; false ends it
@@ -107,8 +110,15 @@ function SF.isChannelAbility(id)
     return defs[id] ~= nil
 end
 
-function SF.isHoldChannel(id)
-    return defs[id] ~= nil and defs[id].hold == true
+-- Whether letting go of the key ends it: for a hold given as a function, the caster's run of it now (none: false).
+function SF.isHoldChannel(id, caster)
+    local def = defs[id]
+    if def == nil then return false end
+    if type(def.hold) ~= "function" then return def.hold == true end
+    local run = caster and here[caster] and here[caster][id]
+    if not run then return false end
+    local ok, held = pcall(def.hold, caster, run.data)
+    return ok and held == true
 end
 
 function SF.isChanneling(caster, id)

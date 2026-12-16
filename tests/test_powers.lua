@@ -41,6 +41,17 @@ local function Square(w, x, y)
     function s:getThumpableWall() return nil end
     function s:getWall() return nil end
     function s:getHoppable() return nil end
+    function s:getStaticMovingObjects()
+        local here = {}
+        for _, b in ipairs(w.corpses) do
+            if math.floor(b.x) == x and math.floor(b.y) == y then here[#here + 1] = b end
+        end
+        return listOf(here)
+    end
+    function s:removeCorpse(b, remote)
+        for i, o in ipairs(w.corpses) do if o == b then table.remove(w.corpses, i) end end
+        w.removed[#w.removed + 1] = { b = b, remote = remote }
+    end
     function s:getMovingObjects()
         local here = {}
         for _, b in ipairs(w.bodies) do
@@ -53,7 +64,8 @@ local function Square(w, x, y)
 end
 
 local function World()
-    local w = { walls = {}, busy = {}, holes = {}, hops = {}, extra = {}, squares = {}, bodies = {} }
+    local w = { walls = {}, busy = {}, holes = {}, hops = {}, extra = {}, squares = {}, bodies = {}, corpses = {},
+        removed = {} }
     function w.sq(x, y, z)
         local key = x .. "," .. y
         if z ~= 0 or w.holes[key] then return nil end
@@ -556,6 +568,46 @@ local function multiFloor(c)
     getCell = realCell
 end
 
+-- Corpses: nearest first, in sight unless not asked, wants under pcall, by id, removed through the square.
+local function Corpse(w, name, x, y, id)
+    local b = { ["corpseClass"] = "IsoDeadBody", name = name, x = x, y = y, id = id }
+    function b:getX() return self.x end
+    function b:getY() return self.y end
+    function b:getSquare() return w.sq(math.floor(self.x), math.floor(self.y), 0) end
+    if id then function b:getObjectIDAsLong() return self.id end end
+    w.corpses[#w.corpses + 1] = b
+    return b
+end
+
+local function corpses(c)
+    local w = World()
+    local realCell = getCell
+    getCell = function() return { getGridSquare = function(_, x, y, z) return w.sq(x, y, z) end } end
+    local far = Corpse(w, "far", 13.5, 10.5, 3)
+    local close = Corpse(w, "near", 11.5, 10.5, 1)
+    Corpse(w, "mid", 10.5, 12.5, 2)
+    Corpse(w, "noid", 9.0, 10.5)
+    Corpse(w, "out", 16.5, 10.5, 9)
+    w.walls["13,10"] = true
+    local function got(...) return names(SF.corpsesInArea(...)) end
+    check(got(10.5, 10.5, 0, 4) == "near,noid,mid", "powers corpses: nearest first, in sight, within radius ("
+        .. got(10.5, 10.5, 0, 4) .. ")")
+    check(got(10.5, 10.5, 0, 4, { sight = false }) == "near,noid,mid,far", "powers corpses: sight = false")
+    check(got(10.5, 10.5, 0, 4, { max = 1 }) == "near", "powers corpses: max")
+    check(got(10.5, 10.5, 0, 4, { wants = function(b) return b.name ~= "near" end }) == "noid,mid",
+        "powers corpses: wants")
+    check(got(10.5, 10.5, 0, 4, { wants = function() error("boom") end }) == "",
+        "powers corpses: a failing wants is a no")
+    check(got(10.5, 10.5, 1, 4) == "", "powers corpses: none on another floor")
+    check(SF.corpseId(close) == 1 and SF.corpseId({}) == nil and SF.corpseId(nil) == nil, "powers corpses: corpseId")
+    check(SF.corpseById(13.4, 10.4, 0, 3) == far and SF.corpseById(10.5, 10.5, 0, 3) == nil
+        and SF.corpseById(13.5, 10.5, 0, nil) == nil, "powers corpses: corpseById near the point only")
+    check(SF.removeCorpse(close) == true and #w.removed == 1 and w.removed[1].b == close
+        and w.removed[1].remote == false and got(10.5, 10.5, 0, 4) == "noid,mid", "powers corpses: removeCorpse")
+    check(SF.removeCorpse(nil) == false, "powers corpses: nothing to remove")
+    getCell = realCell
+end
+
 local function body(c)
     SF = require "StyleFramework/SF_Powers"
     P = SF._Powers
@@ -573,6 +625,7 @@ local function body(c)
     statusBodies(c)
     animals(c)
     multiFloor(c)
+    corpses(c)
     standalone(c.T)
 end
 
@@ -587,6 +640,7 @@ return function(T)
         if kind == "IsoAnimal" then return o["class"] == "IsoAnimal" end
         if kind == "IsoPlayer" then return o["class"] == "IsoPlayer" or o["class"] == "IsoAnimal" end
         if kind == "IsoZombie" then return o["class"] == "IsoZombie" end
+        if kind == "IsoDeadBody" then return o["corpseClass"] == "IsoDeadBody" end
         return was.instanceof(o, kind)
     end
     isClient, isServer = function() return false end, function() return false end

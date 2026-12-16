@@ -249,12 +249,14 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   mod's NPCs: its hits are stopped (the `sf_pacified` hit guard) and a zombie-bodied NPC drops its target (fleeing:
   walked away); Bandits' adapter also turns its hostility off and gives it a run away. `SF.reachPoint` (the
   farthest spot toward a point a body could stand: Blink, Leap; `hop` passes fences), `SF.floorItemNear`,
-  `SF.floorItemById`, `SF.takeFloorItem`, `SF.damageCharacter` (zombie/animal health or an NPC's share), and `SF.sense`
+  `SF.floorItemById`, `SF.takeFloorItem`, the corpses about a point (`SF.corpsesInArea`, `SF.corpseById`, `SF.corpseId`,
+  `SF.removeCorpse`: Awakened's Lay to Rest; in game `SFTest.corpses()`), `SF.damageCharacter` (zombie/animal health or an NPC's share), and `SF.sense`
   (zombies and NPCs outlined through walls for one local player). In game: `SFTest.minds()`.
 - **Channels** (`SF_Channels.lua`): an ability kept up after it's used, paying endurance each moment
-  (`SF.registerChannel(abilityId, { maxSeconds, endurancePerSecond, move, tick, stop, clientTick })`, started by
+  (`SF.registerChannel(abilityId, { maxSeconds, endurancePerSecond, hold, move, tick, stop, clientTick })`, started by
   the ability's server with `SF.startChannel` and its show with `SF.followChannel`). It ends when the ability is
-  used again (free, even on cooldown), the caster moves off the spot, runs out of endurance, its time is up, or
+  used again (free, even on cooldown), the key is let go (`hold`: true, or `function(caster, data)` deciding for
+  each cast), the caster moves off the spot, runs out of endurance, its time is up, or
   its tick says so. In game: `SFTest.channel()`.
 - **NPC Damage from Players** (sandbox, `StyleFramework.NpcDamageFromPlayers`, percent, default 100) scales what
   NPCs take from real players through Style Framework: `SF.damageNpc`'s share and `SF.hitNpc`'s damage
