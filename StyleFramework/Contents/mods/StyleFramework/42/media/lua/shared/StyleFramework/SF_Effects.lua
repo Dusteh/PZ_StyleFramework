@@ -214,7 +214,8 @@ end
 -- Whether a point is within an effect's range of the caster.
 function Effects.inRange(effect, caster, point)
     local dx, dy = caster:getX() - point.x, caster:getY() - point.y
-    return dx * dx + dy * dy <= effect.range * effect.range and math.abs(caster:getZ() - point.z) <= 1
+    local maxZ = SF.MAX_FLOOR_REACH or 3
+    return dx * dx + dy * dy <= effect.range * effect.range and math.abs(caster:getZ() - point.z) <= maxZ
 end
 
 -- The server's side: checks a message from (or for) a player, runs it and passes it to every client. Returns

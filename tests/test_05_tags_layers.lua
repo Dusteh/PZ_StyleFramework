@@ -127,6 +127,10 @@ local function effects()
         "effects: single player runs server, then show")
     far = Zombie(6, 30, 10)
     check(not SF.runEffect(p, "sft:burn", far) and #ran == 2, "effects: out of range is refused")
+    check(SF.runEffect(p, "sft:burn", nil, { x = p:getX() + 1, y = p:getY(), z = p:getZ() + 3 }),
+        "effects: multi-floor point within MAX_FLOOR_REACH (3 floors) is in range")
+    check(not SF.runEffect(p, "sft:burn", nil, { x = p:getX() + 1, y = p:getY(), z = p:getZ() + 4 }),
+        "effects: point beyond MAX_FLOOR_REACH (4 floors) is out of range")
     check(not SF.runEffect(p, "sft:burn", zombie, { nested = {} }), "effects: data must be flat")
 end
 
