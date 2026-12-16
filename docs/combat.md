@@ -236,6 +236,14 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   simulated health, recorded as a wound (`Health.onEngineHit`), as A-Life weighs every hit as a share; Bandits off
   the body's health on every client; anything else through its body damage (`ReduceGeneralHealth`), as a player.
   `SF.showNpcDamage(npc, result)` runs `damageShown`.
+- **Credit for powers** (`SF_Credit.lua`): the game counts neither a kill nor a favourite-weapon hit for anything but
+  its own weapon and car hits (`Kill()` adds no kill; the Favourite Weapon is a hit count, the player's mod data
+  `Fav:<weapon's name>`, kept by `XpUpdate.onWeaponHitXp`). `SF.damageCharacter`, `SF.damageNpc` and `SF.killNpc`
+  credit a real player with each strike (towards the weapon in their hands, `SF.creditItem`: main hand, else the
+  other; none bare-handed) and each zombie-bodied kill; `SF.killCharacter(attacker, c, opts)` is `c:Kill(attacker)`
+  with the kill credited, for a power that kills outright; `SF.creditHit(attacker, c, killed, opts)` for one that
+  sets health itself. `opts.noFavourite`: a bonus on a weapon hit the game counted already. Kept where the world is,
+  and passed to the attacker's own client (`sf:credit`). Never for striking a player. In game: `SFTest.credit()`.
 - **Powers** (`SF_Powers.lua`), for abilities that reach into the world, the same for zombies and every NPC mod:
   `SF.charactersInArea(x, y, z, radius, opts)` (a circle or a cone, in sight by default, `mindful` to skip the
   mindless: zombies, whose minds are gone, never answer a power of the mind), `SF.clearLine` (over low fences, walls and gates, never tall

@@ -29,11 +29,16 @@
 --                    the slot. Your slots are put back, and the picker is left open on slot 1. Same log.
 --   SFTest.swings()  Swing handlers (SF.registerSwing), 15 seconds: a shove made as Push Vehicle makes one must be
 --                    heard as a shove; then aim and attack once, which must be heard as an attack. Same log.
+--   SFTest.credit()  Credit for powers (SF_Credit.lua), at once: with a crowbar in hand, SF.damageCharacter on a
+--                    zombie a tile in front counts one strike towards the crowbar as favourite weapon and no kill;
+--                    a killing one counts in Zombies Killed too. Your hands, kills and favourite counts are put back.
+--                    Same log, "credit: N checks, 0 failed".
 --   SFTest.hotbarPair()  Paired hotbar slots (SF_HotbarPairs.lua), 10 seconds: a crowbar paired with a torch; its key's
 --                    work (SF.equipPair) puts the crowbar in the main hand and the torch in the other, and again puts
 --                    both away. Your hands and pairs are put back, the two items removed. Same log.
 local SF = require "StyleFramework/SF_Attacks"
 require "StyleFramework/SF_Abilities"
+require "StyleFramework/SF_Powers"
 
 local SFTest = SFTest
 local writeTestLog = SFTest._writeTestLog
@@ -655,6 +660,50 @@ function SFTest.swings()
     return true
 end
 
+function SFTest.credit()
+    local p = getSpecificPlayer(0)
+    if not p then print("[SFTest] no player 0") return false end
+    local lines, failed = {}, 0
+    local function check(ok, what)
+        if not ok then failed = failed + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. what
+        print("[SFTest] credit: " .. lines[#lines])
+    end
+    local inv, modData = p:getInventory(), p:getModData()
+    local handWas, offWas, killsWas = p:getPrimaryHandItem(), p:getSecondaryHandItem(), p:getZombieKills()
+    local crowbar = inv:AddItem("Base.Crowbar")
+    p:setPrimaryHandItem(crowbar)
+    p:setSecondaryHandItem(nil)
+    local key = "Fav:" .. crowbar:getScriptItem():getDisplayName()
+    local favWas = modData[key]
+    check(SF.creditItem(p) == crowbar, "the crowbar in hand is the weapon credited")
+    local f = p:getForwardDirection()
+    local list = addZombiesInOutfit(math.floor(p:getX() + f:getX() * 1.5), math.floor(p:getY() + f:getY() * 1.5),
+        p:getZ(), 1, "Generic01", 50)
+    local zed = list and list:size() > 0 and list:get(0) or nil
+    if zed then
+        zed:setUseless(true)
+        zed:setHealth(1)
+        SF.damageCharacter(p, zed, 0.2, 0)
+        check(p:getZombieKills() == killsWas and (modData[key] or 0) == (favWas or 0) + 1,
+            "a strike that doesn't kill: one towards the crowbar, no kill")
+        SF.damageCharacter(p, zed, 10, 0)
+        check(zed:isDead() and p:getZombieKills() == killsWas + 1 and (modData[key] or 0) == (favWas or 0) + 2,
+            "a killing one: counted in Zombies Killed (" .. tostring(p:getZombieKills() - killsWas) .. ")")
+    else
+        lines[#lines + 1] = "skip couldn't spawn a zombie"
+    end
+    p:setZombieKills(killsWas)
+    modData[key] = favWas
+    p:setPrimaryHandItem(handWas)
+    p:setSecondaryHandItem(offWas)
+    inv:Remove(crowbar)
+    local summary = string.format("credit: %d checks, %d failed", #lines, failed)
+    print("[SFTest] " .. summary)
+    lines[#lines + 1] = summary
+    writeTestLog(lines, true)
+    return failed == 0
+end
 
 function SFTest.hotbarPair()
     local p = getSpecificPlayer(0)

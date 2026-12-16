@@ -24,6 +24,7 @@
 --                                    player's share is scaled by SF.npcDamageScale (NPC Damage from Players)
 --   SF.npcWouldDie(npc, attacker, share)  whether SF.damageNpc with the same would kill it
 --   SF.killNpc(npc, attacker)        kills it its kind's way, whatever its health: true once it's dead
+--                                    (both credit a player with the strike and kill: SF.creditHit, SF_Credit.lua)
 --   SF.showNpcDamage(npc, result)    its kind's damageShown, on a client
 --   SF.characterUnderCursor(character, wants)  for a local mouse player: the living character whose body is under
 --                                    the mouse cursor (its feet, or any part of it up to head height), nearest
@@ -284,17 +285,27 @@ function api.npcWouldDie(npc, attacker, share)
     return share > 0 and share >= SF.npcHealthShare(npc)
 end
 
-function api.killNpc(npc, attacker)
+-- Both credit a player with the strike and the kill (SF.creditHit, SF_Credit.lua).
+function api.killNpc(npc, attacker, opts)
     if not npc or npc:isDead() or not SF.isNpc(npc) then return false end
     Npcs.callKind(npc, "damage", npc, attacker, 1)
     if not npc:isDead() then npc:Kill(attacker) end
     if SF.trace then
         print("[StyleFramework] npc_killed mod=" .. tostring(SF.npcKind(npc)))
     end
+    if SF.creditHit then SF.creditHit(attacker, npc, true, opts) end
     return npc:isDead()
 end
 
-function api.damageNpc(npc, attacker, share)
+local damageNpc
+
+function api.damageNpc(npc, attacker, share, opts)
+    local ok, result = damageNpc(npc, attacker, share)
+    if ok and SF.creditHit then SF.creditHit(attacker, npc, npc:isDead(), opts) end
+    return ok, result
+end
+
+damageNpc = function(npc, attacker, share)
     if not npc or npc:isDead() then
         return false, "dead"
     end

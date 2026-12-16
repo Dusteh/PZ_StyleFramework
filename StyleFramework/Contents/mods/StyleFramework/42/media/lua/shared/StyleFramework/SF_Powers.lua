@@ -67,9 +67,10 @@
 --   SF.corpseById(x, y, z, id, within)  the corpse with that id within `within` tiles (default 1.5) of a point
 --   SF.removeCorpse(body)            (where the world is kept) takes the corpse out of the world, synced as the
 --                                    game's own burying does; true when it went
---   SF.damageCharacter(attacker, c, zombieDamage, npcShare)  a zombie loses health (the kill is the attacker's), an
---                                    NPC a share of its own (SF.damageNpc); ok, and for an NPC the result to pass to
---                                    SF.showNpcDamage on every client
+--   SF.damageCharacter(attacker, c, zombieDamage, npcShare, opts)  a zombie loses health (the kill is the
+--                                    attacker's), an NPC a share of its own (SF.damageNpc); ok, and for an NPC the
+--                                    result to pass to SF.showNpcDamage on every client. A player is credited with
+--                                    the strike and the kill (SF.creditHit, SF_Credit.lua; opts as it takes)
 --
 -- An NPC kind (SF.registerNpcKind) may add, for its NPCs:
 --   knockDown(npc, attacker)          true when it knocked it down its own way
@@ -82,6 +83,7 @@
 local SF = require "StyleFramework/SF_Npcs"
 require "StyleFramework/SF_Environment"
 local Statuses = require "StyleFramework/SF_Statuses"
+require "StyleFramework/SF_Credit"
 local Npcs = SF._Npcs
 
 local Powers = {}
@@ -795,12 +797,12 @@ function SF.removeCorpse(body)
     return true
 end
 
-function SF.damageCharacter(attacker, c, zombieDamage, npcShare)
+function SF.damageCharacter(attacker, c, zombieDamage, npcShare, opts)
     if not c or c:isDead() then
         return false
     end
     if SF.isNpc(c) then
-        local ok, result = SF.damageNpc(c, attacker, npcShare or 0)
+        local ok, result = SF.damageNpc(c, attacker, npcShare or 0, opts)
         return ok, ok and result or nil
     end
     if SF.isAnimal(c) then
@@ -819,6 +821,7 @@ function SF.damageCharacter(attacker, c, zombieDamage, npcShare)
         else
             c:setHealth(health)
         end
+        SF.creditHit(attacker, c, false, opts)
         return true
     end
     if not instanceof(c, "IsoZombie") or (zombieDamage or 0) <= 0 then
@@ -826,9 +829,10 @@ function SF.damageCharacter(attacker, c, zombieDamage, npcShare)
     end
     local health = c:getHealth() - zombieDamage
     if health <= 0 then
-        c:Kill(attacker)
+        SF.killCharacter(attacker, c, opts)
     else
         c:setHealth(health)
+        SF.creditHit(attacker, c, false, opts)
     end
     return true
 end
