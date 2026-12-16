@@ -1,6 +1,8 @@
--- The ability picker: every ability the player knows, under its mod's group; put one in the target slot (or any),
--- use it, and go back. Opened on a slot, what's in it is picked, its group first and open; the others start folded, and
--- a click on a group (or the Save or Use button on one, for a controller) folds or opens it. The old Abilities tab,
+-- The ability picker: every ability the player knows, under its mod's group; Save puts the picked one in the target
+-- slot and goes back, Clear empties the slot, Cancel goes back. Opened without a slot (the Abilities key,
+-- SF.toggleAbilities) it only lists them: Save and Clear have nothing to fill. Opened on a slot, what's in it is picked,
+-- its group first and open; the others start folded, and a click on a group (or the Save button on one, for a
+-- controller) folds or opens it. The old Abilities tab,
 -- folded into the Styles page (SF_StylePage.lua) as a sub-view; the page requires this module and makes one with
 -- SFAbilityPicker:new(x, y, page). Loading it only defines the class.
 require "StyleFramework/SF_Abilities"
@@ -144,21 +146,8 @@ function SFAbilityPicker:createChildren()
     self.powerTrackW = self.width - (stepBtnW + 6) * 2
     self.draggingPower = false
     local row1 = self.powerTrackY + self.powerTrackH + 6 + PAD
-    local count = SF.ABILITY_SLOTS + 1
-    local w = math.floor((self.width - PAD * (count + 1)) / count)
-    self.slotButtons = {}
-    for slot = 1, SF.ABILITY_SLOTS do
-        local b = ISButton:new(PAD + (w + PAD) * (slot - 1), row1, w, BUTTON_HGT, "", self, SFAbilityPicker.onSlot)
-        b:initialise()
-        b.slot = slot
-        self:addChild(b)
-        self.slotButtons[slot] = b
-    end
-    self.useButton = ISButton:new(PAD + (w + PAD) * SF.ABILITY_SLOTS, row1, w, BUTTON_HGT,
-        getText("UI_SF_Abilities_Use"), self, SFAbilityPicker.onUse)
-    self.useButton:initialise()
-    self:addChild(self.useButton)
-    -- When the target hotkey is known (opened from a SF HK row), Save/Clear/Cancel replace the slot row.
+    -- The one button row. (A second row of per-slot buttons and Use, for opening without a slot, used to share its
+    -- place and could show over it: it's gone, the slots' own rows on the page open the picker on a slot.)
     local third = math.floor((self.width - PAD * 2) / 3)
     self.saveButton = ISButton:new(0, row1, third, BUTTON_HGT, getText("UI_SF_Save"), self, SFAbilityPicker.onSave)
     self.saveButton:initialise()
@@ -431,20 +420,8 @@ function SFAbilityPicker:updateButtons()
     local targeted = self.slot ~= nil
     local group = self:selectedGroup()
     local fold = group and getText(group.open and "UI_SF_Abilities_Fold" or "UI_SF_Abilities_Unfold")
-    for slot, b in ipairs(self.slotButtons) do
-        local here = player and ability and SF.getAbilitySlotId(player, slot) == ability.id
-        b:setTitle(getText(here and "UI_SF_Abilities_ClearSlot" or "UI_SF_Abilities_SetSlot", slot))
-        b:setEnable(ability ~= nil)
-        b:setVisible(not targeted)
-    end
-    self.useButton:setTitle(fold or getText("UI_SF_Abilities_Use"))
-    self.useButton:setEnable(group ~= nil
-        or ability ~= nil and player ~= nil and SF.abilityCooldownLeft(player, ability.id) <= 0)
-    self.useButton:setVisible(not targeted)
-    self.saveButton:setVisible(targeted)
     self.saveButton:setTitle(fold or getText("UI_SF_Save"))
-    self.saveButton:setEnable(group ~= nil or ability ~= nil)
-    self.clearButton:setVisible(targeted)
+    self.saveButton:setEnable(group ~= nil or ability ~= nil and player ~= nil and targeted)
     self.clearButton:setEnable(self:assignedId() ~= nil)
     if targeted then
         if self.targetItem then
@@ -457,7 +434,6 @@ function SFAbilityPicker:updateButtons()
             self.saveButton:setTooltip(getText("UI_SF_PickerSave_tooltip", self.slot))
         end
     end
-    self.cancelButton:setVisible(targeted)
     self:updatePowerControls()
 end
 
@@ -474,32 +450,6 @@ function SFAbilityPicker:onClick(row)
         self:toggle(row)
     else
         self:onSelect(row)
-    end
-end
-
-function SFAbilityPicker:onSlot(button)
-    local player, ability = self:player(), self:selectedAbility()
-    if not player or not ability then
-        return
-    end
-    if SF.getAbilitySlotId(player, button.slot) == ability.id then
-        SF.setAbilitySlot(player, button.slot, nil)
-    else
-        SF.setAbilitySlot(player, button.slot, ability.id)
-    end
-    self:refresh(true)
-    self.page:refresh(true)
-end
-
-function SFAbilityPicker:onUse()
-    local group = self:selectedGroup()
-    if group then
-        self:toggle(group)
-        return
-    end
-    local player, ability = self:player(), self:selectedAbility()
-    if player and ability then
-        SF.useAbilityWithFeedback(player, ability.id)
     end
 end
 
@@ -677,16 +627,7 @@ function SFAbilityPicker:render()
 end
 
 function SFAbilityPicker:rebuildJoypadButtons()
-    local row = {}
-    if self.slot then
-        row = { self.saveButton, self.clearButton, self.cancelButton }
-    else
-        for slot = 1, SF.ABILITY_SLOTS do
-            if self.slotButtons[slot] then row[#row + 1] = self.slotButtons[slot] end
-        end
-        if self.useButton then row[#row + 1] = self.useButton end
-    end
-    setJoypadRows(self, { row, { self.backButton } })
+    setJoypadRows(self, { { self.saveButton, self.clearButton, self.cancelButton }, { self.backButton } })
 end
 
 function SFAbilityPicker:onGainJoypadFocus(joypadData)
@@ -711,10 +652,6 @@ end
 function SFAbilityPicker:onJoypadDown(button, joypadData)
     if Joypad and button == Joypad.BButton then
         if self.slot then self:onCancel() else self:onBack() end
-        return
-    end
-    if Joypad and button == Joypad.XButton and not self.slot and self.useButton and self.useButton:isEnabled() then
-        self:onUse()
         return
     end
     if ISPanelJoypad.onJoypadDown then ISPanelJoypad.onJoypadDown(self, button, joypadData) end

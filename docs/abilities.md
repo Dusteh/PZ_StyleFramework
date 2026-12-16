@@ -10,12 +10,11 @@ has the full call in its header.
 - **One set of slots for every mod.** Three slots, used with `,` `.` `/` by default (Options > Mods > Style
   Framework). Any ability the player knows, from any mod, goes in any slot; an ability is in one slot at most.
 - **Nothing is slotted for the player.** Coming to know an ability says so once over their head ("New ability: ...",
-  with the Abilities key); they put it in a slot in the **Styles tab's ability picker** (the Abilities key once bound,
-  "Abilities" on the right-click menu once one is known, or a SF HK row's ability button). The picker lists every known
-  ability under its mod's group, with its cost and cooldown, a button per slot and a Use button (for controller
-  players), and scrolls with the mouse wheel. Opened from a SF HK row the target hotkey is known, so **Save / Clear /
-  Cancel** replace the slot row: the ability in that slot is picked when it opens, Save puts the picked one there (the
-  same one again changes nothing) and Clear empties it. That ability's group comes first and open; the others are folded
+  with the Abilities key); they put it in a slot in the **Styles tab's ability picker**, opened by a SF HK row's ability
+  button (the Abilities key, once bound, opens it on no slot, to look through). The picker lists every known ability
+  under its mod's group, with its cost and cooldown, and scrolls with the mouse wheel. Its one button row is **Save /
+  Clear / Cancel**: the ability in the row's slot is picked when it opens, Save puts the picked one there (the same one
+  again changes nothing) and Clear empties it; opened on no slot, Save and Clear have nothing to fill. That ability's group comes first and open; the others are folded
   until clicked. A mod can open
   it on its own group (`SF.toggleAbilities(character, group)`).
 - **The Styles tab is the one page.** `client/StyleFramework/SF_StylePage.lua` shows a section per input — Attack,

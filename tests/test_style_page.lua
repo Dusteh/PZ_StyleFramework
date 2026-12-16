@@ -221,14 +221,9 @@ local function callbacks(k)
     ap:refresh(true)
     ap.list.selected = 2
     ap:onSelect(ap.list.items[2].item)
-    check(ap.selected.id == "spt_alpha" and ap.slotButtons[1].enabled and ap.slotButtons[1].visible and
-        not ap.saveButton.visible, "style page picker: selecting a row picks it; no target slot shows the slot row")
-    ap:onSlot(ap.slotButtons[1])
-    check(SF.getAbilitySlotId(k.p, 1) == "spt_alpha" and fake.refreshed[#fake.refreshed] == "true",
-        "style page picker: a slot button puts it there and refreshes the page")
-    check(ap.slotButtons[1].title == "UI_SF_Abilities_ClearSlot 1", "style page picker: then it offers Clear")
-    ap:onSlot(ap.slotButtons[1])
-    check(SF.getAbilitySlotId(k.p, 1) == nil, "style page picker: pressed again, it clears the slot")
+    check(ap.selected.id == "spt_alpha" and ap.slotButtons == nil and ap.useButton == nil
+        and not ap.saveButton.enabled and not ap.clearButton.enabled,
+        "style page picker: selecting a row picks it; with no target slot there's one row, nothing to save into")
     ap.slot = 2
     ap:onSave()
     check(SF.getAbilitySlotId(k.p, 2) == "spt_alpha" and fake.views[#fake.views] == "main",
@@ -237,7 +232,7 @@ local function callbacks(k)
     check(SF.getAbilitySlotId(k.p, 2) == "spt_alpha" and #fake.views == 2,
         "style page picker: Save with the same ability keeps it in the slot and goes back")
     ap:refresh(true)
-    check(ap.clearButton.visible and ap.clearButton.enabled, "style page picker: Clear is offered on a filled slot")
+    check(ap.clearButton.visible ~= false and ap.clearButton.enabled, "style page picker: Clear is offered on a filled slot")
     ap:onClear()
     check(SF.getAbilitySlotId(k.p, 2) == nil, "style page picker: Clear empties the slot")
     ap:onBack()

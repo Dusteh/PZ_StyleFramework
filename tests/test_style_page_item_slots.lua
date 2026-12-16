@@ -94,7 +94,7 @@ return function(T)
         page.mainButtons.itemSlot1.ability.onclick(page)
         local ap = page.abilityPicker
         check(page.view == "abilities" and ap.targetItem == staff and ap.slot == 1
-            and ap.saveButton.visible == true and ap.slotButtons[1].visible == false,
+            and ap.saveButton.visible ~= false and ap.slotButtons == nil,
             "style page item slots: clicking slot 1 opens ability picker in item-slot mode")
 
         -- Select spis_bolt and save -> binds slot 1 and returns to main view.

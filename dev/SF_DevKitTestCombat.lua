@@ -22,7 +22,8 @@
 --   SFTest.cooldownBar()  The overhead cooldown bar, 6 seconds, with an ability in a slot: a pretend cooldown and two
 --                    lines of text over your head, for you to see they don't touch. Zoom in and out meanwhile. Same
 --                    log.
---   SFTest.abilityPicker()  The Styles tab's ability picker, at once, with two abilities known: opened on slot 1 with
+--   SFTest.abilityPicker()  The Styles tab's ability picker, at once, with two abilities known: one button row (Save,
+--                    Clear, Cancel); opened on slot 1 with
 --                    the last one in it, that one is picked and its group is first and open; Save keeps it; Clear
 --                    empties
 --                    the slot. Your slots are put back, and the picker is left open on slot 1. Same log.
@@ -362,6 +363,9 @@ local function pickerSteps(p, page, id, check)
     local picker = page.abilityPicker
     SF.setAbilitySlot(p, 1, id)
     page:openAbilities(1)
+    check(picker.slotButtons == nil and picker.useButton == nil and picker.saveButton:isVisible()
+        and picker.clearButton:isVisible() and picker.cancelButton:isVisible(),
+        "one button row: Save, Clear, Cancel (no slot buttons under it)")
     local top, picked = picker.list.items[1].item, picker.list.items[picker.list.selected]
     check(top.head == true and top.open == true and top.group == SF.getAbility(id).group,
         "its group is first and open (" .. tostring(top.group) .. ")")

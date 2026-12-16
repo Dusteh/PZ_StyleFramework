@@ -102,9 +102,9 @@ local function pickerSave(T)
     check(zapRow ~= nil, "picker: the known ability is listed")
     ap.list.selected = zapRow
     ap:onSelect(ap.list.items[zapRow].item)
-    check(ap.saveButton.visible and ap.cancelButton.visible and ap.saveButton.enabled and
-        not ap.slotButtons[3].visible and not ap.useButton.visible,
-        "picker: with a known hotkey, Save/Cancel replace the slot row")
+    check(ap.saveButton.visible ~= false and ap.cancelButton.visible ~= false and ap.saveButton.enabled and
+        ap.slotButtons == nil and ap.useButton == nil,
+        "picker: with a known hotkey, Save/Clear/Cancel are its one button row")
     ap:onCancel()
     check(SFApi.getAbilitySlotId(p, 3) == nil and page.view == "main", "picker: Cancel changes nothing, goes back")
     page:openAbilities(3)
@@ -140,8 +140,9 @@ local function pickerDraw(T, k)
         "page: the HK row shows the slotted ability (" .. page.mainButtons.hk3.ability.title .. ")")
     local drew, derr = pcall(function()
         page:openAbilities(nil, "UI_SFT_G1")
-        check(page.abilityPicker.slotButtons[1].visible and not page.abilityPicker.saveButton.visible,
-            "picker: with no target hotkey, the slot row shows")
+        check(page.abilityPicker.slotButtons == nil and page.abilityPicker.saveButton.visible ~= false
+            and not page.abilityPicker.saveButton.enabled,
+            "picker: with no target hotkey, the same one row shows, with nothing to save into")
         for _, row in ipairs(page.abilityPicker.list.items) do
             page.abilityPicker.drawRow(page.abilityPicker.list, 0, row, false)
         end
