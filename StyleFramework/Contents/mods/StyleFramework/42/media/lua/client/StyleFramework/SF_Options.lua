@@ -24,7 +24,7 @@ if not SFO.openKey then
     -- Abilities (SF_Abilities.lua): one key per slot, shared by every mod's abilities, and the Abilities window.
     -- , . /: keys the game leaves unbound, side by side under the right hand (Awakened's spell keys before the
     -- slots moved here, so its players keep them). The Abilities window is unbound by default (K is Open Styles);
-    -- the Abilities tab and the right-click menu open it too.
+    -- the Abilities tab opens it too.
     SFO.abilityKeys = {
         options:addKeyBind("ability1", getText("UI_SF_Options_Ability1"), Keyboard.KEY_COMMA,
             "UI_SF_Options_Ability_tooltip"),

@@ -1,7 +1,7 @@
 -- Adds the Styles page (SF_StylePage.lua) as a tab of each local player's character info window, after its own
 -- tabs, and opens it with the Open Styles key (SF_Options.lua; K by default). The abilities live in the Styles
--- page's own picker (the old Abilities tab and window are gone); SF.toggleAbilities / SF.openAbilitiesTab and the
--- right-click "Abilities" entry open that picker, so mods that called them keep working.
+-- page's own picker (the old Abilities tab and window are gone); SF.toggleAbilities / SF.openAbilitiesTab open that
+-- picker, so mods that called them keep working. (There's no right-click entry for it: the Styles tab is the way in.)
 local SFStylePage = require "StyleFramework/SF_StylePage"
 local SF = require "StyleFramework/SF_Abilities"
 local SFO = require "StyleFramework/SF_Options"
@@ -123,17 +123,6 @@ local function onKeyPressed(key)
         window:toggleView(tabName())
     end
 end
-
--- "Abilities" on the right-click menu once one is known: opens the Styles tab's picker.
-Events.OnFillWorldObjectContextMenu.Add(function(playerNum, context, _, test)
-    if test then
-        return
-    end
-    local character = getSpecificPlayer(playerNum)
-    if character and #SF.knownAbilities(character) > 0 then
-        context:addOption(getText("UI_SF_Abilities_Title"), character, SF.toggleAbilities)
-    end
-end)
 
 Events.OnGameStart.Add(install)
 Events.OnCreatePlayer.Add(onCreatePlayer)
