@@ -169,6 +169,9 @@ function SF.clearLine(x0, y0, x1, y1, z0, z1)
     local ux, uy = dx / length, dy / length
     local curZ = z0
     local travelled = 0
+    -- The square the line is in, by its place: above the ground, a square no floor was ever put on doesn't exist
+    -- (open air off a roof or balcony), and the line goes on through it (SF.flightBlocks).
+    local qx, qy = math.floor(x0), math.floor(y0)
     while travelled < length do
         travelled = math.min(travelled + Powers.LINE_STEP, length)
         local nx, ny = x0 + ux * travelled, y0 + uy * travelled
@@ -178,26 +181,18 @@ function SF.clearLine(x0, y0, x1, y1, z0, z1)
                 return false
             end
             curZ = nextZ
-            square = cell:getGridSquare(math.floor(nx), math.floor(ny), curZ)
-            if not square then
-                return false
-            end
+            qx, qy = math.floor(nx), math.floor(ny)
         end
-        local next = cell:getGridSquare(math.floor(nx), math.floor(ny), curZ)
-        if not next then
-            return false
-        end
-        if next ~= square then
-            local mx, my = math.floor(nx) - square:getX(), math.floor(ny) - square:getY()
-            local stepX = mx ~= 0 and cell:getGridSquare(square:getX() + mx, square:getY(), curZ) or nil
-            if mx ~= 0 and (not stepX or SF.edgeBlocks(square, stepX, mx, 0)) then
+        local nqx, nqy = math.floor(nx), math.floor(ny)
+        if nqx ~= qx or nqy ~= qy then
+            local mx, my = nqx - qx, nqy - qy
+            if mx ~= 0 and SF.flightBlocks(qx, qy, curZ, mx, 0) then
                 return false
             end
-            local from = stepX or square
-            if my ~= 0 and SF.edgeBlocks(from, next, 0, my) then
+            if my ~= 0 and SF.flightBlocks(qx + mx, qy, curZ, 0, my) then
                 return false
             end
-            square = next
+            qx, qy = nqx, nqy
         end
     end
     if curZ ~= z1 then

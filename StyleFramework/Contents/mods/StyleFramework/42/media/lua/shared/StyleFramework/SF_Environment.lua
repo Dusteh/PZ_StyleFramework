@@ -140,6 +140,32 @@ function SF.edgeBlocks(from, to, dx, dy)
     return false
 end
 
+-- Whether something flying crosses the edge from square x, y, z one step dx, dy (one axis): SF.edgeBlocks where
+-- both squares exist. Above the ground, a square no floor or object was ever put on doesn't exist (open air off a
+-- roof's edge): nothing stands on an edge such a square would own, so only the other square's own edge counts, high
+-- (a wall, a closed window or door) stopping it and low (a parapet, a fence) not.
+function SF.flightBlocks(x, y, z, dx, dy)
+    if (dx == 0) == (dy == 0) then
+        return false
+    end
+    local cell = getCell()
+    local from, to = cell:getGridSquare(x, y, z), cell:getGridSquare(x + dx, y + dy, z)
+    if from and to then
+        return SF.edgeBlocks(from, to, dx, dy)
+    end
+    local owner = (dx > 0 or dy > 0) and to or from
+    if not owner then
+        return false
+    end
+    local objects = owner:getObjects()
+    for i = 0, objects:size() - 1 do
+        if edgeHeight(objects:get(i), dy ~= 0) == "high" then
+            return true
+        end
+    end
+    return false
+end
+
 local HEALTH_CLASSES = { "IsoBarricade", "IsoDoor", "IsoWindow", "IsoThumpable" }
 
 local function hasHealth(obj)

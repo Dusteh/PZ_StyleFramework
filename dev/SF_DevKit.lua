@@ -20,6 +20,11 @@
 --   SFDevKit.aimWatch(seconds)   for that long (default 15), each half second while you hold the aim: where a
 --                                projectile would go (SF.abilityAimPoint), and how many degrees its way is off the
 --                                game's own aim (getAimVector). A few degrees at most when it matches the reticle.
+--   SFDevKit.edges(radius)       every wall-like edge within radius tiles (default 3) of you, on your floor: its
+--                                objects' tile names and the flags that decide whether a bolt passes (Hoppable,
+--                                TallHoppable, Wall, collide, IsLow, halfheight, the object's class), and Style
+--                                Framework's verdict (SF.edgeBlocks: blocks or passes, low or not). Stand by an edge
+--                                a bolt wrongly stops at (or passes) and send the lines
 --   SFDevKit.spawnNpc()          a friendly A-Life NPC 3 tiles east (needs Project A-Life); nil, why otherwise. Its
 --                                tests hurt it, and a hurt NPC may still turn on you
 --   (death report)               when the player dies, Zomboid/Lua/DeathReport.log (and the console): the last
@@ -385,6 +390,64 @@ function SFDevKit.dodge(dir)
 end
 
 -- Watches the aim: projectile point against the game's aim vector, twice a second.
+function SFDevKit.edges(radius)
+    require "StyleFramework/SF_Environment"
+    local p = getSpecificPlayer(0)
+    local r = tonumber(radius) or 3
+    local cx, cy, z = math.floor(p:getX()), math.floor(p:getY()), math.floor(p:getZ())
+    local cell = getCell()
+    local function flags(obj, north)
+        local props = obj:getProperties()
+        local side = north and "N" or "W"
+        local out = {}
+        for _, name in ipairs({ "Hoppable", "TallHoppable", "Wall", "collide", "door", "window" }) do
+            local ok, has = pcall(function() return props:has(IsoFlagType[name .. side]) end)
+            if ok and has then out[#out + 1] = name .. side end
+        end
+        for _, name in ipairs({ "halfheight", "WallNW", "WallSE" }) do
+            local ok, has = pcall(function() return props:has(IsoFlagType[name]) end)
+            if ok and has then out[#out + 1] = name end
+        end
+        for _, name in ipairs({ "IsLow", "WallType", "RoofWallStart", "CustomName", "GroupName" }) do
+            local ok, value = pcall(function() return props:has(name) and props:get(name) end)
+            if ok and value then out[#out + 1] = name .. "=" .. tostring(value) end
+        end
+        return table.concat(out, ",")
+    end
+    local shown = 0
+    for x = cx - r, cx + r do
+        for y = cy - r, cy + r do
+            local sq = cell:getGridSquare(x, y, z)
+            for _, edge in ipairs({ { 0, -1, true, "north" }, { -1, 0, false, "west" } }) do
+                local other = sq and cell:getGridSquare(x + edge[1], y + edge[2], z)
+                if sq and other then
+                    local parts = {}
+                    local objects = sq:getObjects()
+                    for i = 0, objects:size() - 1 do
+                        local obj = objects:get(i)
+                        local f = flags(obj, edge[3])
+                        if f ~= "" then
+                            local sprite = obj:getSprite() and obj:getSprite():getName() or "?"
+                            local class = tostring(obj:getClass()):match("[%w_]+$") or "?"
+                            parts[#parts + 1] = sprite .. " (" .. class .. ": " .. f .. ")"
+                        end
+                    end
+                    local blocked = other:isBlockedTo(sq)
+                    if #parts > 0 or blocked then
+                        shown = shown + 1
+                        local dx, dy = -edge[1], -edge[2] -- from the neighbour into this square
+                        say(string.format("edge %s of %d,%d,%d (you +%d,+%d): game %s; bolt %s, low %s; %s",
+                            edge[4], x, y, z, x - cx, y - cy, blocked and "blocked" or "open",
+                            SF.edgeBlocks(other, sq, dx, dy) and "STOPS" or "passes",
+                            tostring(SF.lowEdge(other, sq, dx, dy)), table.concat(parts, "; ")))
+                    end
+                end
+            end
+        end
+    end
+    say(string.format("edges: %d within %d tiles of %d,%d,%d", shown, r, cx, cy, z))
+end
+
 function SFDevKit.aimWatch(seconds)
     local p = getSpecificPlayer(0)
     local untilMs = getTimestampMs() + (tonumber(seconds) or 15) * 1000

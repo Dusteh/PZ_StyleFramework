@@ -498,21 +498,31 @@ local function multiFloor(c)
     zLow.z = 0
     function zLow:getZ() return self.z end
     local solidAt = {}
+    local airAt = {} -- "x,y,z": no square at all there (open air off a roof's edge)
+    local edgeAt = {} -- "x,y,z": what stands on that square's west edge: "HoppableW" (low) or "collideW" (a wall)
     local realCell = getCell
     local function mkSq(x, y, z)
         if z == 0 then return w.sq(x, y, 0) end
+        if airAt[x .. "," .. y .. "," .. z] then return nil end
         local sq = { x = x, y = y, z = z }
         function sq:getX() return self.x end
         function sq:getY() return self.y end
         function sq:getZ() return self.z end
-        function sq:isBlockedTo() return false end
+        function sq:isBlockedTo(other)
+            local east = other.x > self.x and other or self
+            return edgeAt[east.x .. "," .. east.y .. "," .. east.z] ~= nil
+        end
         function sq:isStairBlockedTo() return false end
         function sq:getDoorOrWindow() return nil end
         function sq:getGarageDoor() return nil end
         function sq:getThumpableWall() return nil end
         function sq:getWall() return nil end
         function sq:getHoppable() return nil end
-        function sq:getObjects() return listOf({}) end
+        function sq:getObjects()
+            local flag = edgeAt[self.x .. "," .. self.y .. "," .. self.z]
+            if not flag then return listOf({}) end
+            return listOf({ { getProperties = function() return { has = function(_, f) return f == flag end } end } })
+        end
         function sq:getMovingObjects() return listOf({}) end
         function sq:isFree() return true end
         function sq:TreatAsSolidFloor() return solidAt[self.x .. "," .. self.y .. "," .. self.z] == true end
@@ -521,6 +531,18 @@ local function multiFloor(c)
     getCell = function() return { getGridSquare = function(_, x, y, z) return mkSq(x, y, z) end } end
     check(SF.clearLine(50.5, 50.5, 54.5, 50.5, 1, 0) == true,
         "powers 3d: clearLine passes down a floor over open air")
+    -- Off a roof (50 to 52 on floor 1): past its edge there's no square at all, and the line goes on down through it,
+    -- over a low wall on the edge, not through a high one.
+    for x = 53, 60 do airAt[x .. ",50,1"] = true end
+    check(SF.clearLine(50.5, 50.5, 57.5, 50.5, 1, 0) == true,
+        "powers 3d: clearLine goes off a roof's edge into open air and down")
+    check(SF.clearLine(50.5, 50.5, 57.5, 50.5, 1) == true, "powers 3d: and on, level, through the open air")
+    edgeAt["52,50,1"] = "HoppableW"
+    check(SF.clearLine(50.5, 50.5, 57.5, 50.5, 1, 0) == true, "powers 3d: over a low wall on the roof's edge")
+    edgeAt["52,50,1"] = "collideW"
+    check(SF.clearLine(50.5, 50.5, 57.5, 50.5, 1, 0) == false, "powers 3d: not through a high one")
+    edgeAt["52,50,1"] = nil
+    for x = 53, 60 do airAt[x .. ",50,1"] = nil end
     local near = SF.charactersInArea(50.5, 50.5, 1, 5, { players = false, floors = 1 })
     local found = false
     for _, o in ipairs(near) do if o == zLow then found = true end end
