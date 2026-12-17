@@ -17,10 +17,20 @@ slots](#hand-slots), the attack chain and heavy attacks, and [abilities](docs/ab
 Tested offline, to test in game: the player's own chains and grips, guard poses, layers and the School section,
 `SF.strikeEnvironment` and the Guard key. Prepared for multiplayer but untested. `SF` is the Lua prefix.
 
+Since then (to 2026-12-17), each with offline tests and an `SFTest` call:
+[bisection](#bisection) (2026-12-13); masteries, a mod's own 0-10 skill, with a Power Level slider in the ability picker
+(`docs/abilities.md`, Masteries; 2026-12-14); Build 42's animals as targets, with owned companions spared unless the
+Abilities Can Hit Companion Animals sandbox option is on (`SF.isAnimal`, `SF.mayHitAnimal`; 2026-12-15); aiming and
+effects across up to `SF.MAX_FLOOR_REACH` (3) floors (`SF.crossFloorAim`, `SF.validCrossFloorLanding`, a 3D
+`SF.clearLine`, `SF.reachPoint`'s `gap`; 2026-12-15); corpse powers and per-cast channel holds; swings told from shoves
+(`SF.registerSwing`); [paired hotbar slots](#paired-hotbar-slots); one button row in the ability picker, which the
+right-click menu no longer opens; and kill and favourite-weapon credit for powers (`docs/combat.md`, Credit for powers;
+2026-12-16).
+
 ## Contents
 
-- This page: [Why a framework](#why-a-framework), [Goals](#goals), [Hand slots](#hand-slots), [Plan](#plan),
-  [License](#license)
+- This page: [Why a framework](#why-a-framework), [Goals](#goals), [Hand slots](#hand-slots),
+  [Bisection](#bisection), [Plan](#plan), [License](#license)
 - [API](docs/api.md): [The core](docs/api.md#the-core), [Registering a style](docs/api.md#registering-a-style),
   [Selection](docs/api.md#selection), [The style window](docs/api.md#the-style-window),
   [Animation variables](docs/api.md#animation-variables)
@@ -116,6 +126,38 @@ partner in the other, and pressed again with both in hand puts both away. The sl
 corner. Neither item may require both hands; a two-handed weapon that can be held in one (the Staff) is fine.
 `SF.setHotbarPair`, `SF.hotbarPartner`, `SF.equipPair` (`client/.../SF_HotbarPairs.lua`); in game
 `SFTest.hotbarPair()`.
+
+## Bisection
+
+An open registry of weapons that can cut zombies apart (`shared/StyleFramework/SF_Bisection.lua`, 2026-12-13; its
+header is the API). Photon Sword's ignited blade is the first user (its `PS_Style.lua`).
+
+```lua
+SF.registerBisection{
+    id = "mymod_bisect",
+    items = { "MyMod.Blade" },   -- explicit full types, or matches = function(attacker, target, weapon, damage)
+    chance = 0.35,               -- base chance on a qualifying hit
+    crawlChance = 0.65,          -- the upper half survives and crawls
+    cauterize = true,            -- seared stump with an ember glow (glowColor), or a bloody one
+    minDamage = 0.3,
+    moveCuts = { cut1 = { cut = "arm", chanceMult = 1.4 }, cleave = { cut = "waist", chanceMult = 2 } },
+}
+```
+
+- **Cuts.** A qualifying hit (`OnWeaponHitCharacter`) picks its cut from the player's current move (`SFMove`, by
+  `moveCuts`, keyed by the full or short move name): `waist` (the default), `arm`, `leg`, `head` or `none`.
+  `SF.bisect(zombie, opts)` halves at the waist: the upper half lives on as a crawler at the crawl chance, and the lower
+  half is a corpse of its own in the zombie's own lower clothing, toppling. `SF.severLimb(zombie, cut, opts)` takes an
+  arm or a leg, and `SF.decapitate(zombie, opts)` the head, which may stay alive on the ground, snapping, until finished.
+  The stumps and masks are worn items on the framework's own body locations (`StyleFramework:BisectMask`,
+  `...ArmL/ArmR/LegL/LegR`, in `media/registries.lua`). Also `SF.unregisterBisection`, `SF.bisectionFor`,
+  `SF.isBisected`.
+- **Sandbox options:** Bisection Chance Multiplier (1, 0 turns it off), Bisected Crawler Survival Chance (65%), Living
+  Severed Head Chance (25%), and Allow Lethal Bisection on NPCs (on; an NPC never survives as a crawler or a head).
+- **Zombie Dismemberment** (another Workshop mod) isn't needed: when it's loaded, the cuts keep its limb data in step,
+  and its dismembering leaves living heads and severed lower halves alone.
+- Server-validated through the effects (`SF_Effects.lua`); prepared for multiplayer but untested. Offline:
+  `tests/test_bisection.lua`; in game `SFTest.bisect()`, and `SFTest.spawnBisect()` for a halved zombie in front of you.
 
 ## Plan
 
