@@ -148,14 +148,32 @@ function SFShrineWindow:createChildren()
     self:populateActions()
 end
 
+-- The shrine's own actions, then Rare rites when rituals are performed here that the player knows
+-- (SF_Rituals.lua: a site registered with shrine = this shrine's id); it opens the ritual window.
+function UI.ritesAction(player, shrineDef)
+    for _, site in ipairs(SF.ritualSitesForShrine and SF.ritualSitesForShrine(shrineDef.id) or {}) do
+        if #SF.ritualsForSite(site.id, player) > 0 then
+            return { id = "sf:rites", kind = "rites", site = site, name = tr("UI_SF_Shrine_Rites", "Rare rites"),
+                description = tr("UI_SF_Shrine_RitesDesc", "Rituals only this place can hold."),
+                buttonLabel = tr("UI_SF_Shrine_OpenRites", "Choose a rite") }
+        end
+    end
+    return nil
+end
+
 function SFShrineWindow:populateActions()
     self.actionList:clear()
+    local actions = {}
     for _, act in ipairs(self.shrineDef.actions or {}) do
+        actions[#actions + 1] = act
+    end
+    actions[#actions + 1] = UI.ritesAction(self.player, self.shrineDef)
+    for _, act in ipairs(actions) do
         self.actionList:addItem(act.name or act.id, act)
     end
-    if #self.shrineDef.actions > 0 then
+    if #actions > 0 then
         self.actionList.selected = 1
-        self:selectAction(self.shrineDef.actions[1])
+        self:selectAction(actions[1])
     end
 end
 
@@ -250,6 +268,12 @@ end
 function SFShrineWindow:onExecute()
     local act = self.currentAction
     if not act then return end
+    if act.kind == "rites" then
+        local player, obj = self.player, self.shrineObj
+        self:close()
+        SF.openRitualUI(player, obj, act.site)
+        return
+    end
     if (act.kind == "item" or act.kind == "character") and not self.selectedPayload then
         self.statusOk = false
         self.statusMsg = act.kind == "item"
@@ -397,6 +421,17 @@ local function onKeyPressed(key)
     if SFShrineWindow.instance then return end
     local obj, def = SF.findNearbyShrine(player, 2.2)
     if obj and def then
+        -- A ritual site nearer than the shrine has E instead (SF_RitualUI.lua).
+        local site, siteD = nil, nil
+        if SF.findNearbyRitualSite then
+            local _
+            site, _, siteD = SF.findNearbyRitualSite(player)
+        end
+        local square = obj.getSquare and obj:getSquare()
+        if site and square and siteD and siteD <= math.sqrt((square:getX() + 0.5 - player:getX()) ^ 2
+                + (square:getY() + 0.5 - player:getY()) ^ 2) then
+            return
+        end
         SF.openShrineUI(player, obj, def)
     end
 end

@@ -8,6 +8,7 @@ local SF = require "StyleFramework/SF_Layers"
 require "StyleFramework/SF_Progression"
 require "StyleFramework/SF_Effects"
 require "StyleFramework/SF_Bisection"
+require "StyleFramework/SF_Rituals"
 local Effects = SF._Effects
 local Relay = require "StyleFramework/SF_Relay"
 local RelayClient = {}
@@ -96,6 +97,13 @@ local function onServerCommand(module, command, args)
         local character = getPlayerByOnlineID(args.player)
         if character and character:isLocalPlayer() then
             SF._Progression.receive(character, args)
+        end
+        return
+    end
+    if command == "rituals" then
+        local character = getPlayerByOnlineID(args.player)
+        if character and character:isLocalPlayer() and SF._Rituals then
+            SF._Rituals.receive(character, args)
         end
         return
     end

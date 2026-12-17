@@ -35,6 +35,7 @@ All in `StyleFramework/Contents/mods/StyleFramework/42/media/lua/`:
 | `shared/StyleFramework/SF_Abilities.lua` | [Abilities](abilities.md#abilities): what players use on a key, from any mod, its costs in resources, cooldowns, the shared slots, and [per-item bound ability slots](abilities.md#per-item-bound-ability-slots). |
 | `client/StyleFramework/SF_AbilityInput.lua` | [Abilities](abilities.md#abilities): the slot keys and the notice of a new ability. The picker itself is in the Styles page (`SF_StylePage.lua`). |
 | `client/StyleFramework/SF_AttackInput.lua` | Wires attacks and layers to the game: every player update, the game's swing and hit events, and the Heavy attacks key. |
+| `shared/StyleFramework/SF_Rituals.lua`, `client/StyleFramework/SF_RitualUI.lua` | [Rituals](../README.md#rituals): ritual sites players build, the rituals performed there (offerings, cooldowns), timed boons counted in ability stats, and lasting zones; the ritual window. |
 | `shared/Translate/EN/UI.json` | The window's text. |
 | `SF_StyleValidate.lua`, `SF_Selection.lua`, `SF_AbilityUse.lua`, `SF_ItemAbilities.lua`, `SF_SavedChains.lua`, `SF_NpcReactions.lua`, `SF_NpcALifeHealth.lua`, `SF_Statuses.lua`, `SF_Summon.lua`, `SF_ShrineAura.lua`, `SF_FastTravelNet.lua`, `SF_EnvironmentBreak.lua` (shared); `SF_StyleView.lua`, `SF_StylePage*.lua`, `SF_AbilityPicker.lua`, `SF_ChainEditor*.lua` (client) | Parts split out of the files above, each required by its parent; mods keep using the parent's `SF.*` names. One line each in [Layout](testing.md#layout). |
 

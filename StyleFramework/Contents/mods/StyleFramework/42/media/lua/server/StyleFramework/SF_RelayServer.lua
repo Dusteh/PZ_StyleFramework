@@ -8,6 +8,7 @@ require "StyleFramework/SF_Grip" -- the grip effect (sf:grip) the server runs
 require "StyleFramework/SF_Block" -- the guard's block abilities, judged on the server
 require "StyleFramework/SF_Progression"
 require "StyleFramework/SF_Bisection"
+require "StyleFramework/SF_Rituals" -- the ritual effect (sf:ritual) and its records
 local Effects = SF._Effects
 
 local states = {} -- online id -> state
@@ -163,6 +164,9 @@ local function onClientCommand(module, command, player, args)
             sendServerCommand(player, Relay.MODULE, "state", state)
         end
         SF._Progression.sendAll(player)
+        if SF._Rituals then
+            SF._Rituals.send(player)
+        end
     end
 end
 

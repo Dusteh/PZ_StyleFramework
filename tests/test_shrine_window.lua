@@ -212,6 +212,22 @@ local function testPrerender()
         "shrine prerender: character prompt and status (" .. got .. ")")
 end
 
+-- Rare rites: the shrine window adds them when rituals at this shrine (SF_Rituals.lua) are known to the player.
+local function testRites()
+    require "StyleFramework/SF_Rituals"
+    local UI = SF._ShrineUI
+    local knows = false
+    local def = SF.registerShrine("sw_altar", { name = "Altar", sprites = { "sw_altar_0" }, actions = {} })
+    check(UI.ritesAction({}, def) == nil, "shrine window: no rare rites without rituals there")
+    SF.registerRitualSite("sw_altar_rites", { shrine = "sw_altar" })
+    SF.registerRitual("sw_rare", { sites = "sw_altar_rites", known = function() return knows end })
+    check(UI.ritesAction({}, def) == nil, "shrine window: none while the player knows none")
+    knows = true
+    local act = UI.ritesAction({}, def)
+    check(act ~= nil and act.kind == "rites" and act.site.id == "sw_altar_rites",
+        "shrine window: Rare rites once a rite there is known")
+end
+
 local function testShrineUI()
     local restoreG = saver(_G, SHRINE_GLOBALS)
     local restoreSF = saver(SF, { "_ShrineUI", "openShrineUI" })
@@ -225,6 +241,7 @@ local function testShrineUI()
         testRefreshItems()
         testRefreshOthers()
         testPrerender()
+        testRites()
     end)
     restoreLoaded(); restorePre(); restoreSF(); restoreG()
     check(ok, "shrine window: runs without error: " .. tostring(err))

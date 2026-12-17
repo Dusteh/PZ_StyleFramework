@@ -400,10 +400,11 @@ local function tagsStubs()
         return oldInstanceof(object, class)
     end
     local zombies = {}
+    -- No squares: what looks at the map (reaching, ritual sites, loaded since SF_Rituals.lua) finds nothing there.
     getCell = function()
         return { getZombieList = function()
             return { size = function() return #zombies end, get = function(_, i) return zombies[i + 1] end }
-        end }
+        end, getGridSquare = function() return nil end }
     end
     local function Zombie(id, x, y)
         local z = { isZombie = true, onlineID = id, x = x, y = y, z = 0 }

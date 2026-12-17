@@ -87,6 +87,11 @@
 -- Bisection (SF_Bisection.lua): open registry for weapons/styles that bisect zombies at the waist (with crawling
 -- upper-half survival and toppling lower-half debris): SF.registerBisection, SF.unregisterBisection, SF.bisectionFor,
 -- SF.bisect, SF.isBisected.
+-- Rituals (SF_Rituals.lua): sites players build, one tile or many (SF.registerRitualSite, SF.ritualSiteOnCreate), or a
+-- shrine's rare rites (shrine = id), rituals performed there
+-- for offerings (SF.registerRitual, SF.canPerformRitual, SF.performRitual), timed boons whose stats count in
+-- SF.getAbilityStat / SF.getTrackStat (SF.registerBoon, SF.grantBoon, SF.hasBoon), and lasting zones
+-- (SF.addRitualZone, SF.registerRitualZoneKind); SF.revealMapAround; a boon stat "xp:<mastery>" scales its XP.
 --
 -- Abilities (SF_Abilities.lua): things a player uses on a key, from any mod (spells, techniques): SF.registerAbility,
 -- SF.registerResource (what they cost; endurance is built in), and the shared slots every mod's abilities go in

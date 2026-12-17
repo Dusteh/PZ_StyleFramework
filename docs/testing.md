@@ -14,6 +14,7 @@ dev/SF_DevKitRuns.lua           extends SFDevKit: NPC spawners (spawnNpc, spawnK
 dev/SF_DevKitTest.lua           SFTest.run(): in-game checks of what the offline tests stub
 dev/SF_DevKitTestWorld.lua      extends SFTest: SFTest.powers(), minds(), channel(), bodies(), spawns()
 dev/SF_DevKitTestShrines.lua    extends SFTest: SFTest.summonGuard(), fastTravel()
+dev/SF_DevKitTestRituals.lua    extends SFTest: SFTest.rituals(), ritualSite() (a test circle to try by hand)
 dev/SF_DevKitTestCombat.lua     extends SFTest: SFTest.guard() (block abilities), SFTest.poses(), SFTest.enhancements() and SFTest.mastery()
 dev/SF_NpcProbe.lua             the NPC probe: logs and test-blocks each way an NPC mod hurts a player (shared Lua)
 dev/SF_NpcProbeRunner.lua       the probe's test runner and console commands (NPCProbe.run, list, spawn, cleanup)

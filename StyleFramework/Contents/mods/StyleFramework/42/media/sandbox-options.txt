@@ -47,3 +47,12 @@ option StyleFramework.AbilitiesHitCompanionAnimals
 
 option StyleFramework.FadingItemsExempt
 {type = string, default = , page = StyleFramework, translation = StyleFramework_FadingItemsExempt,}
+
+option StyleFramework.RitualCooldownMultiplier
+{type = double, min = 0, max = 10, default = 1, page = StyleFramework, translation = StyleFramework_RitualCooldownMultiplier,}
+
+option StyleFramework.RitualBoonDurationMultiplier
+{type = double, min = 0, max = 10, default = 1, page = StyleFramework, translation = StyleFramework_RitualBoonDurationMultiplier,}
+
+option StyleFramework.RitualsConsumeSites
+{type = boolean, default = true, page = StyleFramework, translation = StyleFramework_RitualsConsumeSites,}

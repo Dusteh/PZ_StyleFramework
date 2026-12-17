@@ -179,6 +179,9 @@ function SF.awardMastery(character, id, points)
     end
     local rate = type(mastery.xp) == "function" and mastery.xp() or mastery.xp
     local amount = (tonumber(points) or 0) * (tonumber(rate) or 0)
+    if SF.getBoonStat then -- a boon's "xp:<mastery id>" stat, in percent (SF_Rituals.lua): +100 doubles it
+        amount = amount * math.max(0, 1 + SF.getBoonStat(character, "xp:" .. id) / 100)
+    end
     if amount <= 0 then
         return false
     end

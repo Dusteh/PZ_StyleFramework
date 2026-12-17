@@ -30,7 +30,7 @@ right-click menu no longer opens; and kill and favourite-weapon credit for power
 ## Contents
 
 - This page: [Why a framework](#why-a-framework), [Goals](#goals), [Hand slots](#hand-slots),
-  [Bisection](#bisection), [Plan](#plan), [License](#license)
+  [Bisection](#bisection), [Rituals](#rituals), [Plan](#plan), [License](#license)
 - [API](docs/api.md): [The core](docs/api.md#the-core), [Registering a style](docs/api.md#registering-a-style),
   [Selection](docs/api.md#selection), [The style window](docs/api.md#the-style-window),
   [Animation variables](docs/api.md#animation-variables)
@@ -158,6 +158,59 @@ SF.registerBisection{
   and its dismembering leaves living heads and severed lower halves alone.
 - Server-validated through the effects (`SF_Effects.lua`); prepared for multiplayer but untested. Offline:
   `tests/test_bisection.lua`; in game `SFTest.bisect()`, and `SFTest.spawnBisect()` for a halved zombie in front of you.
+
+## Rituals
+
+Rituals (`shared/StyleFramework/SF_Rituals.lua`, 2026-12-17; its header is the API; the window is
+`client/StyleFramework/SF_RitualUI.lua`): the player builds a **ritual site** in the world (a magic circle, a small
+shrine: each mod's own buildable), then uses it with E or right-click, and picks a ritual from those the site takes and
+the player knows. A ritual costs **offerings** from the inventory (bags too, never what's held or worn), and the site is
+used up. What it gives is a **boon**, a timed benefit on the performer, or a **world action**, the mod's own `perform`
+(a lasting zone, a banishing, anything).
+
+```lua
+SF.registerRitualSite("mymod_circle", { name = "UI_MyMod_Circle", spritePrefix = "mymod_circle_01_" })
+MyModCircle = { OnCreate = SF.ritualSiteOnCreate("mymod_circle") } -- the entity script's SpriteConfig OnCreate
+SF.registerBoon("mymod_attuned", { name = "UI_MyMod_Attuned", stats = { cost = -25, power = 15 },
+    masteries = { "mymod_magic" } })
+SF.registerRitual("mymod_attunement", {
+    sites = "mymod_circle", name = "UI_MyMod_Attunement", description = "UI_MyMod_Attunement_Desc",
+    known = function(character) return SF.hasMastery("mymod_magic", 2) end,
+    offerings = { { type = "Base.Candle", count = 3 }, { tag = "base:sharpknife", keep = true } },
+    castSeconds = 10, cooldownHours = 24,
+    boon = { id = "mymod_attuned", hours = 6 },
+})
+```
+
+- **Sites** are recognized by their tiles, or by the tag their buildable's `OnCreate` puts on the object
+  (`SF.ritualSiteOnCreate`, which also keeps the square walkable). `consumed = false` makes a site that lasts; a
+  ritual's `consumeSite` overrides it.
+- **Multi-tile sites** (`tiles = 25` for a 5x5 circle) are one buildable the game places whole, its tiles linked by the
+  game's sprite grid: usable from any tile, refused unless every tile is there, and used up whole. With
+  `standInside = true` the performer walks into the middle (`SF.ritualSiteMiddle`), where `perform` and `show` get
+  their x and y.
+- **Rare rites at a shrine:** `SF.registerRitualSite(id, { shrine = "mymod_altar" })` makes rituals for an existing
+  shrine (`SF.registerShrine`), never used up. Its window gains a Rare rites entry, listing them, once the player knows
+  one; its own actions stay as they are.
+- **Mastery XP and the map:** a boon's stat `"xp:<mastery id>"` (percent) scales that mastery's XP while it lasts
+  (`+100` doubles it). `SF.revealMapAround(character, x, y, radius)`, where the world is kept, teaches the
+  character's map the squares around a spot, as a read map does.
+- **Boons** add their `stats` to `SF.getAbilityStat` and `SF.getTrackStat` while they last, beside the equipped
+  enhancements: the framework applies `cost` and `cooldown` (percent), and each mod's own stats (`power`, `pierce`...)
+  feel them with no change. `abilities`, `tracks` or `masteries` narrow one to those. `onApply`, `onTick` (each game
+  minute) and `onRemove` are for anything else. They're kept on the character in game hours, so they run out while
+  the player sleeps too. `SF.grantBoon` gives one outside rituals.
+- **World actions**: `perform(character, ctx)` runs where the world is kept; returning `false, "UI_reason"` refuses
+  the ritual, and nothing is consumed. `SF.addRitualZone{ kind, x, y, z, radius, hours }` leaves a lasting area, kept in
+  global mod data; `"sf_sanctuary"` keeps zombies out, and `SF.registerRitualZoneKind` adds more. `show` runs on every
+  client once it's done.
+- **Sandbox options:** Ritual Cooldown Multiplier (1, 0: no cooldowns), Ritual Boon Duration Multiplier (1, also
+  zones), Rituals Use Up Their Site (on).
+- Server-validated through the effect `sf:ritual`: the client only asks, and the server checks the site on that
+  square, the range, knowledge, cooldown and offerings, takes them, runs it and tells the player's client their boons
+  (the relay's `rituals` message, again on joining). Prepared for multiplayer but untested. Offline:
+  `tests/test_rituals.lua`; in game `SFTest.rituals()`, and `SFTest.ritualSite()` for a test circle to try by hand.
+- E opens whichever is nearer, a shrine or a built site; a shrine's own rites open from its window.
 
 ## Plan
 
