@@ -44,3 +44,6 @@ option StyleFramework.LivingHeadChance
 
 option StyleFramework.AbilitiesHitCompanionAnimals
 {type = boolean, default = false, page = StyleFramework, translation = StyleFramework_AbilitiesHitCompanionAnimals,}
+
+option StyleFramework.FadingItemsExempt
+{type = string, default = , page = StyleFramework, translation = StyleFramework_FadingItemsExempt,}

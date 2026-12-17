@@ -260,6 +260,19 @@ over Photon Sword's three NPC patch mods (Echoes of Humanity, Project A-Life, Ba
   `SF.floorItemById`, `SF.takeFloorItem`, the corpses about a point (`SF.corpsesInArea`, `SF.corpseById`, `SF.corpseId`,
   `SF.removeCorpse`: Awakened's Lay to Rest; in game `SFTest.corpses()`), `SF.damageCharacter` (zombie/animal health or an NPC's share), and `SF.sense`
   (zombies and NPCs outlined through walls for one local player). In game: `SFTest.minds()`.
+- **Fading items** (`SF_FadingItems.lua`, `client/.../SF_FadingTooltip.lua`): what a power leaves on the floor that
+  the game would have taken away with a corpse (Awakened's Lay to Rest leaves what the dead carried; the game clears a
+  corpse's pockets as it rots to bones, and removes the corpse) fades on the corpse removal clock, from the moment
+  it's left. `SF.dropFading(square, item, ox, oy, oz, opts)` drops it (as `square:AddWorldInventoryItem`), stamped in
+  its mod data before the drop so the clients get the stamp too: it goes after the sandbox's Time Before Corpse
+  Removal (`HoursForCorpseRemoval`; 0 there, as the game: it never goes). `opts.hours` and `opts.tip` (a translation
+  key for its tooltip line) are the caller's own. Items on the sandbox's Fading Items: Never Fade list
+  (`FadingItemsExempt`, written as the game's removal list; empty by default) are dropped unstamped. Removed where
+  the world is kept, as the game removes corpses: while loaded (every ten minutes of game time), or as its square
+  loads, at most 50 a tick, never inside the game's loading. It fades only lying where it was dropped
+  (`SF.isFading`): picked up it's the player's, and dropped again elsewhere it's an ordinary item (on a server the
+  pickup is the game's own, with no Lua hook, so the stamp records the exact spot instead). While it fades its
+  tooltip says so, never when (`SF.fadingTip`). In game: `SFTest.fading()`.
 - **Channels** (`SF_Channels.lua`): an ability kept up after it's used, paying endurance each moment
   (`SF.registerChannel(abilityId, { maxSeconds, endurancePerSecond, hold, move, tick, stop, clientTick })`, started by
   the ability's server with `SF.startChannel` and its show with `SF.followChannel`). It ends when the ability is

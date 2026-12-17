@@ -21,6 +21,10 @@
 --                    two corpses laid 2 and 3 tiles east (the game's debug createRandomDeadBody) are found nearest
 --                    first, each has an id and is found again by it, a max of 1 gives the nearer, and removing the
 --                    nearer takes it out of the world. The other is removed too. Results added to the same log.
+--   SFTest.fading()  Fading items (SF_FadingItems.lua), at once, standing in the open: a pen dropped fading at your
+--                    feet is fading, with its tooltip line; a wallet taken up off the floor isn't, nor once dropped
+--                    again; the pen, its time put past, is removed as its square is looked at (and the next tick),
+--                    and gone from the floor. The wallet is taken away after. Results added to the same log.
 --   SFTest.spawns()  The dev kit's NPC spawners (SFDevKit.spawnKind), over up to 12 s: one NPC of each NPC mod
 --                    (A-Life, Bandits, Echoes of Humanity, Knoxbound) spawned, and each found within 7 tiles as its
 --                    kind; a mod that isn't loaded is skipped. Results added to the same log. They stay in the world.
@@ -194,6 +198,68 @@ function SFTest.corpses()
         SFP.removeCorpse(far)
     end
     local summary = string.format("Style Framework corpses: %d checks, %d failed", checks, fails)
+    lines[#lines + 1] = summary
+    print("[SFTest] " .. summary)
+    writeTestLog(lines, true)
+    return fails == 0
+end
+
+-- Fading items ------------------------------------------------------------------------------------------------------
+
+function SFTest.fading()
+    local SFF = require "StyleFramework/SF_FadingItems"
+    require "StyleFramework/SF_Powers"
+    local F = SFF._Fading
+    local p = getSpecificPlayer(0)
+    local lines, fails, checks = {}, 0, 0
+    local function check(ok, message)
+        checks = checks + 1
+        if not ok then fails = fails + 1 end
+        lines[#lines + 1] = (ok and "ok   " or "FAIL ") .. message
+        print("[SFTest] " .. lines[#lines])
+    end
+    local square = p:getCurrentSquare()
+    local function onFloor(item)
+        local list = square:getWorldObjects()
+        for i = 0, list:size() - 1 do
+            if list:get(i):getItem() == item then return true end
+        end
+        return false
+    end
+    local pen, wallet = instanceItem("Base.Pen"), instanceItem("Base.Wallet")
+    SFF.dropFading(square, pen, 0.3, 0.7, 0, { hours = 1 })
+    SFF.dropFading(square, wallet, 0.6, 0.4, 0, { hours = 1 })
+    check(onFloor(pen) and SFF.isFading(pen), "a pen dropped at your feet is fading")
+    local tip = SFF._FadingTooltip
+    if tip then
+        tip.apply(pen)
+        local text = pen:getTooltip() or ""
+        check(text:find(getText("Tooltip_SF_Fading"), 1, true) ~= nil, "its tooltip says so (" .. text .. ")")
+        check(not text:find("%d"), "and never when it'll go")
+    end
+    local lay = wallet:getWorldItem()
+    SFF.takeFloorItem(p, lay)
+    check(not onFloor(wallet) and not SFF.isFading(wallet), "the wallet, taken up, isn't fading")
+    wallet:setWorldItem(lay) -- as the game's own pickup can leave it: still naming the spot it lay at
+    check(not SFF.isFading(wallet), "nor while it still holds the world item it lay as")
+    if tip then
+        wallet:setTooltip(getText("Tooltip_SF_Fading"))
+        tip.apply(wallet)
+        check((wallet:getTooltip() or "") == "", "and its tooltip line comes off ("
+            .. tostring(wallet:getTooltip()) .. ")")
+    end
+    wallet:setWorldItem(nil)
+    square:AddWorldInventoryItem(wallet, 0.1, 0.9, 0)
+    p:getInventory():Remove(wallet)
+    check(onFloor(wallet) and not SFF.isFading(wallet), "nor once dropped again elsewhere")
+    pen:getModData()[F.KEY].at = getGameTime():getWorldAgeHours() - 1
+    F.load(square)
+    F.tick()
+    check(not onFloor(pen) and pen:getWorldItem() == nil, "the pen, past its time, is gone from the floor")
+    check(wallet:getModData()[F.KEY] == nil and onFloor(wallet), "the wallet stays, its stamp gone")
+    SFF.takeFloorItem(p, wallet:getWorldItem())
+    p:getInventory():Remove(wallet)
+    local summary = string.format("Style Framework fading: %d checks, %d failed", checks, fails)
     lines[#lines + 1] = summary
     print("[SFTest] " .. summary)
     writeTestLog(lines, true)

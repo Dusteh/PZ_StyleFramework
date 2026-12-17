@@ -29,5 +29,7 @@
     "Sandbox_StyleFramework_LivingHeadChance": "Living Severed Head Chance (%%)",
     "Sandbox_StyleFramework_LivingHeadChance_tooltip": "Percentage chance (0-100) that a decapitated zombie leaves a living snapping head on the ground that must be stomped or slashed to finish off.",
     "Sandbox_StyleFramework_AbilitiesHitCompanionAnimals": "Abilities Can Hit Companion Animals",
-    "Sandbox_StyleFramework_AbilitiesHitCompanionAnimals_tooltip": "When disabled (default), player abilities and spells (such as Awakened's bolts, Ward, Repel and Frost Nova) pass through and spare your own companion animals (such as owned CompanionDogs). Wild, feral and hostile animals are still affected. Enable to allow friendly fire on companion animals."
+    "Sandbox_StyleFramework_AbilitiesHitCompanionAnimals_tooltip": "When disabled (default), player abilities and spells (such as Awakened's bolts, Ward, Repel and Frost Nova) pass through and spare your own companion animals (such as owned CompanionDogs). Wild, feral and hostile animals are still affected. Enable to allow friendly fire on companion animals.",
+    "Sandbox_StyleFramework_FadingItemsExempt": "Fading Items: Never Fade",
+    "Sandbox_StyleFramework_FadingItemsExempt_tooltip": "Some powers leave things on the floor that the game would have taken away with a corpse (Awakened's Lay to Rest leaves what the dead carried). They fade on the game's corpse removal clock (Time Before Corpse Removal; 0 there: they never fade). Items listed here never do. Written as the game's removal list: full types or names, separated by commas (Base.Wallet, Bag_Schoolbag). Empty: everything fades."
 }
