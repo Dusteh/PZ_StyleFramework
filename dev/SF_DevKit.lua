@@ -37,6 +37,12 @@
 --                                and the one the guard uses now
 --   SFDevKit.guardAbility(id)    pick the block ability your guard uses ("sf_block", "photonsword_guard",
 --                                "awakened_ward"...); no id clears the pick (the guard then takes the best fit)
+--   SFDevKit.buildable(entity, sprites)  why a buildable (its entity script's name, e.g. "AWK_ArcaneCircle") does
+--                                or doesn't show in the Build menu: each sprite found and textured, the build object
+--                                the game made of its SpriteConfig, and its recipe. Returns ok, problems
+--   SFDevKit.traceBuild(on)      logs each step after the Build menu's Build is clicked: the build object the panel
+--                                picks, the cursor made and handed to the game, and the first draws of it (its face,
+--                                where), with any error. SFDevKit.traceBuild(false) stops it
 --   SFDevKit.testAll()           every powers mod's in-game tests, one after another (Awakened's AWKTest, Photon
 --                                Sword's PSTest, not its A-Life duels): before each, one NPC of every loaded NPC mod
 --                                spawned if none is within 7 tiles, so the NPC tests run; then each mod's
@@ -119,6 +125,88 @@ sample{ id = "sf_dev_baton", slot = "primary", name = "Dev: Baton", items = { "B
 
 local function player()
     return getSpecificPlayer(0)
+end
+
+function SFDevKit.buildable(entity, sprites)
+    local problems = {}
+    for _, name in ipairs(sprites or {}) do
+        local sprite = getSprite(name)
+        if not sprite then
+            problems[#problems + 1] = "no sprite " .. name .. " (its .tiles isn't loaded, or names it otherwise)"
+        elseif not sprite:getTexture() then
+            problems[#problems + 1] = "sprite " .. name .. " has no texture (its .pack isn't loaded)"
+        end
+    end
+    local info
+    local infos = SpriteConfigManager.GetObjectInfoList()
+    for i = 0, infos:size() - 1 do
+        local candidate = infos:get(i)
+        local script = candidate:getScript()
+        local name = script and script:getName() or ""
+        if name == entity or name:sub(-#entity - 1) == "." .. entity then info = candidate end
+    end
+    if not info then
+        problems[#problems + 1] = "the game made no build object of " .. entity .. "'s SpriteConfig"
+    elseif not info:getRecipe() then
+        problems[#problems + 1] = entity .. " has no CraftRecipe the Build menu can use"
+    end
+    for _, line in ipairs(problems) do print("[SFDevKit] buildable " .. entity .. ": " .. line) end
+    print("[SFDevKit] buildable " .. entity .. ": " .. (#problems == 0 and "ok" or (#problems .. " problem(s)")))
+    return #problems == 0, problems
+end
+
+local buildTrace = {}
+
+local function traceLine(text)
+    print("[SFDevKit] build_trace " .. text)
+end
+
+-- Wraps tbl[key] with a logging version (once); SFDevKit.traceBuild(false) puts the original back.
+local function wrap(tbl, key, name, around)
+    if not tbl or type(tbl[key]) ~= "function" or buildTrace[name] then
+        traceLine(name .. " not wrapped (" .. (tbl and type(tbl[key]) or "no table") .. ")")
+        return
+    end
+    local original = tbl[key]
+    buildTrace[name] = { tbl = tbl, key = key, original = original }
+    tbl[key] = function(...)
+        return around(original, ...)
+    end
+end
+
+function SFDevKit.traceBuild(on)
+    if on == false then
+        for name, w in pairs(buildTrace) do
+            w.tbl[w.key] = w.original
+            buildTrace[name] = nil
+        end
+        traceLine("off")
+        return
+    end
+    local draws = 0
+    wrap(ISBuildPanel, "createBuildIsoEntity", "panel", function(original, self, dontSetDrag)
+        local info = self.logic and self.logic:getSelectedBuildObject()
+        local recipe = self.logic and self.logic:getRecipe()
+        traceLine("panel.createBuildIsoEntity dontSetDrag=" .. tostring(dontSetDrag) .. " recipe="
+            .. tostring(recipe and recipe:getName()) .. " info=" .. tostring(info and info:getName()))
+        local ok, err = pcall(original, self, dontSetDrag)
+        traceLine("panel.createBuildIsoEntity ok=" .. tostring(ok) .. " err=" .. tostring(err) .. " cursor="
+            .. tostring(self.buildEntity ~= nil) .. " blockBuild=" .. tostring(self.buildEntity
+            and self.buildEntity.blockBuild) .. " drag=" .. tostring(getCell():getDrag(self.player:getPlayerNum())
+            == self.buildEntity))
+        draws = 0
+    end)
+    wrap(ISBuildIsoEntity, "render", "render", function(original, self, x, y, z, square)
+        local ok, err = pcall(original, self, x, y, z, square)
+        draws = draws + 1
+        if draws <= 3 or not ok then
+            local face = self.face
+            traceLine("cursor.render " .. tostring(self.name) .. " at " .. tostring(x) .. "," .. tostring(y) .. ","
+                .. tostring(z) .. " ok=" .. tostring(ok) .. " err=" .. tostring(err) .. " face=" .. tostring(face
+                and (face:getWidth() .. "x" .. face:getHeight())) .. " nSprite=" .. tostring(self.nSprite))
+        end
+    end)
+    traceLine("on: open the Build menu, pick the buildable, click Build, move the mouse over the ground")
 end
 
 function SFDevKit.status()

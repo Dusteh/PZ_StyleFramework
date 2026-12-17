@@ -192,6 +192,8 @@ SF.registerRitual("mymod_attunement", {
 - **Rare rites at a shrine:** `SF.registerRitualSite(id, { shrine = "mymod_altar" })` makes rituals for an existing
   shrine (`SF.registerShrine`), never used up. Its window gains a Rare rites entry, listing them, once the player knows
   one; its own actions stay as they are.
+- **The Mystic build category:** a buildable site's `CraftRecipe` can say `category = Mystic`; Style Framework
+  names it in the Build menu (`IGUI_CraftingCategories_Mystic`), so every mod's ritual buildables share it.
 - **Mastery XP and the map:** a boon's stat `"xp:<mastery id>"` (percent) scales that mastery's XP while it lasts
   (`+100` doubles it). `SF.revealMapAround(character, x, y, radius)`, where the world is kept, teaches the
   character's map the squares around a spot, as a read map does.
